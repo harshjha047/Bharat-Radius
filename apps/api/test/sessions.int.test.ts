@@ -172,9 +172,41 @@ describe('sessions and logs', () => {
     const tenantId = (await h.db.collection('subscribers').findOne({ _id: sub }))!.tenantId;
     const l1 = new ObjectId();
     const l2 = new ObjectId();
+    const reseller = {
+      tenantId,
+      ownerName: 'Owner',
+      creditLimitPaise: 0,
+      canCreateSubResellers: true,
+      status: 'active',
+    };
+    const std = {
+      version: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: 'test',
+      updatedBy: 'test',
+    };
     await h.db.collection('resellers').insertMany([
-      { _id: l1, tenantId, parentId: null, ancestors: [], level: 1, code: `R-${run}1`, name: 'North LCO' },
-      { _id: l2, tenantId, parentId: l1, ancestors: [l1], level: 2, code: `R-${run}2`, name: 'Sub LCO' },
+      {
+        _id: l1,
+        ...reseller,
+        ...std,
+        parentId: null,
+        ancestors: [],
+        level: 1,
+        code: 'R-0001',
+        name: 'North LCO',
+      },
+      {
+        _id: l2,
+        ...reseller,
+        ...std,
+        parentId: l1,
+        ancestors: [l1],
+        level: 2,
+        code: 'R-0002',
+        name: 'Sub LCO',
+      },
     ]);
     const deep = await seedSubscriber(h, tenantId, `${user}-r`);
     await h.db
