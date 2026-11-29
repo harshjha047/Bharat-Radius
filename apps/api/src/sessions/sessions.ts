@@ -8,6 +8,7 @@ import {
   type MongoHandle,
   type NasDeviceDoc,
   type PlanDoc,
+  type ResellerDoc,
   type SubscriberDoc,
 } from '@isp/db-mongo';
 import type { AuthContext } from '../auth/context.js';
@@ -107,6 +108,20 @@ const trafficView = z.object({
   todayBytes: z.number(),
   /** The last 30 IST days including today, oldest first; days without traffic are 0. Down = to subscribers. */
   days: z.array(z.object({ day: z.string(), bytes: z.number(), downBytes: z.number(), upBytes: z.number() })),
+  /**
+   * The same 30 days split by operator: each top-level reseller branch for the ISP (each direct sub-reseller for a
+   * reseller), id null = direct customers. Only operators with traffic, most first; `days[i]` matches `days[i]` above.
+   */
+  operators: z.array(
+    z.object({
+      id: z.string().nullable(),
+      name: z.string(),
+      code: z.string().nullable(),
+      downBytes: z.number(),
+      upBytes: z.number(),
+      days: z.array(z.object({ downBytes: z.number(), upBytes: z.number() })),
+    }),
+  ),
 });
 
 const activityView = z.object({
@@ -420,39 +435,118 @@ export class SessionsService {
     };
   }
 
-  /** Traffic today and per day for 30 days (usage_daily, branch-scoped for resellers); cached 60 s. */
+  /** Traffic today and per day for 30 days, total and per operator (usage_daily, branch-scoped); cached 60 s. */
   async traffic(ctx: AuthContext, q: z.output<typeof tenantQuery>): Promise<z.output<typeof trafficView>> {
     const { mongoId, branch } = await this.scopeFor(ctx, q.tenantId);
     const key = branch ? `b:${branch.resellerId.toHexString()}` : `t:${mongoId.toHexString()}`;
     const hit = this.trafficCache.get(key);
     if (hit && Date.now() - hit.at < 60_000) return hit.v;
     const t = await this.pgTenant(mongoId);
-    const days: { day: string; bytes: number; downBytes: number; upBytes: number }[] = [];
-    let rows: { day: string; down: string; up: string }[] = [];
-    if (t && (!branch || branch.usernames.length)) {
-      const params: unknown[] = [t.id];
-      const mine = branch ? `AND username = ANY($${params.push(branch.usernames)}::text[])` : '';
-      rows = (
-        await this.db().query<{ day: string; down: string; up: string }>(
-          `SELECT to_char(day, 'YYYY-MM-DD') AS day, sum(bytes_out) AS down, sum(bytes_in) AS up
-             FROM usage_daily
-            WHERE tenant_id = $1 AND day > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30 ${mine}
-            GROUP BY day`,
-          params,
-        )
-      ).rows;
-    }
-    const byDay = new Map(rows.map((r) => [r.day, { down: Number(r.down), up: Number(r.up) }]));
     const ist = new Date(Date.now() + 330 * 60_000);
-    for (let i = 29; i >= 0; i--) {
-      const day = new Date(ist.getTime() - i * 86_400_000).toISOString().slice(0, 10);
-      const d = byDay.get(day) ?? { down: 0, up: 0 };
-      days.push({ day, bytes: d.down + d.up, downBytes: d.down, upBytes: d.up });
+    const dayKeys = Array.from({ length: 30 }, (_, i) =>
+      new Date(ist.getTime() - (29 - i) * 86_400_000).toISOString().slice(0, 10),
+    );
+    const dayIdx = new Map(dayKeys.map((d, i) => [d, i]));
+    const opIds: ObjectId[] = [];
+    let rows: { day: string; op: number; down: string; up: string }[] = [];
+    if (t && (!branch || branch.usernames.length)) {
+      const { names, ops } = await this.operatorMap(mongoId, branch?.resellerId ?? null, opIds);
+      if (!branch || names.length) {
+        rows = (
+          await this.db().query<{ day: string; op: number; down: string; up: string }>(
+            `SELECT to_char(u.day, 'YYYY-MM-DD') AS day, coalesce(m.op, 0) AS op,
+                    sum(u.bytes_out) AS down, sum(u.bytes_in) AS up
+               FROM usage_daily u
+               ${branch ? '' : 'LEFT'} JOIN unnest($2::text[], $3::int[]) AS m(username, op) ON m.username = u.username
+              WHERE u.tenant_id = $1 AND u.day > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30
+              GROUP BY 1, 2`,
+            [t.id, names, ops],
+          )
+        ).rows;
+      }
     }
-    const v = { todayBytes: days[days.length - 1]!.bytes, days };
+    const zero = () => dayKeys.map(() => ({ downBytes: 0, upBytes: 0 }));
+    const total = zero();
+    const perOp = new Map<number, ReturnType<typeof zero>>();
+    for (const r of rows) {
+      const i = dayIdx.get(r.day);
+      if (i === undefined) continue;
+      const down = Number(r.down);
+      const up = Number(r.up);
+      total[i]!.downBytes += down;
+      total[i]!.upBytes += up;
+      const d = perOp.get(r.op) ?? zero();
+      d[i]!.downBytes += down;
+      d[i]!.upBytes += up;
+      perOp.set(r.op, d);
+    }
+    const resellers = opIds.length
+      ? await this.mongo.db
+          .collection<ResellerDoc>('resellers')
+          .find({ tenantId: mongoId, _id: { $in: opIds } }, { projection: { name: 1, code: 1 } })
+          .toArray()
+      : [];
+    const byId = new Map(resellers.map((r) => [r._id.toHexString(), r]));
+    const operators = [...perOp].map(([op, d]) => {
+      const id = op ? opIds[op - 1]!.toHexString() : null;
+      const r = id ? byId.get(id) : undefined;
+      return {
+        id,
+        name: id ? (r?.name ?? 'Removed reseller') : 'Direct customers',
+        code: r?.code ?? null,
+        downBytes: d.reduce((n, x) => n + x.downBytes, 0),
+        upBytes: d.reduce((n, x) => n + x.upBytes, 0),
+        days: d,
+      };
+    });
+    operators.sort((a, b) => b.downBytes + b.upBytes - (a.downBytes + a.upBytes));
+    const days = dayKeys.map((day, i) => {
+      const { downBytes, upBytes } = total[i]!;
+      return { day, bytes: downBytes + upBytes, downBytes, upBytes };
+    });
+    const v = { todayBytes: days[days.length - 1]!.bytes, days, operators };
     if (this.trafficCache.size > 1000) this.trafficCache.clear();
     this.trafficCache.set(key, { at: Date.now(), v });
     return v;
+  }
+
+  /**
+   * Username → operator index (1-based into `opIds`; usernames left out are direct customers). For the ISP the
+   * operator is a subscriber's top-level reseller; inside a reseller branch it is the direct sub-reseller.
+   */
+  private async operatorMap(tenantId: ObjectId, root: ObjectId | null, opIds: ObjectId[]) {
+    const filter = root
+      ? { tenantId, $or: [{ resellerId: root }, { ancestors: root }], status: { $ne: 'deleted' as const } }
+      : { tenantId, resellerId: { $ne: null } };
+    const subs = await this.mongo.db
+      .collection<SubscriberDoc>('subscribers')
+      .find(filter, { projection: { _id: 0, username: 1, deletedUsername: 1, resellerId: 1, ancestors: 1 } })
+      .toArray();
+    const index = new Map<string, number>();
+    const byName = new Map<string, number>();
+    for (const s of subs) {
+      const user = s.username ?? s.deletedUsername;
+      if (typeof user !== 'string') continue;
+      let opId: ObjectId | null | undefined;
+      if (!root) opId = s.ancestors[0] ?? s.resellerId;
+      else if (s.resellerId?.equals(root)) opId = null;
+      else {
+        const at = s.ancestors.findIndex((a) => a.equals(root));
+        opId = s.ancestors[at + 1] ?? s.resellerId;
+      }
+      let op = 0;
+      if (opId) {
+        const k = opId.toHexString();
+        op = index.get(k) ?? 0;
+        if (!op) {
+          op = opIds.push(opId);
+          index.set(k, op);
+        }
+      }
+      byName.set(user, op);
+      if (!byName.has(user.toLowerCase())) byName.set(user.toLowerCase(), op);
+    }
+    return { names: [...byName.keys()], ops: [...byName.values()] };
   }
 
   /** Online users over the last 24 h (with the same hours last week) and logins vs rejects per hour. */

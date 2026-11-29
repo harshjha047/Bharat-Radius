@@ -2200,9 +2200,50 @@
                         "required": ["day", "bytes", "downBytes", "upBytes"],
                         "additionalProperties": false
                       }
+                    },
+                    "operators": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": ["string", "null"]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": ["string", "null"]
+                          },
+                          "downBytes": {
+                            "type": "number"
+                          },
+                          "upBytes": {
+                            "type": "number"
+                          },
+                          "days": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "downBytes": {
+                                  "type": "number"
+                                },
+                                "upBytes": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": ["downBytes", "upBytes"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": ["id", "name", "code", "downBytes", "upBytes", "days"],
+                        "additionalProperties": false
+                      }
                     }
                   },
-                  "required": ["todayBytes", "days"],
+                  "required": ["todayBytes", "days", "operators"],
                   "additionalProperties": false
                 }
               }

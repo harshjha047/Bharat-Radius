@@ -1330,6 +1330,17 @@ export interface paths {
                 downBytes: number;
                 upBytes: number;
               }[];
+              operators: {
+                id: string | null;
+                name: string;
+                code: string | null;
+                downBytes: number;
+                upBytes: number;
+                days: {
+                  downBytes: number;
+                  upBytes: number;
+                }[];
+              }[];
             };
           };
         };
