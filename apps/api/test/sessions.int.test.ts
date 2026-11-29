@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ObjectId } from 'mongodb';
+import { ObjectId } from 'mongodb';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -168,12 +168,71 @@ describe('sessions and logs', () => {
       days: [{ day: today, uploadBytes: 10, downloadBytes: 90, sessionSecs: 60 }],
       cycle: null,
     });
+    // A customer two levels down a reseller tree counts under its top-level reseller (the operator).
+    const tenantId = (await h.db.collection('subscribers').findOne({ _id: sub }))!.tenantId;
+    const l1 = new ObjectId();
+    const l2 = new ObjectId();
+    const reseller = {
+      tenantId,
+      ownerName: 'Owner',
+      creditLimitPaise: 0,
+      canCreateSubResellers: true,
+      status: 'active',
+    };
+    const std = {
+      version: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdBy: 'test',
+      updatedBy: 'test',
+    };
+    await h.db.collection('resellers').insertMany([
+      {
+        _id: l1,
+        ...reseller,
+        ...std,
+        parentId: null,
+        ancestors: [],
+        level: 1,
+        code: 'R-0001',
+        name: 'North LCO',
+      },
+      {
+        _id: l2,
+        ...reseller,
+        ...std,
+        parentId: l1,
+        ancestors: [l1],
+        level: 2,
+        code: 'R-0002',
+        name: 'Sub LCO',
+      },
+    ]);
+    const deep = await seedSubscriber(h, tenantId, `${user}-r`);
+    await h.db
+      .collection('subscribers')
+      .updateOne({ _id: deep }, { $set: { resellerId: l2, ancestors: [l1, l2] } });
+    await pgAdmin.query(
+      'INSERT INTO usage_daily (tenant_id, username, day, bytes_in, bytes_out, session_secs) VALUES ($1, $2, $3, 50, 250, 60)',
+      [tid, `${user}-r`, today],
+    );
     const t = await support.req('GET', '/api/v1/sessions/traffic');
     expect(t.status).toBe(200);
-    expect(t.body.todayBytes).toBe(100);
+    expect(t.body.todayBytes).toBe(400);
     expect(t.body.days).toHaveLength(30);
-    expect(t.body.days[29]).toEqual({ day: today, bytes: 100, downBytes: 90, upBytes: 10 });
+    expect(t.body.days[29]).toEqual({ day: today, bytes: 400, downBytes: 340, upBytes: 60 });
     expect(t.body.days[0].bytes).toBe(0);
+    expect(
+      t.body.operators.map((o: { id: string | null; name: string; downBytes: number }) => [
+        o.id,
+        o.name,
+        o.downBytes,
+      ]),
+    ).toEqual([
+      [l1.toHexString(), 'North LCO', 250],
+      [null, 'Direct customers', 90],
+    ]);
+    expect(t.body.operators[0].days[29]).toEqual({ downBytes: 250, upBytes: 50 });
     expect((await other.req('GET', '/api/v1/sessions/traffic')).body.todayBytes).toBe(0);
   });
 

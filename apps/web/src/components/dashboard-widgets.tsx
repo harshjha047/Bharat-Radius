@@ -3,10 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Phone, Zap } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBar } from '@/components/ui/card';
 import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
+import { Select } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, unwrap, type ApiData } from '@/lib/api';
@@ -378,7 +379,9 @@ const UsageChart = dynamic(() => import('@/components/network-charts').then((m) 
   loading: ChartSkeleton,
 });
 
-/** Data used per day for 30 days (download vs upload), with totals; resellers see their customers only. */
+type Traffic = ApiData<'/api/v1/sessions/traffic'>;
+
+/** Data used per day for 30 days (download vs upload), whole network or one operator; resellers see their branch. */
 export function UsageChartCard() {
   const traffic = useQuery({
     queryKey: ['sessions', 'traffic'],
@@ -386,20 +389,37 @@ export function UsageChartCard() {
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
   });
-  const days = traffic.data?.days ?? [];
-  const down = days.reduce((n, d) => n + d.downBytes, 0);
-  const up = days.reduce((n, d) => n + d.upBytes, 0);
+  const [opKey, setOpKey] = useState('all');
+  const operators = traffic.data?.operators ?? [];
+  const op = opKey === 'all' ? undefined : operators.find((o) => (o.id ?? 'direct') === opKey);
+  const view = useMemo(() => usageView(traffic.data, op), [traffic.data, op]);
+  const all = traffic.data?.days.reduce((n, d) => n + d.bytes, 0) ?? 0;
   return (
     <Card className="flex min-w-0 flex-col gap-3.5 p-5">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="mr-auto text-base font-bold">Data usage, last 30 days</h2>
+        {operators.length > 1 ? (
+          <Select
+            aria-label="Operator"
+            className="h-8 w-auto max-w-[220px] py-0 text-[13px]"
+            value={op ? opKey : 'all'}
+            onChange={(e) => setOpKey(e.target.value)}
+          >
+            <option value="all">All operators</option>
+            {operators.map((o) => (
+              <option key={o.id ?? 'direct'} value={o.id ?? 'direct'}>
+                {o.code ? `${o.name} (${o.code})` : o.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
         {traffic.data ? (
           <span className="flex gap-4 text-[13px] text-body">
             <span className="flex items-center gap-1.5">
-              <Swatch className="bg-[#4C86F0]" /> Download {fmtBytes(down)}
+              <Swatch className="bg-[#4C86F0]" /> Download {fmtBytes(view.down)}
             </span>
             <span className="flex items-center gap-1.5">
-              <Swatch className="bg-[#3AA570]" /> Upload {fmtBytes(up)}
+              <Swatch className="bg-[#3AA570]" /> Upload {fmtBytes(view.up)}
             </span>
           </span>
         ) : null}
@@ -408,15 +428,68 @@ export function UsageChartCard() {
         <ErrorState error={traffic.error} onRetry={() => void traffic.refetch()} />
       ) : traffic.isLoading ? (
         <ChartSkeleton />
-      ) : down + up === 0 ? (
+      ) : view.down + view.up === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground">
-          No data used in the last 30 days yet. Usage is added every 15 minutes.
+          {op
+            ? 'No data used by this operator in the last 30 days.'
+            : 'No data used in the last 30 days yet. Usage is added every 15 minutes.'}
         </p>
       ) : (
-        <UsageChart days={days} />
+        <UsageChart days={view.days} />
       )}
+      {operators.length > 1 && all > 0 ? (
+        <ul
+          className="flex flex-col gap-1.5 border-t border-divider pt-3"
+          aria-label="Top operators by data used"
+        >
+          {operators.slice(0, 5).map((o) => {
+            const key = o.id ?? 'direct';
+            const bytes = o.downBytes + o.upBytes;
+            const pct = (bytes / all) * 100;
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  onClick={() => setOpKey(opKey === key ? 'all' : key)}
+                  aria-pressed={opKey === key}
+                  className={cn(
+                    'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md px-2 py-1 text-left text-[13px] hover:bg-muted',
+                    opKey === key && 'bg-muted',
+                  )}
+                >
+                  <span className="truncate font-semibold text-foreground">{o.name}</span>
+                  <span className="text-body tabular-nums">
+                    {fmtBytes(bytes)} · {pct < 1 ? '<1' : Math.round(pct)}%
+                  </span>
+                  <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <span
+                      className="block h-full rounded-full bg-[#4C86F0]"
+                      style={{ width: `${Math.max(pct, 1)}%` }}
+                    />
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </Card>
   );
+}
+
+function usageView(data: Traffic | undefined, op: Traffic['operators'][number] | undefined) {
+  const base = data?.days ?? [];
+  const days = op
+    ? base.map((d, i) => {
+        const o = op.days[i] ?? { downBytes: 0, upBytes: 0 };
+        return { day: d.day, bytes: o.downBytes + o.upBytes, downBytes: o.downBytes, upBytes: o.upBytes };
+      })
+    : base;
+  return {
+    days,
+    down: days.reduce((n, d) => n + d.downBytes, 0),
+    up: days.reduce((n, d) => n + d.upBytes, 0),
+  };
 }
 
 type SpeedPoint = { at: string; rx: number; tx: number };
