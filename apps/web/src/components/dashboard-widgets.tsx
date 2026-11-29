@@ -398,7 +398,7 @@ export function UsageChartCard() {
     <Card className="flex min-w-0 flex-col gap-3.5 p-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 className="mr-auto text-base font-bold">Data usage, last 30 days</h2>
-        {operators.length > 1 ? (
+        {operators.length > 0 ? (
           <Select
             aria-label="Operator"
             className="h-8 w-auto max-w-[220px] py-0 text-[13px]"
@@ -437,40 +437,43 @@ export function UsageChartCard() {
       ) : (
         <UsageChart days={view.days} />
       )}
-      {operators.length > 1 && all > 0 ? (
+      {operators.length > 0 && all > 0 ? (
         <ul
           className="flex flex-col gap-1.5 border-t border-divider pt-3"
           aria-label="Top operators by data used"
         >
-          {operators.slice(0, 5).map((o) => {
-            const key = o.id ?? 'direct';
-            const bytes = o.downBytes + o.upBytes;
-            const pct = (bytes / all) * 100;
-            return (
-              <li key={key}>
-                <button
-                  type="button"
-                  onClick={() => setOpKey(opKey === key ? 'all' : key)}
-                  aria-pressed={opKey === key}
-                  className={cn(
-                    'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md px-2 py-1 text-left text-[13px] hover:bg-muted',
-                    opKey === key && 'bg-muted',
-                  )}
-                >
-                  <span className="truncate font-semibold text-foreground">{o.name}</span>
-                  <span className="text-body tabular-nums">
-                    {fmtBytes(bytes)} · {pct < 1 ? '<1' : Math.round(pct)}%
-                  </span>
-                  <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <span
-                      className="block h-full rounded-full bg-[#4C86F0]"
-                      style={{ width: `${Math.max(pct, 1)}%` }}
-                    />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {operators
+            .filter((o) => o.downBytes + o.upBytes > 0)
+            .slice(0, 5)
+            .map((o) => {
+              const key = o.id ?? 'direct';
+              const bytes = o.downBytes + o.upBytes;
+              const pct = (bytes / all) * 100;
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    onClick={() => setOpKey(opKey === key ? 'all' : key)}
+                    aria-pressed={opKey === key}
+                    className={cn(
+                      'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-md px-2 py-1 text-left text-[13px] hover:bg-muted',
+                      opKey === key && 'bg-muted',
+                    )}
+                  >
+                    <span className="truncate font-semibold text-foreground">{o.name}</span>
+                    <span className="text-body tabular-nums">
+                      {fmtBytes(bytes)} · {pct < 1 ? '<1' : Math.round(pct)}%
+                    </span>
+                    <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full bg-[#4C86F0]"
+                        style={{ width: `${Math.max(pct, 1)}%` }}
+                      />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
         </ul>
       ) : null}
     </Card>
