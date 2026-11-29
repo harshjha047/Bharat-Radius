@@ -1198,6 +1198,53 @@ const planSelection: Migration = {
   },
 };
 
+/** Samadhan / Drishyam integrations: server keys, the event log (webhooks + replay), router incidents. */
+const integrations: Migration = {
+  id: '021_integrations',
+  async up(db) {
+    await ensureCollection(db, 'integration_clients', {
+      bsonType: 'object',
+      required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
+      properties: {
+        tenantId: oid,
+        name: str,
+        keyId: { bsonType: 'string', pattern: '^[0-9a-f]{16}$' },
+        keyHash: { bsonType: 'string', pattern: '^[0-9a-f]{64}$' },
+        scopes: { bsonType: 'array', minItems: 1, items: { enum: ['customer', 'staff'] } },
+        ipAllow: { bsonType: 'array', minItems: 1, items: str },
+        webhook: {
+          bsonType: 'object',
+          required: ['url', 'secret'],
+          properties: { url: str, secret: encrypted, cursor: oid },
+        },
+        status: { enum: ['active', 'disabled'] },
+        ...standard,
+      },
+    });
+    await ensureIndexes(db, 'integration_clients', [
+      { key: { keyId: 1 }, unique: true },
+      { key: { tenantId: 1, status: 1 } },
+    ]);
+    await ensureIndexes(db, 'integration_events', [
+      { key: { key: 1 }, unique: true },
+      { key: { tenantId: 1, _id: 1 } },
+      { key: { createdAt: 1 }, expireAfterSeconds: 7 * 24 * 3600 },
+    ]);
+    await ensureIndexes(db, 'webhook_deliveries', [
+      { key: { clientId: 1, eventId: 1 }, unique: true },
+      { key: { status: 1, nextAttemptAt: 1 } },
+      { key: { createdAt: 1 }, expireAfterSeconds: 7 * 24 * 3600 },
+    ]);
+    await ensureIndexes(db, 'incidents', [
+      { key: { tenantId: 1, status: 1, startedAt: -1 } },
+      { key: { tenantId: 1, nasId: 1, status: 1 } },
+      { key: { tenantId: 1, affected: 1, status: 1 } },
+    ]);
+    await ensureIndexes(db, 'nas_health', [{ key: { tenantId: 1 } }]);
+    await ensureIndexes(db, 'subscribers', [{ key: { tenantId: 1, updatedAt: 1 } }]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1219,4 +1266,5 @@ export const MIGRATIONS: readonly Migration[] = [
   resellerRouters,
   connectionTypes,
   planSelection,
+  integrations,
 ];

@@ -72,12 +72,18 @@ export function buildOpenApi(prefix: string, version: string) {
         });
       }
     }
-    const security = r.opts.auth === 'public' ? [] : [{ session: [] }];
+    const security =
+      r.opts.auth === 'public'
+        ? []
+        : r.opts.auth === 'integration'
+          ? [{ integrationKey: [] }]
+          : [{ session: [] }];
     (paths[path] ??= {})[r.method.toLowerCase()] = {
       summary: r.opts.summary,
       tags: r.opts.tags,
       security,
       ...(r.opts.permission ? { 'x-permission': r.opts.permission } : {}),
+      ...(r.opts.integration ? { 'x-integration': r.opts.integration } : {}),
       ...(params.length ? { parameters: params } : {}),
       ...(r.opts.body
         ? {
@@ -108,6 +114,12 @@ export function buildOpenApi(prefix: string, version: string) {
           in: 'cookie',
           name: 'isp_at',
           description: 'Plus X-CSRF-Token on unsafe methods',
+        },
+        integrationKey: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            'Server key of an ISP app (brk_…), from its allowed IPs only. Routes that need a named user also take X-Actor-Id and X-Actor-Name.',
         },
       },
     },

@@ -8,6 +8,7 @@ import { CONFIG, type Config } from '../config.js';
 import { MONGO } from '../infra/infra.module.js';
 import { AppError, forbidden, notFound, unauthenticated } from '../errors.js';
 import { ENDPOINT, type EndpointOptions } from '../http/endpoint.js';
+import { IntegrationAuth } from '../integrations/integration-auth.js';
 import { PortalAuth } from '../portal/portal-auth.js';
 import { scopeFor, type AuthContext } from './context.js';
 import { COOKIE, CSRF_HEADER, Cookies } from './cookies.js';
@@ -33,6 +34,7 @@ export class AuthGuard implements CanActivate {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(PortalAuth) private readonly portal: PortalAuth,
     @Inject(MONGO) private readonly mongo: MongoHandle,
+    @Inject(IntegrationAuth) private readonly integrations: IntegrationAuth,
   ) {}
 
   /**
@@ -81,6 +83,18 @@ export class AuthGuard implements CanActivate {
       }
     }
     if ((opts.auth ?? 'session') === 'public') return true;
+
+    // Server-to-server (bearer key, no cookies), so Origin/CSRF checks do not apply.
+    if (opts.auth === 'integration') {
+      req.ctx = await this.integrations.authenticate(req, opts);
+      if (opts.permission && !req.ctx.permissions.has(opts.permission)) throw forbidden();
+      req.log = req.log.child({
+        integration: req.ctx.integration!.clientId.toHexString(),
+        tenantId: req.ctx.tenantId!.toHexString(),
+        ...(req.ctx.integration!.actor ? { actor: req.ctx.integration!.actor.id } : {}),
+      });
+      return true;
+    }
 
     if (opts.auth === 'portal') {
       const p = await this.portal.load(req);

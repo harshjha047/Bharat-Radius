@@ -23,6 +23,15 @@ import { formatReport, importLegacy, snapshotSchema } from './migration/legacy.j
 import { filesFromEnv } from './storage/storage.js';
 import { benchSearch, removeScale, seedScale } from './scale-seed.js';
 import { email as emailSchema, phone as phoneSchema } from './http/schemas.js';
+import {
+  createIntegrationClient,
+  listIntegrationClients,
+  parseIpAllow,
+  parseScopes,
+  rotateIntegrationKey,
+  setIntegrationStatus,
+  setIntegrationWebhook,
+} from './integrations/clients.js';
 
 const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the environment)
 
@@ -44,7 +53,14 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
                  re-runnable (second run = delta: password, plan, validity, status, owner)
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
-                 in the folder or file name; stored encrypted; dry run unless --apply; re-runnable`;
+                 in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
+  integration-create  --tenant <slug> --name <n> --scopes <staff|customer> --ip <cidr,...> [--webhook <https url>]
+                 server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
+                 (FIELD_ENCRYPTION_KEY needed with --webhook)
+  integration-list    [--tenant <slug>]
+  integration-rotate  --id <id>          new key; the old one stops working within 30 s
+  integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
+  integration-disable --id <id>   |   integration-enable --id <id>`;
 
 async function readPassword(): Promise<string> {
   if (!process.stdin.isTTY) {
@@ -96,6 +112,10 @@ async function main() {
         'at',
         'sites',
         'dir',
+        'id',
+        'scopes',
+        'ip',
+        'webhook',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -326,6 +346,65 @@ async function main() {
         `password set for ${user.name}; signed out everywhere${resetMfa ? '; two-factor removed (set up again at sign-in)' : ''}`,
       );
       return;
+    }
+    if (cmd.startsWith('integration-')) {
+      const crypto = () => {
+        if (!process.env.FIELD_ENCRYPTION_KEY) throw new Error('FIELD_ENCRYPTION_KEY is required');
+        return new FieldCrypto(process.env.FIELD_ENCRYPTION_KEY);
+      };
+      const tenantBySlug = async (slug: string) => {
+        const t = await db.collection<TenantDoc>('tenants').findOne({ slug: slug.toLowerCase() });
+        if (!t) throw new Error(`no ISP "${slug}"`);
+        return t;
+      };
+      if (cmd === 'integration-create') {
+        need(v, 'tenant', 'name', 'scopes', 'ip');
+        const t = await tenantBySlug(v.tenant!);
+        const r = await createIntegrationClient(db, crypto(), {
+          tenantId: t._id,
+          name: v.name!,
+          scopes: parseScopes(v.scopes!),
+          ipAllow: parseIpAllow(v.ip!),
+          ...(v.webhook ? { webhookUrl: v.webhook } : {}),
+        });
+        console.log(`integration ${r.client._id.toHexString()} for ${t.name}: ${r.client.scopes.join(', ')}`);
+        console.log(`key (shown once, store it in the app's secret store): ${r.key}`);
+        if (r.webhookSecret) console.log(`webhook signing secret (shown once): ${r.webhookSecret}`);
+        return;
+      }
+      if (cmd === 'integration-list') {
+        const t = v.tenant ? await tenantBySlug(v.tenant) : null;
+        for (const c of await listIntegrationClients(db, t?._id))
+          console.log(
+            [
+              c._id.toHexString(),
+              c.tenantId.toHexString(),
+              c.name,
+              c.status,
+              c.scopes.join('+'),
+              c.ipAllow.join(','),
+              c.webhook?.url ?? '-',
+              c.lastUsedAt?.toISOString() ?? 'never used',
+            ].join('\t'),
+          );
+        return;
+      }
+      need(v, 'id');
+      if (cmd === 'integration-rotate') {
+        console.log(`new key (shown once): ${await rotateIntegrationKey(db, v.id!)}`);
+        return;
+      }
+      if (cmd === 'integration-webhook') {
+        if (!v.webhook && !flags.has('--remove')) throw new Error('give --webhook <url> or --remove');
+        const secret = await setIntegrationWebhook(db, crypto(), v.id!, v.webhook ?? null);
+        console.log(secret ? `webhook signing secret (shown once): ${secret}` : 'webhook removed');
+        return;
+      }
+      if (cmd === 'integration-disable' || cmd === 'integration-enable') {
+        await setIntegrationStatus(db, v.id!, cmd === 'integration-enable' ? 'active' : 'disabled');
+        console.log(cmd === 'integration-enable' ? 'enabled' : 'disabled (within 30 s)');
+        return;
+      }
     }
     throw new Error(USAGE);
   } finally {

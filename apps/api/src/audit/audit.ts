@@ -15,7 +15,7 @@ import { ObjectId, type Filter } from 'mongodb';
 import { from, mergeMap, type Observable } from 'rxjs';
 import { z } from 'zod';
 import { ScopedDb, type AuditLogDoc, type MongoHandle } from '@isp/db-mongo';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { ENDPOINT, Ctx, Endpoint, type EndpointOptions } from '../http/endpoint.js';
 import { hexId, pageOf, pageQuery, page } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
@@ -96,8 +96,6 @@ export async function recordSignIn(
     })
     .catch(onError);
 }
-
-const actorOf = (c: AuthContext) => ({ id: c.userId.toHexString(), type: c.type, name: c.name });
 
 /** After a successful audited request: one entry per noted change (or one with the request body). */
 @Injectable()

@@ -1,6 +1,7 @@
 import { SetMetadata, applyDecorators, createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import type { ZodType } from 'zod';
+import type { IntegrationScope } from '@isp/db-mongo';
 import type { Permission } from '@isp/shared';
 import type { AuthContext } from '../auth/context.js';
 
@@ -9,8 +10,9 @@ import type { AuthContext } from '../auth/context.js';
  * enroll  — session that still has to enrol 2FA may call it
  * session — full session (default)
  * portal  — signed-in customer (portal cookie); ctx.subscriberId is the customer
+ * integration — one of the ISP's own apps (Samadhan, Drishyam) with its server key; ctx.integration is the app
  */
-export type AuthMode = 'public' | 'enroll' | 'session' | 'portal';
+export type AuthMode = 'public' | 'enroll' | 'session' | 'portal' | 'integration';
 
 export interface EndpointOptions {
   summary: string;
@@ -26,6 +28,11 @@ export interface EndpointOptions {
   access?: 'subscriber';
   /** Super-admin only; anyone else gets 404 so tenant staff cannot even see the route's records exist. */
   platformOnly?: boolean;
+  /**
+   * auth: 'integration' only. scope: the key scope the route needs (`staff` keys also hold `customer`).
+   * actor: the app must name its signed-in user (X-Actor-Id / X-Actor-Name) for the audit log.
+   */
+  integration?: { scope: IntegrationScope; actor?: boolean };
   /** Origin + CSRF checks for unsafe methods. Off only for server-to-server routes (webhooks). */
   csrf?: boolean;
   body?: ZodType;

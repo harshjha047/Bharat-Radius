@@ -128,6 +128,17 @@ describe('route table', () => {
     }
   });
 
+  it('server-key (integration) routes live under /integrations and declare the key scope they need', () => {
+    for (const r of routes) {
+      const path = r.path.startsWith('/api/v1/integrations/');
+      if (r.opts.auth === 'integration') {
+        expect(path, `${r.method} ${r.path}`).toBe(true);
+        expect(r.opts.integration?.scope, `${r.method} ${r.path}`).toBeDefined();
+      }
+      if (path) expect(['integration', 'public'], `${r.method} ${r.path}`).toContain(r.opts.auth);
+    }
+  });
+
   it('every :id route validates its params', () => {
     for (const r of routes.filter((x) => x.path.includes(':')))
       expect(r.opts.params, `${r.method} ${r.path}`).toBeDefined();

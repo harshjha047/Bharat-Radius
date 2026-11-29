@@ -1,0 +1,184 @@
+import { randomBytes } from 'node:crypto';
+import { ObjectId, type Db } from 'mongodb';
+import {
+  INTEGRATION_SCOPES,
+  hashIntegrationSecret,
+  integrationClients,
+  type AuditLogDoc,
+  type IntegrationClientDoc,
+  type IntegrationScope,
+} from '@isp/db-mongo';
+import type { FieldCrypto } from '@isp/shared';
+import { allowList } from './integration-auth.js';
+
+/** Server command line only: integration keys are created by whoever runs the platform, never from the panel. */
+const ACTOR = { id: 'cli', type: 'system', name: 'server command line' };
+
+export const webhookAad = (clientId: ObjectId) => `integration.webhook:${clientId.toHexString()}`;
+
+function newKey() {
+  const keyId = randomBytes(8).toString('hex');
+  const part = randomBytes(32).toString('base64url');
+  return { keyId, keyHash: hashIntegrationSecret(part), key: `brk_${keyId}_${part}` };
+}
+
+/** https only, except loopback (local testing). */
+export function checkWebhookUrl(raw: string): string {
+  const u = new URL(raw);
+  const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback))
+    throw new Error('webhook URL must be https://');
+  if (u.username || u.password) throw new Error('webhook URL must not carry credentials');
+  return u.toString();
+}
+
+export function parseScopes(raw: string): IntegrationScope[] {
+  const s = [...new Set(raw.split(',').map((x) => x.trim()))];
+  for (const x of s)
+    if (!(INTEGRATION_SCOPES as readonly string[]).includes(x))
+      throw new Error(`scope must be one of: ${INTEGRATION_SCOPES.join(', ')}`);
+  return s as IntegrationScope[];
+}
+
+export function parseIpAllow(raw: string): string[] {
+  const list = raw
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!list.length) throw new Error('give at least one --ip (the app server address or CIDR)');
+  allowList(list);
+  return list;
+}
+
+async function audit(db: Db, c: IntegrationClientDoc, action: string, after: Record<string, unknown>) {
+  await db.collection<AuditLogDoc>('audit_logs').insertOne({
+    _id: new ObjectId(),
+    tenantId: c.tenantId,
+    actor: ACTOR,
+    action,
+    entity: { type: 'integration', id: c._id.toHexString() },
+    after,
+    createdAt: new Date(),
+  });
+}
+
+export async function createIntegrationClient(
+  db: Db,
+  crypto: FieldCrypto,
+  input: {
+    tenantId: ObjectId;
+    name: string;
+    scopes: IntegrationScope[];
+    ipAllow: string[];
+    webhookUrl?: string;
+  },
+): Promise<{ client: IntegrationClientDoc; key: string; webhookSecret: string | null }> {
+  const now = new Date();
+  const _id = new ObjectId();
+  const k = newKey();
+  const webhookSecret = input.webhookUrl ? `whsec_${randomBytes(32).toString('base64url')}` : null;
+  const client: IntegrationClientDoc = {
+    _id,
+    tenantId: input.tenantId,
+    name: input.name,
+    keyId: k.keyId,
+    keyHash: k.keyHash,
+    scopes: input.scopes,
+    ipAllow: input.ipAllow,
+    ...(input.webhookUrl && webhookSecret
+      ? {
+          webhook: {
+            url: checkWebhookUrl(input.webhookUrl),
+            secret: crypto.encrypt(webhookSecret, webhookAad(_id)),
+            // Start from now: a new app does not get the week of history at once (it can replay it).
+            cursor: ObjectId.createFromTime(Math.floor(now.getTime() / 1000)),
+          },
+        }
+      : {}),
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+    createdBy: 'cli',
+    updatedBy: 'cli',
+  };
+  await integrationClients(db).insertOne(client);
+  await audit(db, client, 'integration.create', {
+    name: client.name,
+    scopes: client.scopes,
+    ipAllow: client.ipAllow,
+    webhook: client.webhook?.url ?? null,
+  });
+  return { client, key: k.key, webhookSecret };
+}
+
+async function load(db: Db, id: string) {
+  if (!ObjectId.isValid(id)) throw new Error('--id must be an integration id');
+  const c = await integrationClients(db).findOne({ _id: new ObjectId(id) });
+  if (!c) throw new Error('integration not found');
+  return c;
+}
+
+/** New key at once; the old one stops working within 30 s (API key cache). */
+export async function rotateIntegrationKey(db: Db, id: string): Promise<string> {
+  const c = await load(db, id);
+  const k = newKey();
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    { $set: { keyId: k.keyId, keyHash: k.keyHash, updatedAt: new Date(), updatedBy: 'cli' } },
+  );
+  await audit(db, c, 'integration.rotate_key', { keyId: k.keyId });
+  return k.key;
+}
+
+export async function setIntegrationWebhook(
+  db: Db,
+  crypto: FieldCrypto,
+  id: string,
+  url: string | null,
+): Promise<string | null> {
+  const c = await load(db, id);
+  const now = new Date();
+  if (url === null) {
+    await integrationClients(db).updateOne(
+      { _id: c._id },
+      { $unset: { webhook: '' }, $set: { updatedAt: now, updatedBy: 'cli' } },
+    );
+    await audit(db, c, 'integration.webhook_remove', {});
+    return null;
+  }
+  const secret = `whsec_${randomBytes(32).toString('base64url')}`;
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    {
+      $set: {
+        webhook: {
+          url: checkWebhookUrl(url),
+          secret: crypto.encrypt(secret, webhookAad(c._id)),
+          cursor: c.webhook?.cursor ?? ObjectId.createFromTime(Math.floor(now.getTime() / 1000)),
+        },
+        updatedAt: now,
+        updatedBy: 'cli',
+      },
+    },
+  );
+  await audit(db, c, 'integration.webhook_set', { url });
+  return secret;
+}
+
+export async function setIntegrationStatus(db: Db, id: string, status: 'active' | 'disabled') {
+  const c = await load(db, id);
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    { $set: { status, updatedAt: new Date(), updatedBy: 'cli' } },
+  );
+  await audit(db, c, status === 'active' ? 'integration.enable' : 'integration.disable', {});
+}
+
+export async function listIntegrationClients(db: Db, tenantId?: ObjectId) {
+  return integrationClients(db)
+    .find(tenantId ? { tenantId } : {}, {
+      sort: { createdAt: 1 },
+      projection: { keyHash: 0, 'webhook.secret': 0 },
+    })
+    .toArray();
+}

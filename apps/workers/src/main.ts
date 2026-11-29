@@ -23,6 +23,7 @@ import { OutboxWorker } from './outbox-worker.js';
 import { UsageJob } from './usage.js';
 import { ImportJob } from './imports.js';
 import { RadiusSync } from './radius-sync.js';
+import { IntegrationJobs } from './integrations.js';
 
 const config = z
   .object({
@@ -36,6 +37,11 @@ const config = z
     WORKERS_HOST: z.string().default('127.0.0.1'),
     WORKERS_PORT: z.coerce.number().int().default(4101),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    /** Integrations (Samadhan/Drishyam): router silent this long with customers online = likely down. */
+    INTEGRATION_NAS_SILENCE_SECS: z.coerce.number().int().min(300).max(3600).default(720),
+    /** auth.reject_burst: this many refused logins of one customer within the window. */
+    INTEGRATION_REJECT_BURST: z.coerce.number().int().min(2).max(100).default(5),
+    INTEGRATION_REJECT_WINDOW_SECS: z.coerce.number().int().min(60).max(3600).default(600),
     APP_VERSION: z.string().default('dev'),
   })
   .parse(process.env);
@@ -67,6 +73,11 @@ const worker = new OutboxWorker(db, new RadiusSync(pool, db, fieldCrypto, config
 const usage = new UsageJob(pool, client, db, log);
 const sms = new SmsSender(db, fieldCrypto, log);
 const imports = new ImportJob(client, db, fieldCrypto, log);
+const integrations = new IntegrationJobs(pool, db, fieldCrypto, log, {
+  silenceSecs: config.INTEGRATION_NAS_SILENCE_SECS,
+  rejectBurst: config.INTEGRATION_REJECT_BURST,
+  rejectWindowSecs: config.INTEGRATION_REJECT_WINDOW_SECS,
+});
 const scheduler = new Scheduler(
   db,
   [
@@ -87,6 +98,12 @@ const scheduler = new Scheduler(
     { name: 'postpaid-overdue', periodMs: 60 * 60_000, run: () => postpaidOverdue(client, db) },
     { name: 'expiry-reminders', periodMs: 60 * 60_000, run: () => expiryReminders(db) },
     { name: 'reconcile-wallets', periodMs: 24 * 3600_000, run: () => reconcileWallets(db) },
+    // Integrations: each is a no-op until an ISP has an app key (integration-create).
+    { name: 'integration-subscribers', periodMs: 10_000, run: () => integrations.subscribers() },
+    { name: 'integration-money', periodMs: 10_000, run: () => integrations.money() },
+    { name: 'integration-nas', periodMs: 60_000, run: () => integrations.nas() },
+    { name: 'integration-rejects', periodMs: 60_000, run: () => integrations.rejects() },
+    { name: 'integration-webhooks', periodMs: 10_000, run: () => integrations.webhooks() },
     {
       name: 'gateway-reconcile',
       periodMs: 60 * 60_000,
