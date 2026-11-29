@@ -110,7 +110,7 @@ const trafficView = z.object({
   days: z.array(z.object({ day: z.string(), bytes: z.number(), downBytes: z.number(), upBytes: z.number() })),
   /**
    * The same 30 days split by operator: each top-level reseller branch for the ISP (each direct sub-reseller for a
-   * reseller), id null = direct customers. Only operators with traffic, most first; `days[i]` matches `days[i]` above.
+   * reseller), id null = direct customers. Every operator, idle ones at 0, most used first; `days[i]` matches `days[i]`.
    */
   operators: z.array(
     z.object({
@@ -480,25 +480,53 @@ export class SessionsService {
       d[i]!.upBytes += up;
       perOp.set(r.op, d);
     }
-    const resellers = opIds.length
-      ? await this.mongo.db
-          .collection<ResellerDoc>('resellers')
-          .find({ tenantId: mongoId, _id: { $in: opIds } }, { projection: { name: 1, code: 1 } })
-          .toArray()
-      : [];
-    const byId = new Map(resellers.map((r) => [r._id.toHexString(), r]));
-    const operators = [...perOp].map(([op, d]) => {
-      const id = op ? opIds[op - 1]!.toHexString() : null;
-      const r = id ? byId.get(id) : undefined;
+    // Every operator is listed (zero if idle), plus any with traffic that has since been removed or moved.
+    const root = branch?.resellerId ?? null;
+    const resellers = await this.mongo.db
+      .collection<ResellerDoc>('resellers')
+      .find(
+        { tenantId: mongoId, $or: [{ parentId: root, status: { $ne: 'deleted' } }, { _id: { $in: opIds } }] },
+        { projection: { name: 1, code: 1 } },
+      )
+      .toArray();
+    const opOf = new Map(opIds.map((id, i) => [id.toHexString(), i + 1]));
+    const sum = (d: ReturnType<typeof zero>, k: 'downBytes' | 'upBytes') => d.reduce((n, x) => n + x[k], 0);
+    const operators: z.output<typeof trafficView>['operators'] = resellers.map((r) => {
+      const d = perOp.get(opOf.get(r._id.toHexString()) ?? -1) ?? zero();
       return {
-        id,
-        name: id ? (r?.name ?? 'Removed reseller') : 'Direct customers',
-        code: r?.code ?? null,
-        downBytes: d.reduce((n, x) => n + x.downBytes, 0),
-        upBytes: d.reduce((n, x) => n + x.upBytes, 0),
+        id: r._id.toHexString(),
+        name: r.name,
+        code: r.code,
+        downBytes: sum(d, 'downBytes'),
+        upBytes: sum(d, 'upBytes'),
         days: d,
       };
     });
+    const found = new Set(operators.map((o) => o.id));
+    opIds.forEach((id, i) => {
+      const d = perOp.get(i + 1);
+      if (!d || found.has(id.toHexString())) return;
+      operators.push({
+        id: id.toHexString(),
+        name: 'Removed reseller',
+        code: null,
+        downBytes: sum(d, 'downBytes'),
+        upBytes: sum(d, 'upBytes'),
+        days: d,
+      });
+    });
+    const direct = perOp.get(0);
+    if (direct || !root) {
+      const d = direct ?? zero();
+      operators.push({
+        id: null,
+        name: 'Direct customers',
+        code: null,
+        downBytes: sum(d, 'downBytes'),
+        upBytes: sum(d, 'upBytes'),
+        days: d,
+      });
+    }
     operators.sort((a, b) => b.downBytes + b.upBytes - (a.downBytes + a.upBytes));
     const days = dayKeys.map((day, i) => {
       const { downBytes, upBytes } = total[i]!;
