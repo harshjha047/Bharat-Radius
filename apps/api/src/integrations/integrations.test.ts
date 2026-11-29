@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
+import { checkWebhookUrl, parseIpAllow, parseScopes } from './clients.js';
+import { allowList, hasScope } from './integration-auth.js';
+import { KycLinks } from './kyc-links.js';
+
+const claims = {
+  d: '0123456789abcdef01234567',
+  t: '0123456789abcdef01234568',
+  c: '0123456789abcdef01234569',
+  a: 'agent-7',
+  n: 'Ravi (support)',
+  e: 2_000_000_000,
+};
+
+describe('integration keys', () => {
+  it('parses brk_<keyId>_<secret> and refuses anything else', () => {
+    const secret = 'A'.repeat(43);
+    expect(parseIntegrationKey(`brk_0123456789abcdef_${secret}`)).toEqual({
+      keyId: '0123456789abcdef',
+      secret,
+    });
+    expect(parseIntegrationKey(`brk_0123456789abcdeg_${secret}`)).toBeNull();
+    expect(parseIntegrationKey(`brk_0123456789abcdef_${secret}x`)).toBeNull();
+    expect(parseIntegrationKey('Bearer x')).toBeNull();
+    expect(hashIntegrationSecret(secret)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('staff keys include customer access, not the other way round', () => {
+    expect(hasScope(new Set(['staff']), 'customer')).toBe(true);
+    expect(hasScope(new Set(['customer']), 'staff')).toBe(false);
+    expect(hasScope(new Set(['customer']), 'customer')).toBe(true);
+  });
+
+  it('IP allow-lists take CIDRs and bare addresses (v4, v6) and refuse junk', () => {
+    const b = allowList(['203.0.113.0/24', '198.51.100.7', '2001:db8::/48']);
+    expect(b.check('203.0.113.200', 'ipv4')).toBe(true);
+    expect(b.check('198.51.100.7', 'ipv4')).toBe(true);
+    expect(b.check('198.51.100.8', 'ipv4')).toBe(false);
+    expect(b.check('2001:db8::1', 'ipv6')).toBe(true);
+    expect(() => allowList(['10.0.0.0/33'])).toThrow();
+    expect(() => allowList(['example.com'])).toThrow();
+    expect(() => parseIpAllow(' , ')).toThrow();
+  });
+
+  it('checks scopes and webhook URLs given on the command line', () => {
+    expect(parseScopes('staff,customer,staff')).toEqual(['staff', 'customer']);
+    expect(() => parseScopes('admin')).toThrow();
+    expect(checkWebhookUrl('https://samadhan.example.in/hooks/br')).toBe(
+      'https://samadhan.example.in/hooks/br',
+    );
+    expect(checkWebhookUrl('http://127.0.0.1:9000/h')).toBe('http://127.0.0.1:9000/h');
+    expect(() => checkWebhookUrl('http://samadhan.example.in/h')).toThrow();
+    expect(() => checkWebhookUrl('https://u:p@samadhan.example.in/h')).toThrow();
+  });
+});
+
+describe('KYC file links', () => {
+  const links = new KycLinks('x'.repeat(64));
+
+  it('round-trips and expires', () => {
+    const t = links.sign(claims);
+    expect(links.verify(t, 1_000)).toEqual(claims);
+    expect(links.verify(t, claims.e + 1)).toBeNull();
+  });
+
+  it('refuses tampering and tokens signed with another key', () => {
+    const t = links.sign(claims);
+    const [p, s] = t.split('.');
+    const forged = Buffer.from(JSON.stringify({ ...claims, d: '0123456789abcdef0123456a' })).toString(
+      'base64url',
+    );
+    expect(links.verify(`${forged}.${s}`, 1_000)).toBeNull();
+    expect(links.verify(`${p}.${s}x`, 1_000)).toBeNull();
+    expect(links.verify(`${p}.${s}.x`, 1_000)).toBeNull();
+    expect(new KycLinks('y'.repeat(64)).verify(t, 1_000)).toBeNull();
+  });
+});

@@ -1,0 +1,107 @@
+# Integrations: Samadhan (support) and other ISP apps
+
+The ISP's own apps call `/api/v1/integrations/*` server to server with a key. BharatRadius stays the system of
+record; the app keeps its own copy of the customer profile and gets changes by webhook. Design:
+`claude/samadhan-integration-spec-2026-11-29.md` in the project.
+
+## Keys
+
+One key per app server and scope, made on the server command line (never from the panel):
+
+```bash
+# staff key: everything below; customer key: verify, profile, snapshot (no login failures), routers, outages
+cd ~/isp-platform/deploy/ubuntu/app
+sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
+  --tenant <isp-slug> --name Samadhan --scopes staff --ip 203.0.113.7/32 \
+  --webhook https://samadhan.example.in/hooks/bharatradius
+sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
+  --tenant <isp-slug> --name "Samadhan app" --scopes customer --ip 203.0.113.7/32
+```
+
+The key (`brk_<id>_<secret>`) and the webhook signing secret (`whsec_…`) are printed once; put them in the app's
+secret store. Only a SHA-256 of the key is kept. Calls from any address outside `--ip` get 403.
+
+Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …`):
+
+| Task | Command |
+|---|---|
+| List | `integration-list [--tenant <slug>]` (id, scopes, IPs, webhook, last use) |
+| New key (leak, staff change) | `integration-rotate --id <id>`; the old key stops within 30 s |
+| Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
+| Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
+
+Every command is written to the audit log (`integration.*`, actor `cli`).
+
+## Calling the API
+
+```
+Authorization: Bearer brk_…
+X-Actor-Id: <app user id>        # required on password and KYC routes, recommended everywhere
+X-Actor-Name: <app user name>
+```
+
+| Route | Key | What |
+|---|---|---|
+| `POST customers/verify` `{phone, deviceId?, ip?}` | customer | Full profile, or `match: null`; always `assurance: "low"` |
+| `GET customers/:id` | customer | Profile (resync) |
+| `GET customers/:id/snapshot` | customer | Online, last session, router health, open outage; last 5 refused logins for staff keys. Cached 30 s |
+| `GET customers/:id/password` | staff + actor | PPPoE password; audited with the app user; do not store it |
+| `GET customers/:id/kyc` | staff + actor | Documents, each with a link valid `INTEGRATION_KYC_LINK_SECS` (300 s); issue and every open audited |
+| `GET customers/:id/payments` | staff | Invoices, payments, recharges |
+| `GET nas/:id/status` | customer | `up`, `likely_down`, `unknown` |
+| `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
+| `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |
+| `GET events?after=<id>&types=a,b` | staff | Replay, oldest first, kept 7 days |
+
+Phone sign-in proves nothing (no OTP until DLT): verify is limited per phone (10), app device (20) and end-user IP
+(30) per 15 minutes; every attempt is audited with the phone masked. When OTP goes live, end every phone-only
+session in the app and make customers sign in again.
+
+Profiles never carry the PPPoE password, KYC files or full Aadhaar/PAN (stored masked only).
+
+## Webhooks
+
+`POST <url>` with JSON `{id, type, createdAt, tenantId, subject, data}` and headers `X-BharatRadius-Event`,
+`X-BharatRadius-Event-Id`, `X-BharatRadius-Signature: t=<unix>,v1=<hex>`.
+
+Check: `v1 == HMAC-SHA256(secret, "<t>.<raw body>")` (constant-time compare) and `t` within 5 minutes; dedupe on
+the event id. Answer 2xx fast. Anything else is retried 30 s, 1, 2, 4 … minutes (max 1 h between tries) for 24 h,
+then given up; the app catches up with `GET events?after=<last id it processed>`.
+
+| Event | When | `data` |
+|---|---|---|
+| `subscriber.updated` | Anything in the profile changed (first sight too) | `{subscriberId, profile}` |
+| `subscriber.status_changed` | Active / suspended / disabled, or prepaid validity ran out or was renewed | `{subscriberId, from, to}` |
+| `subscriber.phone_changed` | Registered phone changed: end that customer's app session | `{subscriberId, from, to}` |
+| `subscriber.deleted` | Customer deleted: end the session, erase the stored profile (DPDP) | `{subscriberId, customerNo}` |
+| `payment.captured` | Gateway or cash payment captured | `{paymentId, subscriberId, amountPaise, …}` |
+| `recharge.completed` | Validity extended | `{rechargeId, subscriberId, newExpiresAt, …}` |
+| `nas.down` + `incident.opened` | Router silent with customers online | `{incidentId, nas, startedAt, affectedSubscriberIds, …}` |
+| `nas.up` + `incident.resolved` | Router talking again | same, with `resolvedAt` |
+| `auth.reject_burst` | ≥ `INTEGRATION_REJECT_BURST` (5) refused logins in `INTEGRATION_REJECT_WINDOW_SECS` (10 min) | `{subscriberId, count, reasons, lastAt}` |
+
+Events are produced by `isp-workers` sweeps (every 10 s; routers and login failures every 60 s), only for ISPs
+with an active key. A fact never becomes two events (unique `key`), so restarts and replicas are safe.
+
+## Outage detection (RADIUS silence)
+
+A router is `likely_down` when it has sessions open and its newest accounting update is older than
+`max(INTEGRATION_NAS_SILENCE_SECS (720), 2 × interim + 120 s)`. Routers send an interim update per session every
+interim interval and a Stop when a customer drops, so silence with sessions open means the router stopped
+talking. The incident lists the customers online on it at that moment and resolves when a newer packet arrives.
+A router with no sessions is `unknown`, never down. Detection needs the workers running: stale sessions are
+closed after 3 × interim, after which an outage that was not caught in time is no longer visible.
+
+## Check
+
+```bash
+docker exec isp-workers wget -qO- http://127.0.0.1:4101/metrics | grep 'job="integration'
+# undelivered webhooks with their last error
+docker exec -i isp-mongo mongosh --quiet -u root -p "$(sudo cat /etc/isp-app/mongo_root_pw)" --authenticationDatabase admin \
+  isp --eval 'db.webhook_deliveries.find({status: {$ne: "delivered"}}, {eventId:1, attempts:1, lastStatus:1, lastError:1, nextAttemptAt:1}).sort({createdAt: -1}).limit(20)'
+# open outages
+docker exec -i isp-mongo mongosh … isp --eval 'db.incidents.find({status: "open"}, {nasName:1, startedAt:1, affectedCount:1})'
+```
+
+Resend everything from a point: `db.webhook_deliveries.updateMany({status: "failed"}, {$set: {status: "pending",
+nextAttemptAt: new Date(), createdAt: new Date()}})` (24 h retry window starts again).

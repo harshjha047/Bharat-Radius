@@ -11,6 +11,11 @@
         "in": "cookie",
         "name": "isp_at",
         "description": "Plus X-CSRF-Token on unsafe methods"
+      },
+      "integrationKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Server key of an ISP app (brk_…), from its allowed IPs only. Routes that need a named user also take X-Actor-Id and X-Actor-Name."
       }
     }
   },
@@ -30418,6 +30423,2327 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/verify": {
+      "post": {
+        "summary": "Customer app sign-in by registered phone: the full profile, or null (low assurance)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "phone": {
+                    "type": "string"
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "ip": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "ipv4",
+                        "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
+                      },
+                      {
+                        "type": "string",
+                        "format": "ipv6",
+                        "pattern": "^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$"
+                      }
+                    ]
+                  }
+                },
+                "required": ["phone"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "match": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "subscriberId": {
+                              "type": "string"
+                            },
+                            "tenantId": {
+                              "type": "string"
+                            },
+                            "customerNo": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "phone": {
+                              "type": "string"
+                            },
+                            "altPhone": {
+                              "type": ["string", "null"]
+                            },
+                            "email": {
+                              "type": ["string", "null"]
+                            },
+                            "address": {
+                              "type": "object",
+                              "properties": {
+                                "line1": {
+                                  "type": "string"
+                                },
+                                "line2": {
+                                  "type": ["string", "null"]
+                                },
+                                "city": {
+                                  "type": "string"
+                                },
+                                "district": {
+                                  "type": ["string", "null"]
+                                },
+                                "state": {
+                                  "type": "string"
+                                },
+                                "pincode": {
+                                  "type": "string"
+                                },
+                                "lat": {
+                                  "type": ["number", "null"]
+                                },
+                                "lng": {
+                                  "type": ["number", "null"]
+                                }
+                              },
+                              "required": [
+                                "line1",
+                                "line2",
+                                "city",
+                                "district",
+                                "state",
+                                "pincode",
+                                "lat",
+                                "lng"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "popName": {
+                              "type": ["string", "null"]
+                            },
+                            "username": {
+                              "type": ["string", "null"]
+                            },
+                            "connectionType": {
+                              "type": "string",
+                              "enum": ["pppoe", "hotspot", "static"]
+                            },
+                            "billingType": {
+                              "type": "string",
+                              "enum": ["prepaid", "postpaid"]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": ["active", "suspended", "disabled", "deleted"]
+                            },
+                            "suspendReason": {
+                              "type": ["string", "null"]
+                            },
+                            "expired": {
+                              "type": "boolean"
+                            },
+                            "expiresAt": {
+                              "type": ["string", "null"]
+                            },
+                            "plan": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "downloadKbps": {
+                                      "type": "number"
+                                    },
+                                    "uploadKbps": {
+                                      "type": "number"
+                                    },
+                                    "validityDays": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": ["id", "name", "downloadKbps", "uploadKbps", "validityDays"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reseller": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "code": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["id", "code", "name"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "staticIp": {
+                              "type": ["string", "null"]
+                            },
+                            "macLock": {
+                              "type": ["string", "null"]
+                            },
+                            "kyc": {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "enum": ["pending", "verified", "rejected"]
+                                },
+                                "cafNo": {
+                                  "type": ["string", "null"]
+                                },
+                                "aadhaar": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": ["status", "cafNo", "aadhaar"],
+                              "additionalProperties": false
+                            },
+                            "activatedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "subscriberId",
+                            "tenantId",
+                            "customerNo",
+                            "name",
+                            "phone",
+                            "altPhone",
+                            "email",
+                            "address",
+                            "popName",
+                            "username",
+                            "connectionType",
+                            "billingType",
+                            "status",
+                            "suspendReason",
+                            "expired",
+                            "expiresAt",
+                            "plan",
+                            "reseller",
+                            "staticIp",
+                            "macLock",
+                            "kyc",
+                            "activatedAt",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "assurance": {
+                      "type": "string",
+                      "const": "low"
+                    }
+                  },
+                  "required": ["match", "assurance"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}": {
+      "get": {
+        "summary": "Customer profile (resync)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "subscriberId": {
+                      "type": "string"
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "properties": {
+                        "line1": {
+                          "type": "string"
+                        },
+                        "line2": {
+                          "type": ["string", "null"]
+                        },
+                        "city": {
+                          "type": "string"
+                        },
+                        "district": {
+                          "type": ["string", "null"]
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "pincode": {
+                          "type": "string"
+                        },
+                        "lat": {
+                          "type": ["number", "null"]
+                        },
+                        "lng": {
+                          "type": ["number", "null"]
+                        }
+                      },
+                      "required": ["line1", "line2", "city", "district", "state", "pincode", "lat", "lng"],
+                      "additionalProperties": false
+                    },
+                    "popName": {
+                      "type": ["string", "null"]
+                    },
+                    "username": {
+                      "type": ["string", "null"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "suspended", "disabled", "deleted"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "expired": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "plan": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "downloadKbps": {
+                              "type": "number"
+                            },
+                            "uploadKbps": {
+                              "type": "number"
+                            },
+                            "validityDays": {
+                              "type": "number"
+                            }
+                          },
+                          "required": ["id", "name", "downloadKbps", "uploadKbps", "validityDays"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "staticIp": {
+                      "type": ["string", "null"]
+                    },
+                    "macLock": {
+                      "type": ["string", "null"]
+                    },
+                    "kyc": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": ["pending", "verified", "rejected"]
+                        },
+                        "cafNo": {
+                          "type": ["string", "null"]
+                        },
+                        "aadhaar": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "cafNo", "aadhaar"],
+                      "additionalProperties": false
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "subscriberId",
+                    "tenantId",
+                    "customerNo",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "popName",
+                    "username",
+                    "connectionType",
+                    "billingType",
+                    "status",
+                    "suspendReason",
+                    "expired",
+                    "expiresAt",
+                    "plan",
+                    "reseller",
+                    "staticIp",
+                    "macLock",
+                    "kyc",
+                    "activatedAt",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}/snapshot": {
+      "get": {
+        "summary": "Live state: session, router health, open outage; refused logins for staff keys (cached 30 s)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "sessions.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "subscriberId": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "suspended", "disabled", "deleted"]
+                    },
+                    "expired": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "lastSession": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "stoppedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "terminateCause": {
+                              "type": ["string", "null"]
+                            },
+                            "nasIp": {
+                              "type": "string"
+                            },
+                            "framedIp": {
+                              "type": ["string", "null"]
+                            },
+                            "mac": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": [
+                            "startedAt",
+                            "updatedAt",
+                            "stoppedAt",
+                            "terminateCause",
+                            "nasIp",
+                            "framedIp",
+                            "mac"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rejects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": ["string", "null"]
+                          },
+                          "nasIp": {
+                            "type": "string"
+                          },
+                          "mac": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["at", "reason", "nasIp", "mac"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "ip": {
+                              "type": ["string", "null"]
+                            },
+                            "popName": {
+                              "type": ["string", "null"]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": ["up", "likely_down", "unknown"]
+                            },
+                            "since": {
+                              "type": ["string", "null"]
+                            },
+                            "checkedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "openSessions": {
+                              "type": ["number", "null"]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "ip",
+                            "popName",
+                            "status",
+                            "since",
+                            "checkedAt",
+                            "openSessions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "incident": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "const": "nas_down"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": ["open", "resolved"]
+                            },
+                            "nas": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "ip": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["id", "name", "ip"],
+                              "additionalProperties": false
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "detectedAt": {
+                              "type": "string"
+                            },
+                            "resolvedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "affectedCount": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "status",
+                            "nas",
+                            "startedAt",
+                            "detectedAt",
+                            "resolvedAt",
+                            "affectedCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "cpe": {
+                      "type": "object",
+                      "properties": {
+                        "online": {
+                          "type": ["boolean", "null"]
+                        },
+                        "lastInformAt": {
+                          "type": ["string", "null"]
+                        },
+                        "wifi": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "ssid": {
+                                  "type": "string"
+                                },
+                                "clients": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": ["ssid", "clients"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "opticalRxDbm": {
+                          "type": ["number", "null"]
+                        }
+                      },
+                      "required": ["online", "lastInformAt", "wifi", "opticalRxDbm"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "subscriberId",
+                    "at",
+                    "status",
+                    "expired",
+                    "expiresAt",
+                    "online",
+                    "lastSession",
+                    "rejects",
+                    "nas",
+                    "incident",
+                    "cpe"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}/password": {
+      "get": {
+        "summary": "Show the PPPoE password to a named support user (audited; never store it)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.password.reveal",
+        "x-integration": {
+          "scope": "staff",
+          "actor": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["pppoePassword"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}/kyc": {
+      "get": {
+        "summary": "KYC status and documents, each with a link valid a few minutes (issue and every open audited)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "kyc.view",
+        "x-integration": {
+          "scope": "staff",
+          "actor": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["pending", "verified", "rejected"]
+                    },
+                    "cafNo": {
+                      "type": ["string", "null"]
+                    },
+                    "aadhaar": {
+                      "type": ["string", "null"]
+                    },
+                    "documents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "mimeType": {
+                            "type": "string"
+                          },
+                          "sizeBytes": {
+                            "type": "number"
+                          },
+                          "maskedNumber": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "mimeType",
+                          "sizeBytes",
+                          "maskedNumber",
+                          "createdAt",
+                          "url",
+                          "expiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["status", "cafNo", "aadhaar", "documents"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}/payments": {
+      "get": {
+        "summary": "Invoices, payments and recharges (newest first)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "billing.read",
+        "x-integration": {
+          "scope": "staff"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "invoices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "issueDate": {
+                            "type": "string"
+                          },
+                          "dueDate": {
+                            "type": "string"
+                          },
+                          "totalPaise": {
+                            "type": "number"
+                          },
+                          "paidPaise": {
+                            "type": "number"
+                          },
+                          "balancePaise": {
+                            "type": "number"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "number",
+                          "type",
+                          "issueDate",
+                          "dueDate",
+                          "totalPaise",
+                          "paidPaise",
+                          "balancePaise",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "method": {
+                            "type": "string"
+                          },
+                          "amountPaise": {
+                            "type": "number"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "purpose": {
+                            "type": "string"
+                          },
+                          "receiptNo": {
+                            "type": ["string", "null"]
+                          },
+                          "gatewayPaymentId": {
+                            "type": ["string", "null"]
+                          },
+                          "gatewayMethod": {
+                            "type": ["string", "null"]
+                          },
+                          "capturedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "method",
+                          "amountPaise",
+                          "status",
+                          "purpose",
+                          "receiptNo",
+                          "gatewayPaymentId",
+                          "gatewayMethod",
+                          "capturedAt",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "recharges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "plan": {
+                            "type": ["string", "null"]
+                          },
+                          "channel": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "customerPricePaise": {
+                            "type": "number"
+                          },
+                          "taxPaise": {
+                            "type": "number"
+                          },
+                          "quantity": {
+                            "type": "number"
+                          },
+                          "rechargeDate": {
+                            "type": "string"
+                          },
+                          "oldExpiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "newExpiresAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "plan",
+                          "channel",
+                          "status",
+                          "customerPricePaise",
+                          "taxPaise",
+                          "quantity",
+                          "rechargeDate",
+                          "oldExpiresAt",
+                          "newExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["invoices", "payments", "recharges"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/nas/{id}/status": {
+      "get": {
+        "summary": "Router health from RADIUS: up, likely_down (silent with customers online) or unknown",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ip": {
+                      "type": ["string", "null"]
+                    },
+                    "popName": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["up", "likely_down", "unknown"]
+                    },
+                    "since": {
+                      "type": ["string", "null"]
+                    },
+                    "checkedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "openSessions": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["id", "name", "ip", "popName", "status", "since", "checkedAt", "openSessions"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/incidents": {
+      "get": {
+        "summary": "Outages (router silent with customers online), newest first",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": ["open", "resolved", "all"]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "const": "nas_down"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["open", "resolved"]
+                          },
+                          "nas": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "ip": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "name", "ip"],
+                            "additionalProperties": false
+                          },
+                          "startedAt": {
+                            "type": "string"
+                          },
+                          "detectedAt": {
+                            "type": "string"
+                          },
+                          "resolvedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "affectedCount": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "status",
+                          "nas",
+                          "startedAt",
+                          "detectedAt",
+                          "resolvedAt",
+                          "affectedCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/incidents/{id}": {
+      "get": {
+        "summary": "One outage with the customers it affects",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "customer"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "nas_down"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["open", "resolved"]
+                    },
+                    "nas": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "ip": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "name", "ip"],
+                      "additionalProperties": false
+                    },
+                    "startedAt": {
+                      "type": "string"
+                    },
+                    "detectedAt": {
+                      "type": "string"
+                    },
+                    "resolvedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "affectedCount": {
+                      "type": "number"
+                    },
+                    "affectedSubscriberIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "status",
+                    "nas",
+                    "startedAt",
+                    "detectedAt",
+                    "resolvedAt",
+                    "affectedCount",
+                    "affectedSubscriberIds"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/resellers/{id}": {
+      "get": {
+        "summary": "One reseller",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "resellers.read",
+        "x-integration": {
+          "scope": "staff"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ownerName": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "level": {
+                      "type": "number"
+                    },
+                    "parentId": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "code",
+                    "name",
+                    "ownerName",
+                    "phone",
+                    "email",
+                    "level",
+                    "parentId",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/resellers/{id}/subscribers": {
+      "get": {
+        "summary": "Customers in a reseller’s branch (its own and every reseller below it); prefix search",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "resellers.read",
+        "x-integration": {
+          "scope": "staff"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "customerNo": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "phone": {
+                            "type": "string"
+                          },
+                          "altPhone": {
+                            "type": ["string", "null"]
+                          },
+                          "email": {
+                            "type": ["string", "null"]
+                          },
+                          "address": {
+                            "type": "object",
+                            "properties": {
+                              "line1": {
+                                "type": "string"
+                              },
+                              "line2": {
+                                "type": ["string", "null"]
+                              },
+                              "city": {
+                                "type": "string"
+                              },
+                              "district": {
+                                "type": ["string", "null"]
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "pincode": {
+                                "type": "string"
+                              },
+                              "lat": {
+                                "type": ["number", "null"]
+                              },
+                              "lng": {
+                                "type": ["number", "null"]
+                              }
+                            },
+                            "required": [
+                              "line1",
+                              "line2",
+                              "city",
+                              "district",
+                              "state",
+                              "pincode",
+                              "lat",
+                              "lng"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "popName": {
+                            "type": ["string", "null"]
+                          },
+                          "username": {
+                            "type": ["string", "null"]
+                          },
+                          "connectionType": {
+                            "type": "string",
+                            "enum": ["pppoe", "hotspot", "static"]
+                          },
+                          "billingType": {
+                            "type": "string",
+                            "enum": ["prepaid", "postpaid"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "suspended", "disabled", "deleted"]
+                          },
+                          "suspendReason": {
+                            "type": ["string", "null"]
+                          },
+                          "expired": {
+                            "type": "boolean"
+                          },
+                          "expiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "plan": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "downloadKbps": {
+                                    "type": "number"
+                                  },
+                                  "uploadKbps": {
+                                    "type": "number"
+                                  },
+                                  "validityDays": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": ["id", "name", "downloadKbps", "uploadKbps", "validityDays"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reseller": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "code", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "staticIp": {
+                            "type": ["string", "null"]
+                          },
+                          "macLock": {
+                            "type": ["string", "null"]
+                          },
+                          "kyc": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": ["pending", "verified", "rejected"]
+                              },
+                              "cafNo": {
+                                "type": ["string", "null"]
+                              },
+                              "aadhaar": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": ["status", "cafNo", "aadhaar"],
+                            "additionalProperties": false
+                          },
+                          "activatedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subscriberId",
+                          "tenantId",
+                          "customerNo",
+                          "name",
+                          "phone",
+                          "altPhone",
+                          "email",
+                          "address",
+                          "popName",
+                          "username",
+                          "connectionType",
+                          "billingType",
+                          "status",
+                          "suspendReason",
+                          "expired",
+                          "expiresAt",
+                          "plan",
+                          "reseller",
+                          "staticIp",
+                          "macLock",
+                          "kyc",
+                          "activatedAt",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/events": {
+      "get": {
+        "summary": "Replay: events after a cursor, oldest first (kept 7 days); same payloads as the webhooks",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "staff"
+        },
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "subscriber.updated",
+                              "subscriber.status_changed",
+                              "subscriber.phone_changed",
+                              "subscriber.deleted",
+                              "payment.captured",
+                              "recharge.completed",
+                              "nas.down",
+                              "nas.up",
+                              "incident.opened",
+                              "incident.resolved",
+                              "auth.reject_burst"
+                            ]
+                          },
+                          "subject": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["type", "id"],
+                            "additionalProperties": false
+                          },
+                          "data": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "type", "subject", "data", "createdAt"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/kyc-file": {
+      "get": {
+        "summary": "Open a KYC file from a link issued by GET /integrations/customers/:id/kyc (every open audited)",
+        "tags": ["integrations"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "t",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 20,
+              "maxLength": 2000,
+              "pattern": "^[\\w-]+\\.[\\w-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
           },
           "default": {
             "description": "Error",

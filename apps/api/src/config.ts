@@ -52,6 +52,8 @@ const schema = z
     FILES_S3_KEY_ID: z.string().trim().min(1).optional(),
     FILES_S3_SECRET: z.string().trim().min(1).optional(),
     FILES_S3_PREFIX: z.string().trim().default('isp-files'),
+    /** How long a KYC file link handed to an integration (Samadhan) stays valid. */
+    INTEGRATION_KYC_LINK_SECS: z.coerce.number().int().min(30).max(3600).default(300),
   })
   .refine(
     (c) =>

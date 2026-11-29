@@ -106,6 +106,16 @@ const NOT_RECORD_ROUTES = new Set([
   '/api/v1/pincodes/:pincode',
   // Public logo image (shown on login and portal pages; not personal data). Changing it is tested above.
   '/api/v1/branding/:id/logo',
+  // Server-key routes (no staff session); another ISP's key gets 404 in integrations.int.test.ts.
+  '/api/v1/integrations/customers/:id',
+  '/api/v1/integrations/customers/:id/snapshot',
+  '/api/v1/integrations/customers/:id/password',
+  '/api/v1/integrations/customers/:id/kyc',
+  '/api/v1/integrations/customers/:id/payments',
+  '/api/v1/integrations/nas/:id/status',
+  '/api/v1/integrations/incidents/:id',
+  '/api/v1/integrations/resellers/:id',
+  '/api/v1/integrations/resellers/:id/subscribers',
 ]);
 
 const BODIES: Record<string, unknown> = {

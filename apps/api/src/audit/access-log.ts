@@ -15,7 +15,7 @@ import { ObjectId, type Filter } from 'mongodb';
 import { tap, type Observable } from 'rxjs';
 import { z } from 'zod';
 import { ScopedDb, type MongoHandle, type SubscriberDoc } from '@isp/db-mongo';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { notFound } from '../errors.js';
 import { Ctx, ENDPOINT, Endpoint, type EndpointOptions } from '../http/endpoint.js';
 import { idParams, pageOf, pageQuery } from '../http/schemas.js';
@@ -53,7 +53,7 @@ export class AccessLogInterceptor implements NestInterceptor {
       tap(() => {
         const doc: Omit<AccessLogDoc, '_id'> = {
           tenantId: ctx.tenantId ?? null,
-          actor: { id: ctx.userId.toHexString(), type: ctx.type, name: ctx.name },
+          actor: actorOf(ctx),
           entity: { type: opts.access!, id: id == null ? null : String(id) },
           route: `${req.method} ${req.routeOptions.url ?? req.url}`,
           ip: req.ip,

@@ -24,7 +24,7 @@ import {
   type TenantDoc,
 } from '@isp/db-mongo';
 import { AuditService, noteChange } from '../audit/audit.js';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { AppError, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams } from '../http/schemas.js';
@@ -595,7 +595,7 @@ export class KycController {
     const { d, data } = await this.s.file(ctx, p.id);
     await this.audit.record({
       tenantId: d.tenantId,
-      actor: { id: ctx.userId.toHexString(), type: ctx.type, name: ctx.name },
+      actor: actorOf(ctx),
       action: 'kyc.view',
       entity: { type: 'subscriber', id: d.subscriberId.toHexString() },
       after: { documentId: d._id.toHexString(), kind: d.kind },

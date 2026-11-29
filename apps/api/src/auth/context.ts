@@ -1,6 +1,14 @@
 import type { ObjectId } from 'mongodb';
 import type { Permission } from '@isp/shared';
-import type { Scope, UserType } from '@isp/db-mongo';
+import type { IntegrationScope, Scope, UserType } from '@isp/db-mongo';
+
+/** A call from one of the ISP's own apps (server key), optionally on behalf of one of that app's users. */
+export interface IntegrationCaller {
+  clientId: ObjectId;
+  client: string;
+  scopes: ReadonlySet<IntegrationScope>;
+  actor?: { id: string; name: string };
+}
 
 export interface AuthContext {
   userId: ObjectId;
@@ -16,6 +24,18 @@ export interface AuthContext {
   scope: Scope;
   /** Staff or a parent reseller working inside a child reseller's panel (X-View-As). userId stays the real user. */
   viewAs?: { resellerId: ObjectId; code: string; name: string; byName: string };
+  integration?: IntegrationCaller;
+}
+
+/** Who did it, as the audit and personal-data logs record it. An app user is `<client id>:<their id>`. */
+export function actorOf(c: AuthContext): { id: string; type: string; name: string } {
+  const i = c.integration;
+  if (!i) return { id: c.userId.toHexString(), type: c.type, name: c.name };
+  return {
+    id: i.actor ? `${i.clientId.toHexString()}:${i.actor.id}` : i.clientId.toHexString(),
+    type: 'integration',
+    name: c.name,
+  };
 }
 
 export function scopeFor(

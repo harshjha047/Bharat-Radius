@@ -23,6 +23,7 @@ import { ErrorFilter } from './http/error.filter.js';
 import { buildOpenApi } from './http/openapi.js';
 import { ValidationInterceptor } from './http/validation.interceptor.js';
 import { InfraModule } from './infra/infra.module.js';
+import { IntegrationAuth } from './integrations/integration-auth.js';
 import { createLogger, NestPinoLogger } from './logger.js';
 import { NasController, NasService } from './network/nas.js';
 import { PLANS_IMPORT_PATH, PlanExcel, PlanExcelController } from './network/plans-excel.js';
@@ -61,6 +62,8 @@ import { Outbox } from './sync/outbox.js';
 import { PortalTicketsController, TicketsController, TicketsService } from './tickets/tickets.js';
 import { RolesController, UsersController } from './users/users.controller.js';
 import { UsersService } from './users/users.service.js';
+// Last: it imports services whose controllers would otherwise register (and order the OpenAPI document) earlier.
+import { IntegrationsController, IntegrationsService } from './integrations/integrations.js';
 
 export const API_PREFIX = 'api/v1';
 const REQUEST_ID = /^[\w.-]{8,64}$/;
@@ -119,6 +122,7 @@ class AppModule {
         TicketsController,
         PortalTicketsController,
         ReportsController,
+        IntegrationsController,
       ],
       providers: [
         Tokens,
@@ -156,6 +160,8 @@ class AppModule {
         TicketsService,
         ReportsService,
         FinancialInsightsService,
+        IntegrationAuth,
+        IntegrationsService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_INTERCEPTOR, useClass: ValidationInterceptor },
         { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
@@ -253,7 +259,8 @@ export async function createApp(
     req.log[level](
       {
         method: req.method,
-        url: req.url,
+        // KYC file links carry a short-lived credential in the query; keep it out of the logs.
+        url: req.url.startsWith('/api/v1/integrations/kyc-file?') ? req.url.split('?')[0] : req.url,
         status: reply.statusCode,
         ms: Math.round(reply.elapsedTime),
         ip: req.ip,

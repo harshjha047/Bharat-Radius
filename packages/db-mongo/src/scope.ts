@@ -81,6 +81,11 @@ export const POLICIES: Record<string, CollectionPolicy> = {
   },
   // Read through the ticket (already scoped); resellers never query events directly.
   ticket_events: { tenantField: 'tenantId', branch: 'deny' },
+  // Integrations (Samadhan, Drishyam): server keys of the ISP; never reseller-visible.
+  integration_clients: { tenantField: 'tenantId', branch: 'deny' },
+  integration_events: { tenantField: 'tenantId', branch: 'deny' },
+  incidents: { tenantField: 'tenantId', branch: 'deny' },
+  nas_health: { tenantField: 'tenantId', branch: 'deny' },
 };
 
 export class ScopeViolation extends Error {
