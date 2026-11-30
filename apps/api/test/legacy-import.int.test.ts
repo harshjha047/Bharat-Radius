@@ -161,11 +161,16 @@ describe('import-legacy', () => {
       (await h.db
         .collection<WalletDoc>('wallets')
         .findOne({ ownerId: rs.find((x) => x.name === name)!._id }))!.balancePaise;
+    // Sub-resellers' opening balances come from their level-1 reseller, which is unlimited and never debited.
     expect(await wallet('Fab Five')).toBe(0);
     expect(await wallet('Rohit')).toBe(9800);
     expect(await wallet('Ajay')).toBe(774150);
+    const topWallet = await h.db
+      .collection<WalletDoc>('wallets')
+      .findOne({ ownerId: rs.find((x) => x.name === 'Fab Five')!._id });
+    expect(topWallet!.totals.allocatedPaise).toBe(9800 + 774150);
     const master = await h.db.collection<WalletDoc>('wallets').findOne({ ownerId: tenant });
-    expect(master!.balancePaise).toBe(-(9800 + 774150));
+    expect(master!.balancePaise).toBe(0);
     expect(await reconcileWallets(h.db)).toMatchObject({ mismatches: 0, frozen: 0 });
   });
 
