@@ -180,9 +180,38 @@ export interface TransferInput {
 }
 
 /**
+ * Senders whose wallet has no balance limit: Master, and level-1 resellers (owner decision 30 Nov 2026). Their
+ * balance goes negative by the amount they have issued.
+ */
+export const issuesFreely = (w: Pick<WalletDoc, 'walletType'>) =>
+  w.walletType === 'MASTER' || w.walletType === 'L1';
+
+/**
+ * Who `from` may send money to: a wallet directly below it; a level-1 reseller also reaches every reseller in its
+ * branch at any depth.
+ */
+export async function canSendTo(
+  db: Db,
+  from: Pick<WalletDoc, '_id' | 'tenantId' | 'ownerId' | 'walletType'>,
+  to: Pick<WalletDoc, 'tenantId' | 'ownerId' | 'ownerType' | 'parentWalletId'>,
+  session?: ClientSession,
+): Promise<boolean> {
+  if (!to.tenantId.equals(from.tenantId)) return false;
+  if (to.parentWalletId?.equals(from._id)) return true;
+  if (from.walletType !== 'L1' || to.ownerType !== 'reseller') return false;
+  const below = await db
+    .collection<ResellerDoc>('resellers')
+    .countDocuments(
+      { _id: to.ownerId, tenantId: from.tenantId, ancestors: from.ownerId },
+      { limit: 1, ...(session ? { session } : {}) },
+    );
+  return below > 0;
+}
+
+/**
  * Master → L1 top-up or parent → child allocation (accounts team §11), all in the caller's transaction:
- * sender debit (balance-checked unless Master) + receiver credit + transfer record. A repeated idempotency key
- * returns the first transfer without moving money again.
+ * sender debit (balance-checked unless `issuesFreely`) + receiver credit + transfer record. A repeated
+ * idempotency key returns the first transfer without moving money again.
  */
 export async function transfer(db: Db, session: ClientSession, t: TransferInput) {
   const existing = await walletTransfers(db).findOne({ idempotencyKey: t.idempotencyKey }, { session });
@@ -196,16 +225,13 @@ export async function transfer(db: Db, session: ClientSession, t: TransferInput)
     }
     return { transfer: existing, replayed: true };
   }
-  if (!t.to.parentWalletId?.equals(t.from._id)) {
-    throw new MoneyError(
-      400,
-      'VALIDATION_FAILED',
-      'Money can only move to a wallet directly below the sender',
-    );
+  if (!(await canSendTo(db, t.from, t.to, session))) {
+    throw new MoneyError(400, 'VALIDATION_FAILED', 'Money can only move to a wallet below the sender');
   }
   const master = t.from.walletType === 'MASTER';
+  const direct = t.to.parentWalletId?.equals(t.from._id) ?? false;
   const id = new ObjectId();
-  const label = master ? 'Top-up from ISP' : 'Allocation from parent';
+  const label = master ? 'Top-up from ISP' : direct ? 'Allocation from parent' : 'Top-up from L1';
   const note = t.note ? ` — ${t.note}` : '';
   await move(db, session, {
     tenantId: t.tenantId,
@@ -217,7 +243,7 @@ export async function transfer(db: Db, session: ClientSession, t: TransferInput)
     actor: t.actor,
     fromWalletId: t.from._id,
     toWalletId: t.to._id,
-    checkBalance: !master,
+    checkBalance: !issuesFreely(t.from),
   });
   await move(db, session, {
     tenantId: t.tenantId,

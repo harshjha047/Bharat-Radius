@@ -8221,7 +8221,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Wallet accounts (staff: all; reseller: its direct children) */
+    /** Wallet accounts (staff: all; level 1: its whole branch; other resellers: direct children) */
     get: {
       parameters: {
         query?: {
@@ -8693,7 +8693,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Top-up (ISP → level 1) or allocation (reseller → direct child). Idempotency-Key header required */
+    /** Top-up (ISP → level 1; level 1 → anyone in its branch, no balance limit) or allocation (reseller → direct child). Idempotency-Key header required */
     post: {
       parameters: {
         query?: never;

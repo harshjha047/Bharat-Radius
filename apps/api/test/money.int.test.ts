@@ -464,16 +464,6 @@ describe('refund, renewal dates, scope', () => {
     expect((await l2User.req('GET', `/api/v1/wallets/${l3w._id.toHexString()}/ledger`)).status).toBe(403);
     expect(
       (
-        await l1User.req(
-          'POST',
-          '/api/v1/wallets/transfer',
-          { toWalletId: l3w._id.toHexString(), amountPaise: RS },
-          key(),
-        )
-      ).status,
-    ).toBe(400);
-    expect(
-      (
         await l2User.req(
           'POST',
           `/api/v1/wallets/${l2w._id.toHexString()}/adjust`,
@@ -534,6 +524,56 @@ describe('refund, renewal dates, scope', () => {
     const r = await l2User.req('POST', '/api/v1/recharges', { subscriberId: c.body.id }, key());
     expect(r.body).toMatchObject({ amountPaise: 80 * RS, customerPricePaise: 120 * RS });
     expect((await wallet(id.l2!)).balancePaise).toBe(before - 80 * RS);
+  });
+});
+
+describe('level 1 issues money freely in its branch', () => {
+  it('L1 tops up any depth with no balance limit and no approval; never outside its branch', async () => {
+    const mk = async (name: string, parentId?: string) =>
+      (
+        await admin.req('POST', '/api/v1/resellers', {
+          name,
+          ownerName: 'X',
+          ...(parentId ? { parentId } : {}),
+        })
+      ).body.id as string;
+    const a1 = await mk('Free L1');
+    const a2 = await mk('Free L2', a1);
+    const a3 = await mk('Free L3', a2);
+    const a1User = await resellerUser('free-l1@m.in', a1);
+    const a2User = await resellerUser('free-l2@m.in', a2);
+    expect((await wallet(a1)).balancePaise).toBe(0);
+
+    const send = (c: Client, to: string, amountPaise: number) =>
+      c.req('POST', '/api/v1/wallets/transfer', { toWalletId: to, amountPaise }, key());
+    const w2 = (await wallet(a2))._id.toHexString();
+    const w3 = (await wallet(a3))._id.toHexString();
+
+    expect((await send(a1User, w2, 5_00_000 * RS)).status).toBe(200);
+    expect((await send(a1User, w3, 2_00_000 * RS)).status).toBe(200);
+    expect((await wallet(a1)).balancePaise).toBe(-7_00_000 * RS);
+    expect((await wallet(a2)).balancePaise).toBe(5_00_000 * RS);
+    expect((await wallet(a3)).balancePaise).toBe(2_00_000 * RS);
+    const credit = await h.db
+      .collection<WalletTxnDoc>('wallet_txns')
+      .findOne({ walletId: new ObjectId(w3), direction: 'credit' });
+    expect(credit?.description).toBe('Top-up from L1');
+
+    // L1 sees its whole branch; L2 below it is still limited to its own balance and direct children.
+    const list = await a1User.req('GET', '/api/v1/wallets');
+    expect(list.body.items.map((w: { id: string }) => w.id).sort()).toEqual([w2, w3].sort());
+    expect((await a1User.req('GET', `/api/v1/wallets/${w3}`)).body.canTopUp).toBe(true);
+    const over = await send(a2User, w3, 6_00_000 * RS);
+    expect(over.status).toBe(409);
+    expect(over.body.error.code).toBe('WALLET_INSUFFICIENT');
+
+    // Outside the branch: another L1's reseller is refused and nothing moves.
+    const other = (await wallet(id.l2!))._id.toHexString();
+    const before = (await wallet(id.l2!)).balancePaise;
+    expect((await send(a1User, other, RS)).status).toBe(400);
+    expect((await send(l1User, w3, RS)).status).toBe(400);
+    expect((await wallet(id.l2!)).balancePaise).toBe(before);
+    expect((await reconcileWallets(h.db)).mismatches).toBe(0);
   });
 });
 
