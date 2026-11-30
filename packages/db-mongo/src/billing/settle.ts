@@ -1,7 +1,7 @@
 import type { ClientSession, Db, MongoClient, ObjectId } from 'mongodb';
 import type { PlanDoc, ResellerDoc, SubscriberDoc } from '../types.js';
 import { invoices, payInvoice, type BillingTenant } from './invoices.js';
-import { move, wallets } from './ledger.js';
+import { isUnlimited, move, wallets } from './ledger.js';
 import { MoneyError, istDate, rupees } from './money.js';
 import { notify } from './notify.js';
 import { performRecharge, updateSubscriber } from './recharge.js';
@@ -197,22 +197,25 @@ async function settleOnce(
       if (sub.resellerId) {
         const w = await wallets(db).findOne({ ownerId: sub.resellerId, tenantId: p.tenantId }, { session });
         if (!w) throw new MoneyError(409, 'CONFLICT', 'The reseller has no wallet');
-        const credit = await move(db, session, {
-          tenantId: p.tenantId,
-          walletId: w._id,
-          deltaPaise: p.amountPaise,
-          type: 'TOPUP',
-          referenceId: p._id,
-          description: `Customer online payment · ${sub.username ?? sub.customerNo}`,
-          actor: 'system',
-          fromWalletId: null,
-          toWalletId: w._id,
-        });
-        set.walletTxnId = credit._id;
+        // An unlimited (L1) wallet is never debited for the recharge, so the payment is not credited to it either.
+        const credit = isUnlimited(w)
+          ? null
+          : await move(db, session, {
+              tenantId: p.tenantId,
+              walletId: w._id,
+              deltaPaise: p.amountPaise,
+              type: 'TOPUP',
+              referenceId: p._id,
+              description: `Customer online payment · ${sub.username ?? sub.customerNo}`,
+              actor: 'system',
+              fromWalletId: null,
+              toWalletId: w._id,
+            });
+        if (credit) set.walletTxnId = credit._id;
         wallet = {
           doc: w,
           resellerId: sub.resellerId,
-          amountPaise: await walletPrice(db, sub.resellerId, plan, session),
+          ...(await walletTerms(db, sub.resellerId, plan, session)),
         };
       }
       const r = await performRecharge(db, session, {

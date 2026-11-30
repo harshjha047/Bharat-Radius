@@ -946,11 +946,17 @@ function ResellerHome({
             <div className="mr-auto flex flex-col gap-1">
               <span className="eyebrow">Wallet balance</span>
               <span className="text-[44px] leading-[1.05] font-extrabold tracking-[-0.04em] text-foreground tabular-nums">
-                {fmtRupees(wallet.balancePaise)}
+                {wallet.unlimited ? 'Unlimited' : fmtRupees(wallet.balancePaise)}
               </span>
               <span className="text-[13px] text-muted-foreground">
-                {wallet.creditLimitPaise ? `Credit limit ${fmtRupees(wallet.creditLimitPaise)} · ` : ''}
-                Low-balance alert at {fmtRupees(wallet.lowBalanceThresholdPaise)}
+                {wallet.unlimited ? (
+                  'Level 1: top-ups to your branch and your recharges are never debited'
+                ) : (
+                  <>
+                    {wallet.creditLimitPaise ? `Credit limit ${fmtRupees(wallet.creditLimitPaise)} · ` : ''}
+                    Low-balance alert at {fmtRupees(wallet.lowBalanceThresholdPaise)}
+                  </>
+                )}
               </span>
             </div>
             {wallet.canViewLedger ? (
@@ -960,7 +966,7 @@ function ResellerHome({
             ) : null}
           </div>
         )}
-        {wallet?.canViewLedger ? (
+        {wallet?.canViewLedger && !wallet.unlimited ? (
           report.isLoading ? (
             <Skeleton className="h-[150px] w-full rounded-xl" />
           ) : report.data ? (

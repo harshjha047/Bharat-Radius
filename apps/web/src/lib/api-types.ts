@@ -5922,6 +5922,7 @@ export interface paths {
               quantity: number;
               walletPricePaise: number;
               walletBalancePaise: number | null;
+              walletUnlimited: boolean;
               customerPricePaise: number;
               customerTotalPaise: number;
               periodStart: string;
@@ -8255,6 +8256,7 @@ export interface paths {
                 walletType: string;
                 parentWalletId: string | null;
                 balancePaise: number;
+                unlimited: boolean;
                 creditLimitPaise: number;
                 lowBalanceThresholdPaise: number;
                 /** @enum {string} */
@@ -8333,6 +8335,7 @@ export interface paths {
               walletType: string;
               parentWalletId: string | null;
               balancePaise: number;
+              unlimited: boolean;
               creditLimitPaise: number;
               lowBalanceThresholdPaise: number;
               /** @enum {string} */
@@ -8416,6 +8419,7 @@ export interface paths {
               walletType: string;
               parentWalletId: string | null;
               balancePaise: number;
+              unlimited: boolean;
               creditLimitPaise: number;
               lowBalanceThresholdPaise: number;
               /** @enum {string} */
@@ -8497,6 +8501,7 @@ export interface paths {
               walletType: string;
               parentWalletId: string | null;
               balancePaise: number;
+              unlimited: boolean;
               creditLimitPaise: number;
               lowBalanceThresholdPaise: number;
               /** @enum {string} */
@@ -8735,6 +8740,7 @@ export interface paths {
                 walletType: string;
                 parentWalletId: string | null;
                 balancePaise: number;
+                unlimited: boolean;
                 creditLimitPaise: number;
                 lowBalanceThresholdPaise: number;
                 /** @enum {string} */
@@ -8760,6 +8766,7 @@ export interface paths {
                 walletType: string;
                 parentWalletId: string | null;
                 balancePaise: number;
+                unlimited: boolean;
                 creditLimitPaise: number;
                 lowBalanceThresholdPaise: number;
                 /** @enum {string} */
@@ -8846,6 +8853,7 @@ export interface paths {
               walletType: string;
               parentWalletId: string | null;
               balancePaise: number;
+              unlimited: boolean;
               creditLimitPaise: number;
               lowBalanceThresholdPaise: number;
               /** @enum {string} */

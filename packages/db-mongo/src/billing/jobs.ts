@@ -222,8 +222,8 @@ function chainOk(txns: WalletTxnDoc[], balance: number): boolean {
 
 /**
  * Nightly reconciliation (TRD §6.5): every wallet balance equals the sum of its ledger and the entries chain;
- * every transfer has one debit and one equal credit; every wallet recharge has its RECHARGE entry (and REFUND
- * when reversed). A failing wallet is frozen and counted for the alert.
+ * every transfer has one debit and one equal credit (credit only when sent by an unlimited L1); every wallet
+ * recharge has its RECHARGE entry (and REFUND when reversed), none when paid by an unlimited L1. A failing wallet is frozen and counted for the alert.
  */
 export async function reconcileWallets(db: Db) {
   const problems = new Map<string, string>();
@@ -243,9 +243,9 @@ export async function reconcileWallets(db: Db) {
     const debit = legs.filter((l) => l.direction === 'debit');
     const credit = legs.filter((l) => l.direction === 'credit');
     if (
-      debit.length !== 1 ||
+      debit.length !== (t.unlimited ? 0 : 1) ||
       credit.length !== 1 ||
-      debit[0]!.amountPaise !== t.amountPaise ||
+      (!t.unlimited && debit[0]!.amountPaise !== t.amountPaise) ||
       credit[0]!.amountPaise !== t.amountPaise
     ) {
       flag(t.fromWalletId.toHexString(), `transfer ${t._id.toHexString()} legs do not match`);
@@ -256,10 +256,11 @@ export async function reconcileWallets(db: Db) {
     const legs = await walletTxns(db).find({ referenceId: r._id }).toArray();
     const rc = legs.filter((l) => l.type === 'RECHARGE');
     const rf = legs.filter((l) => l.type === 'REFUND');
-    const ok =
-      rc.length === 1 &&
-      rc[0]!.amountPaise === r.amountPaise &&
-      (r.status === 'REVERSED' ? rf.length === 1 && rf[0]!.amountPaise === r.amountPaise : rf.length === 0);
+    const ok = r.unlimited
+      ? rc.length === 0 && rf.length === 0
+      : rc.length === 1 &&
+        rc[0]!.amountPaise === r.amountPaise &&
+        (r.status === 'REVERSED' ? rf.length === 1 && rf[0]!.amountPaise === r.amountPaise : rf.length === 0);
     if (!ok) flag(r.walletId!.toHexString(), `recharge ${r._id.toHexString()} entries do not match`);
   }
   const now = new Date();

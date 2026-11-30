@@ -23,6 +23,7 @@ import {
   type RechargeDoc,
   type SubscriberDoc,
   isPlanAssigned,
+  isUnlimited,
   NOT_ASSIGNED,
   NOT_SELLABLE,
   planSellableIn,
@@ -133,7 +134,9 @@ const quoteView = z.object({
   quantity: z.number(),
   /** Debited from the caller's wallet (0 for ISP staff); totals for the quantity. */
   walletPricePaise: z.number(),
+  /** null for ISP staff and for an unlimited (level-1) wallet. */
   walletBalancePaise: z.number().nullable(),
+  walletUnlimited: z.boolean(),
   customerPricePaise: z.number(),
   /** Customer price incl. GST, rounded to the rupee. */
   customerTotalPaise: z.number(),
@@ -294,7 +297,8 @@ export class RechargesService {
       sharePercent: terms?.shareBp !== undefined ? terms.shareBp / 100 : null,
       canOverride: ctx.permissions.has('recharges.override'),
       maxExpiresAt: self ? period.end.toISOString() : null,
-      walletBalancePaise: w ? w.balancePaise : null,
+      walletBalancePaise: w && !isUnlimited(w) ? w.balancePaise : null,
+      walletUnlimited: !!w && isUnlimited(w),
       customerPricePaise: cp * n,
       customerTotalPaise: grossPrice(cp * n, plan.gstRatePercent),
       periodStart: period.start.toISOString(),

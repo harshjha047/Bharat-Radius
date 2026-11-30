@@ -180,11 +180,30 @@ export interface TransferInput {
 }
 
 /**
- * Senders whose wallet has no balance limit: Master, and level-1 resellers (owner decision 30 Nov 2026). Their
- * balance goes negative by the amount they have issued.
+ * Level-1 resellers own their branch and have unlimited money (owner decision 1 Dec 2026): sending money down the
+ * branch or recharging their own customers never debits their wallet, so it never goes negative. Only the wallet's
+ * totals record what was issued and recharged.
  */
-export const issuesFreely = (w: Pick<WalletDoc, 'walletType'>) =>
-  w.walletType === 'MASTER' || w.walletType === 'L1';
+export const isUnlimited = (w: Pick<WalletDoc, 'walletType'>) => w.walletType === 'L1';
+
+/** Moves only the reporting totals of an unlimited wallet (balance, ledger and version untouched). */
+export async function addToTotals(
+  db: Db,
+  session: ClientSession,
+  walletId: ObjectId,
+  total: keyof WalletDoc['totals'],
+  amountPaise: number,
+) {
+  const w = await wallets(db).findOneAndUpdate(
+    { _id: walletId },
+    { $inc: { [`totals.${total}`]: amountPaise }, $set: { updatedAt: new Date() } },
+    { returnDocument: 'before', session },
+  );
+  if (!w) throw new MoneyError(404, 'NOT_FOUND', 'Wallet not found');
+  if (w.frozen)
+    throw new MoneyError(409, 'WALLET_FROZEN', 'This wallet is frozen pending a reconciliation check');
+  if (!w.isActive) throw new MoneyError(409, 'WALLET_INACTIVE', 'This wallet is inactive');
+}
 
 /**
  * Who `from` may send money to: a wallet directly below it; a level-1 reseller also reaches every reseller in its
@@ -210,8 +229,8 @@ export async function canSendTo(
 
 /**
  * Master → L1 top-up or parent → child allocation (accounts team §11), all in the caller's transaction:
- * sender debit (balance-checked unless `issuesFreely`) + receiver credit + transfer record. A repeated
- * idempotency key returns the first transfer without moving money again.
+ * sender debit (balance-checked unless Master; none for an unlimited L1) + receiver credit + transfer record.
+ * A repeated idempotency key returns the first transfer without moving money again.
  */
 export async function transfer(db: Db, session: ClientSession, t: TransferInput) {
   const existing = await walletTransfers(db).findOne({ idempotencyKey: t.idempotencyKey }, { session });
@@ -233,18 +252,22 @@ export async function transfer(db: Db, session: ClientSession, t: TransferInput)
   const id = new ObjectId();
   const label = master ? 'Top-up from ISP' : direct ? 'Allocation from parent' : 'Top-up from L1';
   const note = t.note ? ` — ${t.note}` : '';
-  await move(db, session, {
-    tenantId: t.tenantId,
-    walletId: t.from._id,
-    deltaPaise: -t.amountPaise,
-    type: master ? 'TOPUP' : 'ALLOCATE',
-    referenceId: id,
-    description: `${master ? 'Top-up' : 'Allocation'} to ${t.to.walletType}${note}`,
-    actor: t.actor,
-    fromWalletId: t.from._id,
-    toWalletId: t.to._id,
-    checkBalance: !issuesFreely(t.from),
-  });
+  const unlimited = isUnlimited(t.from);
+  if (unlimited) await addToTotals(db, session, t.from._id, 'allocatedPaise', t.amountPaise);
+  else {
+    await move(db, session, {
+      tenantId: t.tenantId,
+      walletId: t.from._id,
+      deltaPaise: -t.amountPaise,
+      type: master ? 'TOPUP' : 'ALLOCATE',
+      referenceId: id,
+      description: `${master ? 'Top-up' : 'Allocation'} to ${t.to.walletType}${note}`,
+      actor: t.actor,
+      fromWalletId: t.from._id,
+      toWalletId: t.to._id,
+      checkBalance: !master,
+    });
+  }
   await move(db, session, {
     tenantId: t.tenantId,
     walletId: t.to._id,
@@ -263,6 +286,7 @@ export async function transfer(db: Db, session: ClientSession, t: TransferInput)
     toWalletId: t.to._id,
     amountPaise: t.amountPaise,
     status: 'SUCCESS',
+    ...(unlimited ? { unlimited: true as const } : {}),
     ...(t.receivedVia ? { receivedVia: t.receivedVia } : {}),
     ...(t.reference ? { reference: t.reference } : {}),
     ...(t.note ? { note: t.note } : {}),

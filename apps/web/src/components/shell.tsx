@@ -244,13 +244,19 @@ function useNavBadges(me: Me | undefined): Record<string, NavBadge> {
   }
   const w = wallet.data;
   if (w) {
-    const bad = w.state === 'empty' || w.state === 'frozen' || w.balancePaise < 0;
+    const bad = w.state === 'empty' || w.state === 'frozen' || (!w.unlimited && w.balancePaise < 0);
     const amount = fmtRupees(Math.abs(w.balancePaise));
-    b['/admin/wallets'] = {
-      text: fmtRupees(w.balancePaise),
-      tone: bad ? 'danger' : w.state === 'low' ? 'warning' : 'plain',
-      label: `Balance ${w.balancePaise < 0 ? 'minus ' : ''}${amount}${w.state === 'normal' ? '' : `, ${w.state}`}`,
-    };
+    b['/admin/wallets'] = w.unlimited
+      ? {
+          text: 'Unlimited',
+          tone: w.state === 'frozen' ? 'danger' : 'plain',
+          label: `Wallet unlimited${w.state === 'frozen' ? ', frozen' : ''}`,
+        }
+      : {
+          text: fmtRupees(w.balancePaise),
+          tone: bad ? 'danger' : w.state === 'low' ? 'warning' : 'plain',
+          label: `Balance ${w.balancePaise < 0 ? 'minus ' : ''}${amount}${w.state === 'normal' ? '' : `, ${w.state}`}`,
+        };
     if (w.children > 0) {
       b['/admin/resellers'] = {
         text: fmtNum(w.children),

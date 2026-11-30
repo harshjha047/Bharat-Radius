@@ -28,7 +28,7 @@ function card(q: Q, p: StatCardProps) {
 const walletTone = (w: MyWallet | undefined): StatCardProps['tone'] =>
   !w
     ? 'plain'
-    : w.state === 'empty' || w.state === 'frozen' || w.balancePaise < 0
+    : w.state === 'empty' || w.state === 'frozen' || (!w.unlimited && w.balancePaise < 0)
       ? 'danger'
       : w.state === 'low'
         ? 'warning'
@@ -211,7 +211,7 @@ export function useGlanceCards(
         render: () =>
           card(wallet, {
             label: 'Wallet balance',
-            value: fmtRupees(wallet.data?.balancePaise ?? 0),
+            value: wallet.data?.unlimited ? 'Unlimited' : fmtRupees(wallet.data?.balancePaise ?? 0),
             tone: walletTone(wallet.data),
             href: wallet.data?.canViewLedger ? `/admin/wallets/${wallet.data.id}` : '/admin/wallets',
           }),

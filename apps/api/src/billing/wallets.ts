@@ -23,6 +23,7 @@ import {
   sharePaise,
   transfer,
   canSendTo,
+  isUnlimited,
   walletTxns,
   wallets,
   type MongoHandle,
@@ -64,6 +65,8 @@ const walletView = z.object({
   walletType: z.string(),
   parentWalletId: z.string().nullable(),
   balancePaise: z.number(),
+  /** Level-1 wallet: never debited, never low or empty; show "Unlimited" instead of the balance. */
+  unlimited: z.boolean(),
   creditLimitPaise: z.number(),
   lowBalanceThresholdPaise: z.number(),
   state: z.enum(['normal', 'low', 'empty', 'frozen', 'inactive']),
@@ -244,6 +247,7 @@ export class WalletsService {
         walletType: w.walletType,
         parentWalletId: w.parentWalletId?.toHexString() ?? null,
         balancePaise: w.balancePaise,
+        unlimited: isUnlimited(w),
         creditLimitPaise: w.creditLimitPaise,
         lowBalanceThresholdPaise: w.lowBalanceThresholdPaise,
         state: walletState(w),
@@ -296,9 +300,12 @@ export class WalletsService {
       } else f.parentWalletId = mine._id;
     } else if (q.parentWalletId) f.parentWalletId = new ObjectId(q.parentWalletId);
     if (q.state === 'frozen') f.frozen = true;
-    if (q.state === 'empty') f.$expr = { $lte: [{ $add: ['$balancePaise', '$creditLimitPaise'] }, 0] };
+    if (q.state === 'empty') {
+      f.walletType = { $nin: ['MASTER', 'L1'] };
+      f.$expr = { $lte: [{ $add: ['$balancePaise', '$creditLimitPaise'] }, 0] };
+    }
     if (q.state === 'low') {
-      f.walletType = { $ne: 'MASTER' };
+      f.walletType = { $nin: ['MASTER', 'L1'] };
       f.$expr = { $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] };
     }
     if (q.cursor) f._id = { $lt: new ObjectId(q.cursor) };
@@ -317,6 +324,7 @@ export class WalletsService {
       wallets(this.db).countDocuments({
         parentWalletId: w._id,
         isActive: true,
+        walletType: { $ne: 'L1' },
         $expr: { $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] },
       }),
       this.db
