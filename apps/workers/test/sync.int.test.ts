@@ -436,9 +436,9 @@ describe('outbox → RADIUS', () => {
       expect((await job.run()).fupOn).toBe(0);
 
       // A new cycle (1st of next month, noon IST) counts from zero: FUP is lifted in RADIUS.
-      const nextCycle = new Date();
-      nextCycle.setUTCMonth(nextCycle.getUTCMonth() + 1, 1);
-      nextCycle.setUTCHours(6, 30, 0, 0);
+      // Month taken in IST: in the first 5½ h of the 1st (IST) the UTC month is still the previous one.
+      const ist = new Date(Date.now() + 5.5 * 3_600_000);
+      const nextCycle = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + 1, 1, 6, 30));
       expect(await job.checkCaps(nextCycle)).toMatchObject({ fupOff: 1, fupOn: 0 });
       expect((await db.collection<SubscriberDoc>('subscribers').findOne({ _id: sid }))?.fup).toMatchObject({
         active: false,
