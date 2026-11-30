@@ -472,7 +472,7 @@ export async function importLegacy(
       report.counts.reseller.created++;
     }
 
-    /* opening balances: Master → … → reseller, so issued = held stays true */
+    /* opening balances: Master → level 1, or level 1 (unlimited) → … → reseller */
     const allWallets = dry
       ? []
       : await wallets(db)
@@ -503,8 +503,11 @@ export async function importLegacy(
       }
       if (!dry) {
         await tx(async (session) => {
-          const master = await ensureMasterWallet(db, tenantId, session);
-          const path: WalletDoc[] = [master];
+          // A level-1 reseller is funded by Master; deeper ones by their level-1 reseller, which is unlimited and
+          // never debited, then down the chain (each middle level passes the amount on, net zero).
+          const path: WalletDoc[] = r.ancestors.length
+            ? []
+            : [await ensureMasterWallet(db, tenantId, session)];
           for (const a of [...r.ancestors, r._id]) {
             const w =
               walletOf.get(a.toHexString()) ??

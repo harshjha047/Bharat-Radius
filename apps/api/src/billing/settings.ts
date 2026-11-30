@@ -420,7 +420,20 @@ export class BillingSettingsService {
             $group: {
               _id: null,
               s: { $sum: '$balancePaise' },
-              low: { $sum: { $cond: [{ $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] }, 1, 0] } },
+              low: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $ne: ['$walletType', 'L1'] },
+                        { $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
               frozen: { $sum: { $cond: ['$frozen', 1, 0] } },
             },
           },

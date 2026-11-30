@@ -88,7 +88,7 @@ function errorText(e: unknown) {
   return e instanceof ApiError ? e.message : 'Something went wrong';
 }
 
-/** Top-up (ISP → level 1) or allocation (reseller → direct child). */
+/** Top-up (ISP → level 1; level 1 → anyone in its branch) or allocation (reseller → direct child). */
 export function TopUpDialog({
   wallet,
   open,
@@ -482,7 +482,11 @@ export function RechargeDialog({
                       ],
                       [
                         'Wallet balance',
-                        q.walletBalancePaise === null ? '—' : fmtRupees(q.walletBalancePaise),
+                        q.walletUnlimited
+                          ? 'Unlimited'
+                          : q.walletBalancePaise === null
+                            ? '—'
+                            : fmtRupees(q.walletBalancePaise),
                       ],
                     ] as [string, string][])),
                 ...(q.canOverride

@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
-import { MoneyError, type ResellerDoc, type WalletDoc } from '@isp/db-mongo';
+import { MoneyError, isUnlimited, type ResellerDoc, type WalletDoc } from '@isp/db-mongo';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, forbidden } from '../errors.js';
 
@@ -61,7 +61,7 @@ export type WalletState = 'normal' | 'low' | 'empty' | 'frozen' | 'inactive';
 export function walletState(w: WalletDoc): WalletState {
   if (w.frozen) return 'frozen';
   if (!w.isActive) return 'inactive';
-  if (w.walletType === 'MASTER') return 'normal';
+  if (w.walletType === 'MASTER' || isUnlimited(w)) return 'normal';
   if (w.balancePaise + w.creditLimitPaise <= 0) return 'empty';
   return w.balancePaise <= w.lowBalanceThresholdPaise ? 'low' : 'normal';
 }

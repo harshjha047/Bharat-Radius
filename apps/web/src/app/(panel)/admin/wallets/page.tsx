@@ -189,7 +189,7 @@ export default function WalletsPage() {
             {
               key: 'bal',
               header: 'Balance',
-              cell: (w) => fmtRupees(w.balancePaise),
+              cell: (w) => (w.unlimited ? 'Unlimited' : fmtRupees(w.balancePaise)),
               className: 'text-right tabular-nums',
             },
             {

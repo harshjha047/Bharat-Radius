@@ -87,6 +87,8 @@ export interface WalletTransferDoc {
   reference?: string;
   note?: string;
   idempotencyKey: string;
+  /** Sent by an unlimited (level-1) wallet: credit leg only, no debit on the sender. */
+  unlimited?: true;
   createdAt: Date;
   createdBy: string;
 }
@@ -156,6 +158,8 @@ export interface RechargeDoc {
   invoiceId?: ObjectId;
   actorId: string;
   idempotencyKey: string;
+  /** Paid by an unlimited (level-1) wallet: no RECHARGE/REFUND entry, only its totals move. */
+  unlimited?: true;
   createdAt: Date;
 }
 

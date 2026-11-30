@@ -13153,6 +13153,9 @@
                     "walletBalancePaise": {
                       "type": ["number", "null"]
                     },
+                    "walletUnlimited": {
+                      "type": "boolean"
+                    },
                     "customerPricePaise": {
                       "type": "number"
                     },
@@ -13191,6 +13194,7 @@
                     "quantity",
                     "walletPricePaise",
                     "walletBalancePaise",
+                    "walletUnlimited",
                     "customerPricePaise",
                     "customerTotalPaise",
                     "periodStart",
@@ -17987,7 +17991,7 @@
     },
     "/api/v1/wallets": {
       "get": {
-        "summary": "Wallet accounts (staff: all; reseller: its direct children)",
+        "summary": "Wallet accounts (staff: all; level 1: its whole branch; other resellers: direct children)",
         "tags": ["wallets"],
         "security": [
           {
@@ -18081,6 +18085,9 @@
                           "balancePaise": {
                             "type": "number"
                           },
+                          "unlimited": {
+                            "type": "boolean"
+                          },
                           "creditLimitPaise": {
                             "type": "number"
                           },
@@ -18129,6 +18136,7 @@
                           "walletType",
                           "parentWalletId",
                           "balancePaise",
+                          "unlimited",
                           "creditLimitPaise",
                           "lowBalanceThresholdPaise",
                           "state",
@@ -18233,6 +18241,9 @@
                     "balancePaise": {
                       "type": "number"
                     },
+                    "unlimited": {
+                      "type": "boolean"
+                    },
                     "creditLimitPaise": {
                       "type": "number"
                     },
@@ -18291,6 +18302,7 @@
                     "walletType",
                     "parentWalletId",
                     "balancePaise",
+                    "unlimited",
                     "creditLimitPaise",
                     "lowBalanceThresholdPaise",
                     "state",
@@ -18403,6 +18415,9 @@
                     "balancePaise": {
                       "type": "number"
                     },
+                    "unlimited": {
+                      "type": "boolean"
+                    },
                     "creditLimitPaise": {
                       "type": "number"
                     },
@@ -18461,6 +18476,7 @@
                     "walletType",
                     "parentWalletId",
                     "balancePaise",
+                    "unlimited",
                     "creditLimitPaise",
                     "lowBalanceThresholdPaise",
                     "state",
@@ -18593,6 +18609,9 @@
                     "balancePaise": {
                       "type": "number"
                     },
+                    "unlimited": {
+                      "type": "boolean"
+                    },
                     "creditLimitPaise": {
                       "type": "number"
                     },
@@ -18651,6 +18670,7 @@
                     "walletType",
                     "parentWalletId",
                     "balancePaise",
+                    "unlimited",
                     "creditLimitPaise",
                     "lowBalanceThresholdPaise",
                     "state",
@@ -19013,7 +19033,7 @@
     },
     "/api/v1/wallets/transfer": {
       "post": {
-        "summary": "Top-up (ISP → level 1) or allocation (reseller → direct child). Idempotency-Key header required",
+        "summary": "Top-up (ISP → level 1; level 1 → anyone in its branch, no balance limit) or allocation (reseller → direct child). Idempotency-Key header required",
         "tags": ["wallets"],
         "security": [
           {
@@ -19106,6 +19126,9 @@
                         "balancePaise": {
                           "type": "number"
                         },
+                        "unlimited": {
+                          "type": "boolean"
+                        },
                         "creditLimitPaise": {
                           "type": "number"
                         },
@@ -19149,6 +19172,7 @@
                         "walletType",
                         "parentWalletId",
                         "balancePaise",
+                        "unlimited",
                         "creditLimitPaise",
                         "lowBalanceThresholdPaise",
                         "state",
@@ -19193,6 +19217,9 @@
                         "balancePaise": {
                           "type": "number"
                         },
+                        "unlimited": {
+                          "type": "boolean"
+                        },
                         "creditLimitPaise": {
                           "type": "number"
                         },
@@ -19236,6 +19263,7 @@
                         "walletType",
                         "parentWalletId",
                         "balancePaise",
+                        "unlimited",
                         "creditLimitPaise",
                         "lowBalanceThresholdPaise",
                         "state",
@@ -19371,6 +19399,9 @@
                     "balancePaise": {
                       "type": "number"
                     },
+                    "unlimited": {
+                      "type": "boolean"
+                    },
                     "creditLimitPaise": {
                       "type": "number"
                     },
@@ -19429,6 +19460,7 @@
                     "walletType",
                     "parentWalletId",
                     "balancePaise",
+                    "unlimited",
                     "creditLimitPaise",
                     "lowBalanceThresholdPaise",
                     "state",

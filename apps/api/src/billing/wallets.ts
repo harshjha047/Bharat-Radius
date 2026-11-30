@@ -22,6 +22,8 @@ import {
   rates,
   sharePaise,
   transfer,
+  canSendTo,
+  isUnlimited,
   walletTxns,
   wallets,
   type MongoHandle,
@@ -63,6 +65,8 @@ const walletView = z.object({
   walletType: z.string(),
   parentWalletId: z.string().nullable(),
   balancePaise: z.number(),
+  /** Level-1 wallet: never debited, never low or empty; show "Unlimited" instead of the balance. */
+  unlimited: z.boolean(),
   creditLimitPaise: z.number(),
   lowBalanceThresholdPaise: z.number(),
   state: z.enum(['normal', 'low', 'empty', 'frozen', 'inactive']),
@@ -243,6 +247,7 @@ export class WalletsService {
         walletType: w.walletType,
         parentWalletId: w.parentWalletId?.toHexString() ?? null,
         balancePaise: w.balancePaise,
+        unlimited: isUnlimited(w),
         creditLimitPaise: w.creditLimitPaise,
         lowBalanceThresholdPaise: w.lowBalanceThresholdPaise,
         state: walletState(w),
@@ -263,7 +268,7 @@ export class WalletsService {
     return w;
   }
 
-  /** Staff: any wallet of the ISP. Reseller: its own and its direct children's. */
+  /** Staff: any wallet of the ISP. Reseller: its own and those it can send to (level 1: its whole branch). */
   async visible(ctx: AuthContext, id: ObjectId): Promise<{ w: WalletDoc; own: boolean; child: boolean }> {
     const tenantId = requireTenant(ctx);
     const w = await wallets(this.db).findOne({ _id: id, tenantId });
@@ -277,19 +282,30 @@ export class WalletsService {
     }
     const mine = await this.own(ctx);
     if (w._id.equals(mine._id)) return { w, own: true, child: false };
-    if (w.parentWalletId?.equals(mine._id)) return { w, own: false, child: true };
+    if (await canSendTo(this.db, mine, w)) return { w, own: false, child: true };
     throw notFound('Wallet');
   }
 
   async list(ctx: AuthContext, q: z.output<typeof listQuery>) {
     const tenantId = requireTenant(ctx);
     const f: Filter<WalletDoc> = { tenantId, isActive: true };
-    if (ctx.scope.kind === 'branch') f.parentWalletId = (await this.own(ctx))._id;
-    else if (q.parentWalletId) f.parentWalletId = new ObjectId(q.parentWalletId);
+    if (ctx.scope.kind === 'branch') {
+      const mine = await this.own(ctx);
+      if (mine.walletType === 'L1') {
+        const branch = await this.db
+          .collection<ResellerDoc>('resellers')
+          .find({ tenantId, ancestors: mine.ownerId }, { projection: { _id: 1 } })
+          .toArray();
+        f.ownerId = { $in: branch.map((r) => r._id) };
+      } else f.parentWalletId = mine._id;
+    } else if (q.parentWalletId) f.parentWalletId = new ObjectId(q.parentWalletId);
     if (q.state === 'frozen') f.frozen = true;
-    if (q.state === 'empty') f.$expr = { $lte: [{ $add: ['$balancePaise', '$creditLimitPaise'] }, 0] };
+    if (q.state === 'empty') {
+      f.walletType = { $nin: ['MASTER', 'L1'] };
+      f.$expr = { $lte: [{ $add: ['$balancePaise', '$creditLimitPaise'] }, 0] };
+    }
     if (q.state === 'low') {
-      f.walletType = { $ne: 'MASTER' };
+      f.walletType = { $nin: ['MASTER', 'L1'] };
       f.$expr = { $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] };
     }
     if (q.cursor) f._id = { $lt: new ObjectId(q.cursor) };
@@ -308,6 +324,7 @@ export class WalletsService {
       wallets(this.db).countDocuments({
         parentWalletId: w._id,
         isActive: true,
+        walletType: { $ne: 'L1' },
         $expr: { $lte: ['$balancePaise', '$lowBalanceThresholdPaise'] },
       }),
       this.db
@@ -409,18 +426,20 @@ export class WalletsService {
     return { rows: [...byDay.values()] };
   }
 
-  /** Master → L1 (ISP staff) or own wallet → direct child (reseller), one transaction, idempotent. */
+  /** Master → L1 (ISP staff), L1 → anyone in its branch (no balance limit), other resellers → direct child. */
   async transfer(ctx: AuthContext, key: string, b: z.output<typeof transferBody>) {
     const tenantId = requireTenant(ctx);
     const from = await this.own(ctx);
     const to = await wallets(this.db).findOne({ _id: new ObjectId(b.toWalletId), tenantId });
-    if (!to || !to.parentWalletId?.equals(from._id)) {
+    if (!to || !(await canSendTo(this.db, from, to))) {
       throw new AppError(
         400,
         'VALIDATION_FAILED',
-        ctx.scope.kind === 'branch'
-          ? 'You can send money only to resellers directly below you'
-          : 'The ISP tops up level-1 resellers; they allocate further down',
+        ctx.scope.kind !== 'branch'
+          ? 'The ISP tops up level-1 resellers; they allocate further down'
+          : from.walletType === 'L1'
+            ? 'You can send money only to resellers in your branch'
+            : 'You can send money only to resellers directly below you',
       );
     }
     const actor = ctx.userId.toHexString();
@@ -651,7 +670,7 @@ export class WalletsController {
 
   @Get('wallets')
   @Endpoint({
-    summary: 'Wallet accounts (staff: all; reseller: its direct children)',
+    summary: 'Wallet accounts (staff: all; level 1: its whole branch; other resellers: direct children)',
     tags: ['wallets'],
     permission: 'billing.read',
     query: listQuery,
@@ -714,7 +733,7 @@ export class WalletsController {
   @HttpCode(200)
   @Endpoint({
     summary:
-      'Top-up (ISP → level 1) or allocation (reseller → direct child). Idempotency-Key header required',
+      'Top-up (ISP → level 1; level 1 → anyone in its branch, no balance limit) or allocation (reseller → direct child). Idempotency-Key header required',
     tags: ['wallets'],
     audit: 'wallet.transfer',
     permission: 'wallets.transfer',

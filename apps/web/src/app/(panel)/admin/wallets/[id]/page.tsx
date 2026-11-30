@@ -87,11 +87,13 @@ export default function WalletPage() {
         ) : (
           <Stat
             label="Balance"
-            value={fmtRupees(d.balancePaise)}
+            value={d.unlimited ? 'Unlimited' : fmtRupees(d.balancePaise)}
             hint={
-              d.creditLimitPaise
-                ? `Credit limit ${fmtRupees(d.creditLimitPaise)}`
-                : `Low at ${fmtRupees(d.lowBalanceThresholdPaise)}`
+              d.unlimited
+                ? 'Level 1: never debited'
+                : d.creditLimitPaise
+                  ? `Credit limit ${fmtRupees(d.creditLimitPaise)}`
+                  : `Low at ${fmtRupees(d.lowBalanceThresholdPaise)}`
             }
           />
         )}

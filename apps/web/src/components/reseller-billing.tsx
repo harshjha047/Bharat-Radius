@@ -53,8 +53,8 @@ export function ResellerWallet({ walletId }: { walletId: string | null }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat
           label="Balance"
-          value={fmtRupees(d.balancePaise)}
-          hint={`Low at ${fmtRupees(d.lowBalanceThresholdPaise)}`}
+          value={d.unlimited ? 'Unlimited' : fmtRupees(d.balancePaise)}
+          hint={d.unlimited ? 'Level 1: never debited' : `Low at ${fmtRupees(d.lowBalanceThresholdPaise)}`}
         />
         <Stat label="Received" value={fmtRupees(d.totals.receivedPaise)} />
         <Stat
