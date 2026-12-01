@@ -247,34 +247,44 @@ export class TicketsService {
     return `T${String(c!.seq).padStart(6, '0')}`;
   }
 
-  /** An active staff user of this tenant whose roles allow working tickets. */
-  private async assignee(tenantId: ObjectId, id: ObjectId) {
+  /**
+   * Who may be given tickets: ISP staff for ISP staff; a reseller's own sign-ins for a (level-1) reseller. Either
+   * way active, with a role that can work tickets.
+   */
+  private async assigneeFilter(ctx: AuthContext): Promise<Filter<UserDoc>> {
+    const tenantId = ctx.tenantId!;
+    const branch = ctx.scope.kind === 'branch' ? ctx.scope : null;
     const roles = await this.db
       .collection<RoleDoc>('roles')
-      .find({ tenantId: { $in: [tenantId, null] }, permissions: 'tickets.write' }, { projection: { _id: 1 } })
+      .find(
+        {
+          tenantId: { $in: [tenantId, null] },
+          permissions: 'tickets.write',
+          scope: branch ? 'reseller' : 'tenant',
+        },
+        { projection: { _id: 1 } },
+      )
       .toArray();
+    return {
+      tenantId,
+      status: 'active',
+      roleIds: { $in: roles.map((r) => r._id) },
+      ...(branch ? { type: 'reseller', resellerId: branch.resellerId } : { type: 'staff' }),
+    };
+  }
+
+  private async assignee(ctx: AuthContext, id: ObjectId) {
     const u = await this.db
       .collection<UserDoc>('users')
-      .findOne(
-        { _id: id, tenantId, type: 'staff', status: 'active', roleIds: { $in: roles.map((r) => r._id) } },
-        { projection: { name: 1 } },
-      );
-    if (!u) throw new AppError(400, 'VALIDATION_FAILED', 'Choose a staff member who can work on tickets');
+      .findOne({ _id: id, ...(await this.assigneeFilter(ctx)) }, { projection: { name: 1 } });
+    if (!u) throw new AppError(400, 'VALIDATION_FAILED', 'Choose someone who can work on tickets');
     return { id: u._id, name: u.name };
   }
 
   async assignees(ctx: AuthContext) {
-    const tenantId = ctx.tenantId!;
-    const roles = await this.db
-      .collection<RoleDoc>('roles')
-      .find({ tenantId: { $in: [tenantId, null] }, permissions: 'tickets.write' }, { projection: { _id: 1 } })
-      .toArray();
     const users = await this.db
       .collection<UserDoc>('users')
-      .find(
-        { tenantId, type: 'staff', status: 'active', roleIds: { $in: roles.map((r) => r._id) } },
-        { projection: { name: 1 }, sort: { name: 1 }, limit: 500 },
-      )
+      .find(await this.assigneeFilter(ctx), { projection: { name: 1 }, sort: { name: 1 }, limit: 500 })
       .toArray();
     return { items: users.map((u) => ({ id: u._id.toHexString(), name: u.name })) };
   }
@@ -424,7 +434,7 @@ export class TicketsService {
     let assignee: TicketDoc['assignee'] = null;
     if (b.assigneeId) {
       if (!ctx.permissions.has('tickets.assign')) throw forbidden('You cannot assign tickets');
-      assignee = await this.assignee(ctx.tenantId!, b.assigneeId);
+      assignee = await this.assignee(ctx, b.assigneeId);
     }
     return this.open(ctx, s, b, ctx.type === 'reseller' ? 'reseller' : 'staff', assignee);
   }
@@ -507,7 +517,7 @@ export class TicketsService {
     if (b.category && b.category !== t.category) set.category = b.category;
     if (b.assigneeId !== undefined && String(b.assigneeId) !== String(t.assignee?.id ?? null)) {
       if (!ctx.permissions.has('tickets.assign')) throw forbidden('You cannot assign tickets');
-      const next = b.assigneeId ? await this.assignee(ctx.tenantId!, b.assigneeId) : null;
+      const next = b.assigneeId ? await this.assignee(ctx, b.assigneeId) : null;
       set.assignee = next;
       ev.push({
         _id: new ObjectId(),
@@ -631,7 +641,7 @@ export class TicketsController {
 
   @Get('assignees')
   @Endpoint({
-    summary: 'Staff who can be assigned tickets',
+    summary: 'Who can be assigned tickets (ISP staff; for a level-1 reseller, its own sign-ins)',
     tags: ['tickets'],
     permission: 'tickets.assign',
     response: assigneeView,

@@ -11,7 +11,7 @@ import { Checkbox } from '@/components/ui/input';
 import { api, unwrap } from '@/lib/api';
 import type { Permission } from '@/lib/auth';
 import { useMe } from '@/lib/auth';
-import { PERMISSION_INFO, groupedPermissions } from '@/lib/permission-info';
+import { PERMISSION_INFO, groupedPermissions, isL1Only } from '@/lib/permission-info';
 import type { ResellerDetail } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
@@ -111,6 +111,11 @@ export const PermissionPicker = memo(function PermissionPicker({
                       />
                       <span>
                         {PERMISSION_INFO[p].label}
+                        {isL1Only(p) ? (
+                          <Badge tone="warning" dot={false} className="ml-1.5 align-middle">
+                            Level 1 only
+                          </Badge>
+                        ) : null}
                         <span className="block text-xs text-muted-foreground">
                           {PERMISSION_INFO[p].allows}
                         </span>

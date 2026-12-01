@@ -514,3 +514,92 @@ describe('parent sets a child reseller’s permissions', () => {
     expect(inside).not.toContain('nas.read');
   });
 });
+
+describe('level-1-only permissions', () => {
+  const pw = 'Level-One-Only-2026';
+  const login = async (l: string) => {
+    const c = new Client(h);
+    const r = await c.req('POST', '/api/v1/auth/login', { login: l, password: pw });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return c;
+  };
+  const perms = async (c: Client, as?: string) =>
+    (await c.req('GET', '/api/v1/auth/me', undefined, as ? { 'x-view-as': as } : undefined)).body
+      .permissions as string[];
+  const SENSITIVE = ['subscribers.delete', 'subscribers.export', 'wallets.refund', 'tickets.assign'];
+
+  it('are off for a level-1 reseller until ISP staff tick them; View Password is open to all', async () => {
+    const plain = await admin.req('POST', R, {
+      name: 'L1 Plain',
+      ownerName: 'Pl',
+      owner: { email: 'pl@l1.in', password: pw },
+    });
+    expect(plain.status, JSON.stringify(plain.body)).toBe(201);
+    expect(plain.body.grantablePermissions).toEqual(expect.arrayContaining(SENSITIVE));
+    for (const p of SENSITIVE) expect(plain.body.permissions).not.toContain(p);
+    const mine = await perms(await login('pl@l1.in'));
+    for (const p of SENSITIVE) expect(mine).not.toContain(p);
+    expect(mine).toContain('subscribers.password.reveal');
+  });
+
+  it('ISP staff give them to a level-1 reseller; it cannot pass them down', async () => {
+    const l1 = await admin.req('POST', R, {
+      name: 'L1 Trusted',
+      ownerName: 'Tr',
+      permissions: [
+        'subscribers.read',
+        'subscribers.write',
+        'resellers.read',
+        'resellers.write',
+        'users.write',
+        'tickets.read',
+        'tickets.write',
+        ...SENSITIVE,
+      ],
+      owner: { email: 'tr@l1.in', password: pw },
+    });
+    expect(l1.status, JSON.stringify(l1.body)).toBe(201);
+    id.trusted = l1.body.id;
+    const owner = await login('tr@l1.in');
+    const mine = await perms(owner);
+    for (const p of SENSITIVE) expect(mine).toContain(p);
+    expect((await owner.req('GET', '/api/v1/subscribers/export')).status).toBe(200);
+    const who = await owner.req('GET', '/api/v1/tickets/assignees');
+    expect(who.status).toBe(200);
+    expect(who.body.items.map((u: { name: string }) => u.name)).toEqual(['Tr']);
+
+    expect(
+      (
+        await owner.req('POST', R, {
+          name: 'L2 Greedy',
+          ownerName: 'Gd',
+          permissions: ['subscribers.read', 'subscribers.delete'],
+        })
+      ).status,
+    ).toBe(400);
+    const l2 = await owner.req('POST', R, {
+      name: 'L2 Inherits',
+      ownerName: 'In',
+      owner: { email: 'in@l2.in', password: pw },
+    });
+    expect(l2.status, JSON.stringify(l2.body)).toBe(201);
+    id.inherits = l2.body.id;
+    for (const p of SENSITIVE) {
+      expect(l2.body.grantablePermissions).not.toContain(p);
+      expect(l2.body.permissions).not.toContain(p);
+    }
+    const below = await perms(await login('in@l2.in'));
+    for (const p of SENSITIVE) expect(below).not.toContain(p);
+    expect(await perms(admin, id.inherits)).not.toContain('subscribers.delete');
+    expect(await perms(admin, id.trusted)).toContain('subscribers.delete');
+  });
+
+  it('ISP staff can take them away again', async () => {
+    const r = await admin.req('PATCH', `${R}/${id.trusted}`, {
+      permissions: ['subscribers.read', 'tickets.read'],
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const mine = await perms(await login('tr@l1.in'));
+    for (const p of SENSITIVE) expect(mine).not.toContain(p);
+  });
+});

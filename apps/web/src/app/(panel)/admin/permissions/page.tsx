@@ -7,7 +7,7 @@ import { Checkbox, Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/misc';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useMe } from '@/lib/auth';
-import { PERMISSION_INFO, groupedPermissions, isResellerGrantable } from '@/lib/permission-info';
+import { PERMISSION_INFO, groupedPermissions, isL1Only, isResellerGrantable } from '@/lib/permission-info';
 
 const RULES = [
   'A parent decides what each reseller directly below it may do, when adding it and later on its Permissions tab.',
@@ -15,6 +15,7 @@ const RULES = [
   'A sign-in gets the permissions of its role, cut down to what its reseller is allowed. A role never adds more.',
   'Taking a permission away takes it from that reseller and every reseller below it, straight away. Their sign-ins are signed in again.',
   'A reseller added with everything ticked inherits: it keeps whatever its parent has, including anything its parent is given later.',
+  '“Level 1 only” permissions (delete customers, export customers, reversals and refunds, assigning cases) can only be given by ISP staff to a reseller directly under the ISP. They are off until ticked, never inherited, and no reseller below level 1 can have them.',
   '“ISP staff only” permissions can never be given to a reseller.',
 ];
 
@@ -112,11 +113,15 @@ export default function PermissionsGuidePage() {
                             {i.label}
                             <code className="block text-xs font-normal text-muted-foreground">{p}</code>
                             <span className="mt-1 flex flex-wrap gap-1">
-                              {grantable ? null : (
+                              {!grantable ? (
                                 <Badge tone="neutral" dot={false}>
                                   ISP staff only
                                 </Badge>
-                              )}
+                              ) : isL1Only(p) ? (
+                                <Badge tone="warning" dot={false}>
+                                  ISP staff & level 1 only
+                                </Badge>
+                              ) : null}
                               {mine.has(p) ? (
                                 <Badge tone="success" dot={false}>
                                   You have it

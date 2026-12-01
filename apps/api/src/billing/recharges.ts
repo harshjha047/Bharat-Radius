@@ -37,7 +37,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { Outbox } from '../sync/outbox.js';
 import {
   assertBranchOpen,
-  assertStaff,
+  assertStaffOrLevel1,
   idempotencyKey,
   istDayRange,
   requireTenant,
@@ -458,7 +458,7 @@ export class RechargesService {
   }
 
   async refund(ctx: AuthContext, id: ObjectId, reason: string) {
-    assertStaff(ctx, 'refund recharges');
+    assertStaffOrLevel1(ctx, 'refund recharges');
     const tenantId = requireTenant(ctx);
     const d = await this.scoped(ctx).collection<RechargeDoc>('recharges').findOne({ _id: id });
     if (!d) throw notFound('Recharge');
@@ -529,7 +529,8 @@ export class RechargesController {
   @Post(':id/refund')
   @HttpCode(200)
   @Endpoint({
-    summary: 'Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff)',
+    summary:
+      'Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers)',
     tags: ['recharges'],
     audit: 'recharge.refund',
     permission: 'wallets.refund',

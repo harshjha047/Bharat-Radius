@@ -34,6 +34,13 @@ export const assertStaff = (ctx: AuthContext, what: string) => {
   if (ctx.scope.kind === 'branch') throw forbidden(`Only ISP staff can ${what}`);
 };
 
+/** ISP staff, or a level-1 reseller (directly under the ISP) working in its own branch. */
+export const assertStaffOrLevel1 = (ctx: AuthContext, what: string) => {
+  const s = ctx.scope;
+  if (s.kind === 'branch' && !(s.rootId && s.rootId.equals(s.resellerId)))
+    throw forbidden(`Only ISP staff and level-1 resellers can ${what}`);
+};
+
 /** First non-active reseller in a chain (top first) → BRANCH_SUSPENDED: no new recharges in a suspended branch. */
 export async function assertBranchOpen(
   db: Db,
