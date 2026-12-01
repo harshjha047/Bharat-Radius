@@ -401,3 +401,116 @@ describe('owner sign-in created with the reseller', () => {
     });
   });
 });
+
+describe('parent sets a child reseller’s permissions', () => {
+  const pw = 'Parent-Perm-2026';
+  const login = async (l: string) => {
+    const c = new Client(h);
+    const r = await c.req('POST', '/api/v1/auth/login', { login: l, password: pw });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return c;
+  };
+  const perms = async (c: Client, as?: string) =>
+    (await c.req('GET', '/api/v1/auth/me', undefined, as ? { 'x-view-as': as } : undefined)).body
+      .permissions as string[];
+
+  it('ISP staff choose a top-level reseller’s permissions; its owner gets no more', async () => {
+    const top = await admin.req('POST', R, {
+      name: 'Perm Top',
+      ownerName: 'Pa',
+      permissions: [
+        'subscribers.read',
+        'subscribers.write',
+        'resellers.read',
+        'resellers.write',
+        'users.write',
+      ],
+      owner: { email: 'pa@perm.in', password: pw },
+    });
+    expect(top.status, JSON.stringify(top.body)).toBe(201);
+    id.pTop = top.body.id;
+    expect(top.body.permissions).toEqual([
+      'subscribers.read',
+      'subscribers.write',
+      'resellers.read',
+      'resellers.write',
+      'users.write',
+    ]);
+    expect(top.body.permissionsSet).toBe(true);
+    const owner = await login('pa@perm.in');
+    const mine = await perms(owner);
+    expect(mine).toContain('subscribers.write');
+    expect(mine).not.toContain('recharges.create');
+    expect(mine).not.toContain('billing.read');
+    expect((await owner.req('GET', '/api/v1/wallets/mine')).status).toBe(403);
+  });
+
+  it('a parent gives a child only what it has itself, at creation and on edit', async () => {
+    const owner = await login('pa@perm.in');
+    const tooMuch = await owner.req('POST', R, {
+      name: 'Perm Child',
+      ownerName: 'Ch',
+      permissions: ['subscribers.read', 'billing.read'],
+    });
+    expect(tooMuch.status).toBe(400);
+    const child = await owner.req('POST', R, {
+      name: 'Perm Child',
+      ownerName: 'Ch',
+      permissions: [
+        'subscribers.read',
+        'subscribers.write',
+        'resellers.read',
+        'resellers.write',
+        'users.write',
+      ],
+      owner: { email: 'ch@perm.in', password: pw },
+    });
+    expect(child.status, JSON.stringify(child.body)).toBe(201);
+    id.pChild = child.body.id;
+    expect(child.body.grantablePermissions).toEqual([
+      'subscribers.read',
+      'subscribers.write',
+      'resellers.read',
+      'resellers.write',
+      'users.write',
+    ]);
+    const grand = await (
+      await login('ch@perm.in')
+    ).req('POST', R, { name: 'Perm Grand', ownerName: 'Gr', owner: { email: 'gr@perm.in', password: pw } });
+    expect(grand.status, JSON.stringify(grand.body)).toBe(201);
+    id.pGrand = grand.body.id;
+    expect(grand.body.permissionsSet).toBe(false);
+    expect(await perms(await login('gr@perm.in'))).toContain('subscribers.write');
+
+    expect((await owner.req('PATCH', `${R}/${id.pChild}`, { permissions: ['billing.read'] })).status).toBe(
+      400,
+    );
+    expect((await owner.req('PATCH', `${R}/${id.pTop}`, { permissions: ['subscribers.read'] })).status).toBe(
+      403,
+    );
+    const edited = await owner.req('PATCH', `${R}/${id.pChild}`, {
+      permissions: ['subscribers.read', 'resellers.read', 'resellers.write'],
+    });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body.permissions).toEqual(['subscribers.read', 'resellers.read', 'resellers.write']);
+  });
+
+  it('taking a permission away takes it from everyone below, at once', async () => {
+    expect(await perms(await login('ch@perm.in'))).not.toContain('subscribers.write');
+    expect(await perms(await login('gr@perm.in'))).not.toContain('subscribers.write');
+    const grand = await admin.req('GET', `${R}/${id.pGrand}`);
+    expect(grand.body.permissions).not.toContain('subscribers.write');
+    expect((await (await login('gr@perm.in')).req('POST', S, customer('c.grand'))).status).toBe(403);
+
+    await admin.req('PATCH', `${R}/${id.pTop}`, { permissions: ['subscribers.read', 'resellers.read'] });
+    expect((await doc(id.pChild))!.permissions).toEqual(['subscribers.read', 'resellers.read']);
+    expect(await perms(await login('ch@perm.in'))).not.toContain('resellers.write');
+  });
+
+  it('opening a child’s panel never gives more than that child is allowed', async () => {
+    const inside = await perms(admin, id.pChild);
+    expect(inside).toContain('subscribers.read');
+    expect(inside).not.toContain('subscribers.write');
+    expect(inside).not.toContain('nas.read');
+  });
+});

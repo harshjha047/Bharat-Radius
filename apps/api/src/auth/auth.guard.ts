@@ -39,7 +39,7 @@ export class AuthGuard implements CanActivate {
 
   /**
    * "Login as site": ISP staff with resellers.write, or a reseller for a reseller below it, works inside that
-   * reseller's branch. Rights = the actor's rights ∩ reseller rights (never more than either). Sign-in routes keep
+   * reseller's branch. Rights = the actor's rights ∩ what that reseller is allowed (never more than either). Sign-in routes keep
    * acting on the real user.
    */
   private async viewAs(ctx: AuthContext, header: string, path: string): Promise<AuthContext> {
@@ -58,12 +58,13 @@ export class AuthGuard implements CanActivate {
       );
     if (!r) throw notFound('Reseller');
     if (s.kind === 'branch' && !r.ancestors.some((a) => a.equals(s.resellerId))) throw notFound('Reseller');
+    const allowed = await this.sessions.allowedFor(s.tenantId, r._id);
     return {
       ...ctx,
       type: 'reseller',
       name: `${ctx.name} (as ${r.code})`,
       resellerId: r._id,
-      permissions: new Set([...ctx.permissions].filter((p) => RESELLER_SET.has(p))),
+      permissions: new Set([...ctx.permissions].filter((p) => RESELLER_SET.has(p) && allowed.has(p))),
       scope: { kind: 'branch', tenantId: s.tenantId, resellerId: r._id, rootId: r.ancestors[0] ?? r._id },
       viewAs: { resellerId: r._id, code: r.code, name: r.name, byName: ctx.name },
     };

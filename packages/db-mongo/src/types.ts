@@ -236,6 +236,11 @@ export interface ResellerDoc extends Standard {
    * moving an existing customer base in; switched off again once the migration is done.
    */
   importEnabled?: boolean;
+  /**
+   * Reseller permissions its parent (ISP staff for level 1) allows it. Absent = everything the level above has.
+   * Its sign-ins get their role permissions ∩ this ∩ the list of every reseller above it.
+   */
+  permissions?: string[];
   /** F-8: name and logo shown in this reseller's panel and to its customers (inherited by sub-resellers). */
   branding?: { name?: string; logo?: { key: string; mimeType: string; sha256: string } };
   /** Suspended blocks the reseller's panel and new recharges in its whole branch; customers stay online. */

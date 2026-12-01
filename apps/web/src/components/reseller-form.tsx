@@ -1,5 +1,6 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,8 @@ import { dialogActions } from '@/components/ui/dialog';
 import { Checkbox, Input, PasswordInput } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
-import { useCan } from '@/lib/auth';
+import { useCan, type Permission } from '@/lib/auth';
+import { PermissionPicker } from '@/components/reseller-permissions';
 import type { Reseller } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
 
@@ -102,6 +104,7 @@ export function ResellerForm({
   reseller,
   parentLabel,
   staff,
+  grantable,
   submitting,
   onSubmit,
   onCancel,
@@ -111,12 +114,15 @@ export function ResellerForm({
   parentLabel?: string;
   /** Credit limits are set by ISP staff only. */
   staff: boolean;
+  /** New resellers: what the parent may give (its own permissions). Permissions are edited on the reseller page. */
+  grantable?: readonly Permission[];
   submitting: boolean;
   onSubmit: (body: Record<string, unknown>) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const editing = !!reseller;
   const canAddLogin = useCan()('users.write') && !editing;
+  const [picked, setPicked] = useState<Set<Permission>>(() => new Set(grantable));
   const {
     register,
     control,
@@ -137,6 +143,9 @@ export function ResellerForm({
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(reseller), true)) : toBody(v, false);
     if (!staff) delete body.creditLimitPaise;
     if (canAddLogin && v.createLogin) body.owner = ownerLogin(v);
+    // Everything ticked = inherit: it keeps whatever its parent has, now and later.
+    if (!editing && grantable && picked.size < grantable.length)
+      body.permissions = grantable.filter((p) => picked.has(p));
     if (editing && !Object.keys(body).length) return onCancel();
     try {
       await onSubmit(body);
@@ -193,6 +202,21 @@ export function ResellerForm({
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <Checkbox {...register('canCreateSubResellers')} /> May add its own sub-resellers
         </label>
+        {!editing && grantable ? (
+          <fieldset className="space-y-3 rounded-xl border p-4 sm:col-span-2">
+            <legend className="px-1 text-sm font-medium">Permissions</legend>
+            <p className="text-xs text-muted-foreground">
+              What this reseller and its sign-ins may do. Leave everything ticked to give it all you have. You
+              can change this later on its page.
+            </p>
+            <PermissionPicker
+              grantable={grantable}
+              value={picked}
+              onChange={setPicked}
+              disabled={submitting}
+            />
+          </fieldset>
+        ) : null}
         {canAddLogin ? (
           <fieldset className="space-y-4 rounded-xl border p-4 sm:col-span-2">
             <label className="flex items-center gap-2 text-sm font-medium">

@@ -22,6 +22,7 @@ import { AuditChanges, actionLabel } from '@/components/audit-changes';
 import { ResellerBranding } from '@/components/branding';
 import { ResellerLogins, ResellerRates, ResellerWallet } from '@/components/reseller-billing';
 import { ResellerForm } from '@/components/reseller-form';
+import { ResellerPermissions } from '@/components/reseller-permissions';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { PageSkeleton } from '@/components/shell';
 import { ResellerState, SubscriberState } from '@/components/status';
@@ -35,7 +36,7 @@ import { Checkbox, Input } from '@/components/ui/input';
 import { ConfirmDialog, ErrorState, Field, KeyValue, PageHeader, Stat } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, unwrap } from '@/lib/api';
-import { useCan, useMe } from '@/lib/auth';
+import { useCan, useMe, type Permission } from '@/lib/auth';
 import type { ResellerDetail, Subscriber } from '@/lib/queries';
 import { fmtDate, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
 
@@ -112,6 +113,7 @@ export default function ResellerPage() {
           {can('billing.read') ? <TabsTrigger value="wallet">Wallet</TabsTrigger> : null}
           <TabsTrigger value="rates">Prices</TabsTrigger>
           {can('users.read') ? <TabsTrigger value="logins">Sign-ins</TabsTrigger> : null}
+          <TabsTrigger value="permissions">Permissions</TabsTrigger>
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="branding">Branding</TabsTrigger>
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
@@ -130,6 +132,9 @@ export default function ResellerPage() {
         </TabsContent>
         <TabsContent value="logins">
           <ResellerLogins resellerId={id} />
+        </TabsContent>
+        <TabsContent value="permissions">
+          <ResellerPermissions d={d} canManage={can('resellers.write')} />
         </TabsContent>
         <TabsContent value="details">
           <Details d={d} />
@@ -297,6 +302,7 @@ function Actions({ d }: { d: ResellerDetail }) {
           ) : open === 'add' ? (
             <ResellerForm
               staff={staff}
+              grantable={d.permissions as Permission[]}
               submitting={add.isPending}
               onSubmit={(b) => add.mutateAsync(b)}
               onCancel={() => setOpen(null)}

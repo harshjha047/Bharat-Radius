@@ -2345,6 +2345,29 @@ export interface paths {
             creditLimitPaise?: number;
             /** @default true */
             canCreateSubResellers?: boolean;
+            permissions?: (
+              | 'subscribers.read'
+              | 'subscribers.write'
+              | 'subscribers.kick'
+              | 'kyc.upload'
+              | 'branding.manage'
+              | 'sessions.read'
+              | 'nas.read'
+              | 'nas.write'
+              | 'plans.read'
+              | 'resellers.read'
+              | 'resellers.write'
+              | 'billing.read'
+              | 'recharges.create'
+              | 'recharges.override'
+              | 'wallets.transfer'
+              | 'billing.cash'
+              | 'reports.view'
+              | 'tickets.read'
+              | 'tickets.write'
+              | 'users.read'
+              | 'users.write'
+            )[];
             owner?: {
               /** Format: email */
               email?: string;
@@ -2402,6 +2425,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
               owner: {
                 id: string;
                 tenantId: string | null;
@@ -2511,6 +2537,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
             };
           };
         };
@@ -2605,6 +2634,29 @@ export interface paths {
             } | null;
             creditLimitPaise?: number;
             canCreateSubResellers?: boolean;
+            permissions?: (
+              | 'subscribers.read'
+              | 'subscribers.write'
+              | 'subscribers.kick'
+              | 'kyc.upload'
+              | 'branding.manage'
+              | 'sessions.read'
+              | 'nas.read'
+              | 'nas.write'
+              | 'plans.read'
+              | 'resellers.read'
+              | 'resellers.write'
+              | 'billing.read'
+              | 'recharges.create'
+              | 'recharges.override'
+              | 'wallets.transfer'
+              | 'billing.cash'
+              | 'reports.view'
+              | 'tickets.read'
+              | 'tickets.write'
+              | 'users.read'
+              | 'users.write'
+            )[];
             importEnabled?: boolean;
           };
         };
@@ -2656,6 +2708,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
             };
           };
         };
@@ -2752,6 +2807,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
             };
           };
         };
@@ -2846,6 +2904,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
             };
           };
         };
@@ -2946,6 +3007,9 @@ export interface paths {
                 name: string;
               }[];
               walletId: string | null;
+              permissions: string[];
+              grantablePermissions: string[];
+              permissionsSet: boolean;
             };
           };
         };

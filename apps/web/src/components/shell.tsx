@@ -78,7 +78,10 @@ const STAFF_NAV: NavGroup[] = [
   {
     label: 'Partners',
     icon: Handshake,
-    items: [{ href: '/admin/resellers', label: 'Resellers', icon: Network, any: ['resellers.read'] }],
+    items: [
+      { href: '/admin/resellers', label: 'Resellers', icon: Network, any: ['resellers.read'] },
+      { href: '/admin/permissions', label: 'Permissions guide', icon: ShieldCheck, any: ['resellers.read'] },
+    ],
   },
   {
     label: 'Customers',
