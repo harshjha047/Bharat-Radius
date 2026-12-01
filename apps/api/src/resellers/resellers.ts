@@ -22,7 +22,12 @@ import {
   type SubscriberDoc,
   type UserDoc,
 } from '@isp/db-mongo';
-import { RESELLER_PERMISSIONS, effectiveResellerPermissions, type Permission } from '@isp/shared';
+import {
+  RESELLER_PERMISSIONS,
+  effectiveResellerPermissions,
+  grantableToChild,
+  type Permission,
+} from '@isp/shared';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { passwordSchema } from '../auth/passwords.js';
@@ -149,7 +154,7 @@ const detailView = resellerView.extend({
   walletId: z.string().nullable(),
   /** Reseller permissions it may use: what its parent gave it ∩ what every reseller above it was given. */
   permissions: z.array(z.string()),
-  /** What its parent may give it (ISP staff: every reseller permission at level 1). */
+  /** What its parent may give it (ISP staff: every reseller permission at level 1, incl. level-1-only ones). */
   grantablePermissions: z.array(z.string()),
   /** False when it simply inherits everything its parent has. */
   permissionsSet: z.boolean(),
@@ -328,17 +333,16 @@ export class ResellersService {
     return pageOf(docs, q.limit, view);
   }
 
-  /** Reseller permissions the chain `ids` (top first, any order works) allows. Reads above the caller's scope. */
-  private async allowedBy(tenantId: ObjectId, ids: ObjectId[], session?: ClientSession) {
-    if (!ids.length) return [...RESELLER_PERMISSIONS];
-    const docs = await this.mongo.db
+  /** Permission lists of the resellers `ids` (a reseller's ancestors). Reads above the caller's scope. */
+  private async chain(tenantId: ObjectId, ids: ObjectId[], session?: ClientSession) {
+    if (!ids.length) return [];
+    return this.mongo.db
       .collection<ResellerDoc>('resellers')
       .find(
         { _id: { $in: ids }, tenantId },
         { projection: { permissions: 1 }, ...(session ? { session } : {}) },
       )
       .toArray();
-    return effectiveResellerPermissions(docs);
   }
 
   private assertGrantable(asked: readonly Permission[], grantable: readonly Permission[]): void {
@@ -351,7 +355,7 @@ export class ResellersService {
   }
 
   async detail(ctx: AuthContext, r: ResellerDoc) {
-    const [view, path, wallet, grantable] = await Promise.all([
+    const [view, path, wallet, above] = await Promise.all([
       this.views(ctx, [r]),
       r.ancestors.length
         ? this.col(ctx)
@@ -359,17 +363,16 @@ export class ResellersService {
             .toArray()
         : Promise.resolve([]),
       wallets(this.mongo.db).findOne({ ownerId: r._id, tenantId: r.tenantId }, { projection: { _id: 1 } }),
-      this.allowedBy(r.tenantId, r.ancestors),
+      this.chain(r.tenantId, r.ancestors),
     ]);
-    const own = r.permissions ? new Set(r.permissions) : null;
     const order = new Map(r.ancestors.map((id, i) => [id.toHexString(), i]));
     path.sort((a, b) => order.get(a._id.toHexString())! - order.get(b._id.toHexString())!);
     return {
       ...view(r),
       path: path.map(toRef),
       walletId: wallet?._id.toHexString() ?? null,
-      permissions: own ? grantable.filter((p) => own.has(p)) : grantable,
-      grantablePermissions: grantable,
+      permissions: effectiveResellerPermissions([...above, r]),
+      grantablePermissions: grantableToChild(above),
       permissionsSet: !!r.permissions,
     };
   }
@@ -396,7 +399,10 @@ export class ResellersService {
       const ancestors = parent ? chainOf(parent) : [];
       if (ancestors.length + 1 > MAX_LEVEL) throw tooDeep();
       if (b.permissions)
-        this.assertGrantable(b.permissions, await this.allowedBy(ctx.tenantId!, ancestors, session));
+        this.assertGrantable(
+          b.permissions,
+          grantableToChild(await this.chain(ctx.tenantId!, ancestors, session)),
+        );
       const seq = await this.mongo.db
         .collection<{ _id: string; seq: number }>('counters')
         .findOneAndUpdate(
@@ -467,9 +473,9 @@ export class ResellersService {
     }
     let removed: Permission[] = [];
     if (b.permissions) {
-      const grantable = await this.allowedBy(cur.tenantId, cur.ancestors);
-      this.assertGrantable(b.permissions, grantable);
-      const before = cur.permissions ? grantable.filter((p) => cur.permissions!.includes(p)) : grantable;
+      const above = await this.chain(cur.tenantId, cur.ancestors);
+      this.assertGrantable(b.permissions, grantableToChild(above));
+      const before = effectiveResellerPermissions([...above, cur]);
       removed = before.filter((p) => !b.permissions!.includes(p));
     }
     const set: Record<string, unknown> = { updatedAt: new Date(), updatedBy: ctx.userId.toHexString() };

@@ -4524,7 +4524,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 42,
+                    "maxItems": 52,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -4532,6 +4532,7 @@
                         "subscribers.read",
                         "subscribers.write",
                         "subscribers.kick",
+                        "subscribers.password.reveal",
                         "kyc.upload",
                         "branding.manage",
                         "sessions.read",
@@ -4549,7 +4550,11 @@
                         "tickets.read",
                         "tickets.write",
                         "users.read",
-                        "users.write"
+                        "users.write",
+                        "subscribers.delete",
+                        "subscribers.export",
+                        "wallets.refund",
+                        "tickets.assign"
                       ]
                     }
                   },
@@ -5247,7 +5252,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 42,
+                    "maxItems": 52,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -5255,6 +5260,7 @@
                         "subscribers.read",
                         "subscribers.write",
                         "subscribers.kick",
+                        "subscribers.password.reveal",
                         "kyc.upload",
                         "branding.manage",
                         "sessions.read",
@@ -5272,7 +5278,11 @@
                         "tickets.read",
                         "tickets.write",
                         "users.read",
-                        "users.write"
+                        "users.write",
+                        "subscribers.delete",
+                        "subscribers.export",
+                        "wallets.refund",
+                        "tickets.assign"
                       ]
                     }
                   },
@@ -12110,7 +12120,7 @@
     },
     "/api/v1/invoices/{id}/credit-note": {
       "post": {
-        "summary": "Cancel a postpaid invoice with a credit note (ISP staff)",
+        "summary": "Cancel a postpaid invoice with a credit note (ISP staff, level-1 resellers)",
         "tags": ["billing"],
         "security": [
           {
@@ -14444,7 +14454,7 @@
     },
     "/api/v1/recharges/{id}/refund": {
       "post": {
-        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff)",
+        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers)",
         "tags": ["recharges"],
         "security": [
           {
@@ -27090,7 +27100,7 @@
     },
     "/api/v1/tickets/assignees": {
       "get": {
-        "summary": "Staff who can be assigned tickets",
+        "summary": "Who can be assigned tickets (ISP staff; for a level-1 reseller, its own sign-ins)",
         "tags": ["tickets"],
         "security": [
           {

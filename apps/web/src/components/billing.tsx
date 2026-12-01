@@ -841,7 +841,6 @@ export function RechargesTable({
       setReason('');
     },
   });
-  const staff = useMe().data?.user.type !== 'reseller';
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <>
@@ -951,7 +950,7 @@ export function RechargesTable({
                     </a>
                   </Button>
                 ) : null}
-                {staff && can('wallets.refund') && r.status === 'SUCCESS' ? (
+                {can('wallets.refund') && r.status === 'SUCCESS' ? (
                   <Button variant="ghost" size="sm" onClick={() => setRefunding(r)}>
                     Refund
                   </Button>

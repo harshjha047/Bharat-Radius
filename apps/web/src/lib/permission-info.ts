@@ -50,6 +50,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Delete customers',
     group: 'Customer accounts',
     allows: 'Delete a customer account.',
+    whenRemoved: 'The Delete action is hidden; customers can still be suspended.',
   },
   'subscribers.kick': {
     label: 'Disconnect sessions',
@@ -61,11 +62,13 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'View customer passwords',
     group: 'Customer accounts',
     allows: 'Reveal a customer’s PPPoE / hotspot password in plain text.',
+    whenRemoved: 'Passwords stay hidden; they can still be reset.',
   },
   'subscribers.export': {
     label: 'Export customers',
     group: 'Customer accounts',
     allows: 'Download the customer list as Excel.',
+    whenRemoved: 'The Export to Excel button is hidden.',
   },
   'kyc.view': {
     label: 'View KYC documents',
@@ -135,6 +138,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Reverse & refund',
     group: 'Wallet & billing',
     allows: 'Reverse a recharge, payment or balance transfer.',
+    whenRemoved: 'Recharges and invoices can no longer be reversed from its panel; ask ISP staff.',
   },
   'wallets.adjust': {
     label: 'Manual wallet adjustment',
@@ -189,6 +193,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Assign cases',
     group: 'Cases',
     allows: 'Reassign a case to another person.',
+    whenRemoved: 'Cases cannot be given to someone else; they stay with whoever has them.',
   },
   'reports.view': {
     label: 'Reports',
@@ -243,6 +248,7 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'subscribers.read',
   'subscribers.write',
   'subscribers.kick',
+  'subscribers.password.reveal',
   'kyc.upload',
   'branding.manage',
   'sessions.read',
@@ -261,7 +267,23 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'tickets.write',
   'users.read',
   'users.write',
+  'subscribers.delete',
+  'subscribers.export',
+  'wallets.refund',
+  'tickets.assign',
 ];
+/**
+ * ISP staff give these to level-1 resellers only; never inherited, never passed below level 1. Mirrors
+ * L1_ONLY_PERMISSIONS in @isp/shared.
+ */
+export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
+  'subscribers.delete',
+  'subscribers.export',
+  'wallets.refund',
+  'tickets.assign',
+];
+const L1_SET: ReadonlySet<Permission> = new Set(L1_ONLY_PERMISSIONS);
+export const isL1Only = (p: Permission) => L1_SET.has(p);
 const RESELLER_SET: ReadonlySet<Permission> = new Set(RESELLER_PERMISSIONS);
 export const isResellerGrantable = (p: Permission) => RESELLER_SET.has(p);
 

@@ -21,7 +21,7 @@ import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { Outbox } from '../sync/outbox.js';
-import { assertStaff, istDayRange, requireTenant } from './common.js';
+import { assertStaffOrLevel1, istDayRange, requireTenant } from './common.js';
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date in YYYY-MM-DD form');
 const listQuery = pageQuery.extend({
@@ -179,7 +179,7 @@ export class InvoicesService {
   }
 
   async creditNote(ctx: AuthContext, id: ObjectId, reason: string) {
-    assertStaff(ctx, 'issue credit notes');
+    assertStaffOrLevel1(ctx, 'issue credit notes');
     const inv = await this.find(ctx, id);
     if (inv.rechargeId) {
       throw new AppError(
@@ -371,7 +371,7 @@ export class InvoicesController {
   @Post(':id/credit-note')
   @HttpCode(200)
   @Endpoint({
-    summary: 'Cancel a postpaid invoice with a credit note (ISP staff)',
+    summary: 'Cancel a postpaid invoice with a credit note (ISP staff, level-1 resellers)',
     tags: ['billing'],
     audit: 'invoice.credit_note',
     permission: 'wallets.refund',

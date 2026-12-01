@@ -2349,6 +2349,7 @@ export interface paths {
               | 'subscribers.read'
               | 'subscribers.write'
               | 'subscribers.kick'
+              | 'subscribers.password.reveal'
               | 'kyc.upload'
               | 'branding.manage'
               | 'sessions.read'
@@ -2367,6 +2368,10 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'subscribers.delete'
+              | 'subscribers.export'
+              | 'wallets.refund'
+              | 'tickets.assign'
             )[];
             owner?: {
               /** Format: email */
@@ -2638,6 +2643,7 @@ export interface paths {
               | 'subscribers.read'
               | 'subscribers.write'
               | 'subscribers.kick'
+              | 'subscribers.password.reveal'
               | 'kyc.upload'
               | 'branding.manage'
               | 'sessions.read'
@@ -2656,6 +2662,10 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'subscribers.delete'
+              | 'subscribers.export'
+              | 'wallets.refund'
+              | 'tickets.assign'
             )[];
             importEnabled?: boolean;
           };
@@ -5395,7 +5405,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Cancel a postpaid invoice with a credit note (ISP staff) */
+    /** Cancel a postpaid invoice with a credit note (ISP staff, level-1 resellers) */
     post: {
       parameters: {
         query?: never;
@@ -6368,7 +6378,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff) */
+    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers) */
     post: {
       parameters: {
         query?: never;
@@ -12619,7 +12629,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Staff who can be assigned tickets */
+    /** Who can be assigned tickets (ISP staff; for a level-1 reseller, its own sign-ins) */
     get: {
       parameters: {
         query?: never;

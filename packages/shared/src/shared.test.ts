@@ -4,9 +4,11 @@ import { FieldCrypto } from './field-crypto.js';
 import { base32Decode, base32Encode, hotp, totpStep, verifyTotp } from './totp.js';
 import {
   BUILT_IN_ROLES,
+  L1_ONLY_PERMISSIONS,
   PERMISSIONS,
   RESELLER_PERMISSIONS,
   effectiveResellerPermissions,
+  grantableToChild,
 } from './permissions.js';
 
 const key = () => randomBytes(32).toString('base64');
@@ -71,9 +73,10 @@ describe('roles', () => {
 });
 
 describe('reseller permissions', () => {
+  const ordinary = RESELLER_PERMISSIONS.filter((p) => !L1_ONLY_PERMISSIONS.includes(p));
   it('absent lists inherit; each level can only narrow what is above it', () => {
-    expect(effectiveResellerPermissions([])).toEqual(RESELLER_PERMISSIONS);
-    expect(effectiveResellerPermissions([{}, {}])).toEqual(RESELLER_PERMISSIONS);
+    expect(effectiveResellerPermissions([{}])).toEqual(ordinary);
+    expect(effectiveResellerPermissions([{}, {}])).toEqual(ordinary);
     expect(
       effectiveResellerPermissions([
         { permissions: ['subscribers.read', 'subscribers.write', 'billing.read'] },
@@ -87,6 +90,21 @@ describe('reseller permissions', () => {
     expect(
       effectiveResellerPermissions([{ permissions: [] }, { permissions: ['subscribers.read'] }]),
     ).toEqual([]);
+  });
+
+  it('level-1-only permissions: ticked on level 1 only, never inherited, never below level 1', () => {
+    const l1 = { permissions: ['subscribers.read', 'subscribers.delete', 'wallets.refund'] };
+    expect(effectiveResellerPermissions([l1])).toEqual([
+      'subscribers.read',
+      'subscribers.delete',
+      'wallets.refund',
+    ]);
+    expect(effectiveResellerPermissions([l1, {}])).toEqual(['subscribers.read']);
+    expect(effectiveResellerPermissions([l1, { permissions: ['subscribers.delete'] }])).toEqual([]);
+    expect(effectiveResellerPermissions([{}]).some((p) => L1_ONLY_PERMISSIONS.includes(p))).toBe(false);
+    expect(grantableToChild([])).toEqual(RESELLER_PERMISSIONS);
+    expect(grantableToChild([l1])).toEqual(['subscribers.read']);
+    expect(effectiveResellerPermissions([{}, {}, {}])).toContain('subscribers.password.reveal');
   });
 });
 

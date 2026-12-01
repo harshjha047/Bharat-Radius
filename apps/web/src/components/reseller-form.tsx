@@ -10,6 +10,7 @@ import { Field } from '@/components/ui/misc';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import { useCan, type Permission } from '@/lib/auth';
 import { PermissionPicker } from '@/components/reseller-permissions';
+import { isL1Only } from '@/lib/permission-info';
 import type { Reseller } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
 
@@ -122,7 +123,10 @@ export function ResellerForm({
 }) {
   const editing = !!reseller;
   const canAddLogin = useCan()('users.write') && !editing;
-  const [picked, setPicked] = useState<Set<Permission>>(() => new Set(grantable));
+  // Level-1-only permissions are sensitive and never inherited: off until ISP staff tick them.
+  const [picked, setPicked] = useState<Set<Permission>>(
+    () => new Set(grantable?.filter((p) => !isL1Only(p))),
+  );
   const {
     register,
     control,
@@ -143,9 +147,12 @@ export function ResellerForm({
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(reseller), true)) : toBody(v, false);
     if (!staff) delete body.creditLimitPaise;
     if (canAddLogin && v.createLogin) body.owner = ownerLogin(v);
-    // Everything ticked = inherit: it keeps whatever its parent has, now and later.
-    if (!editing && grantable && picked.size < grantable.length)
-      body.permissions = grantable.filter((p) => picked.has(p));
+    // Every ordinary permission ticked and no level-1-only one = inherit: it keeps whatever its parent has, now
+    // and later. Anything else is sent as an explicit list.
+    if (!editing && grantable) {
+      const inherit = grantable.every((p) => picked.has(p) !== isL1Only(p));
+      if (!inherit) body.permissions = grantable.filter((p) => picked.has(p));
+    }
     if (editing && !Object.keys(body).length) return onCancel();
     try {
       await onSubmit(body);
