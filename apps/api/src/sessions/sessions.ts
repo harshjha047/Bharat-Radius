@@ -44,6 +44,15 @@ const tenantQuery = z.object({
   /** Super-admin only: which ISP to read. Ignored for staff (always their own). */
   tenantId: hexId.optional(),
 });
+/** Day ranges the usage chart offers (IST days, including today). */
+const TRAFFIC_DAYS = [7, 15, 30, 60, 90] as const;
+const trafficQuery = tenantQuery.extend({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((d) => (TRAFFIC_DAYS as readonly number[]).includes(d), 'days must be 7, 15, 30, 60 or 90')
+    .default(30),
+});
 const keysetCursor = z
   .string()
   .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z_\d+$/, 'invalid cursor')
@@ -106,10 +115,10 @@ const summaryView = z.object({
 const trafficView = z.object({
   /** Bytes up + down so far today (IST), from the 15-minute usage roll-up. */
   todayBytes: z.number(),
-  /** The last 30 IST days including today, oldest first; days without traffic are 0. Down = to subscribers. */
+  /** The last `days` IST days (default 30) including today, oldest first; days without traffic are 0. Down = to subscribers. */
   days: z.array(z.object({ day: z.string(), bytes: z.number(), downBytes: z.number(), upBytes: z.number() })),
   /**
-   * The same 30 days split by operator: each top-level reseller branch for the ISP (each direct sub-reseller for a
+   * The same days split by operator: each top-level reseller branch for the ISP (each direct sub-reseller for a
    * reseller), id null = direct customers. Every operator, idle ones at 0, most used first; `days[i]` matches `days[i]`.
    */
   operators: z.array(
@@ -436,15 +445,16 @@ export class SessionsService {
   }
 
   /** Traffic today and per day for 30 days, total and per operator (usage_daily, branch-scoped); cached 60 s. */
-  async traffic(ctx: AuthContext, q: z.output<typeof tenantQuery>): Promise<z.output<typeof trafficView>> {
+  async traffic(ctx: AuthContext, q: z.output<typeof trafficQuery>): Promise<z.output<typeof trafficView>> {
     const { mongoId, branch } = await this.scopeFor(ctx, q.tenantId);
-    const key = branch ? `b:${branch.resellerId.toHexString()}` : `t:${mongoId.toHexString()}`;
+    const n = q.days ?? 30;
+    const key = `${branch ? `b:${branch.resellerId.toHexString()}` : `t:${mongoId.toHexString()}`}:${n}`;
     const hit = this.trafficCache.get(key);
     if (hit && Date.now() - hit.at < 60_000) return hit.v;
     const t = await this.pgTenant(mongoId);
     const ist = new Date(Date.now() + 330 * 60_000);
-    const dayKeys = Array.from({ length: 30 }, (_, i) =>
-      new Date(ist.getTime() - (29 - i) * 86_400_000).toISOString().slice(0, 10),
+    const dayKeys = Array.from({ length: n }, (_, i) =>
+      new Date(ist.getTime() - (n - 1 - i) * 86_400_000).toISOString().slice(0, 10),
     );
     const dayIdx = new Map(dayKeys.map((d, i) => [d, i]));
     const opIds: ObjectId[] = [];
@@ -458,9 +468,9 @@ export class SessionsService {
                     sum(u.bytes_out) AS down, sum(u.bytes_in) AS up
                FROM usage_daily u
                ${branch ? '' : 'LEFT'} JOIN unnest($2::text[], $3::int[]) AS m(username, op) ON m.username = u.username
-              WHERE u.tenant_id = $1 AND u.day > (now() AT TIME ZONE 'Asia/Kolkata')::date - 30
+              WHERE u.tenant_id = $1 AND u.day > (now() AT TIME ZONE 'Asia/Kolkata')::date - $4::int
               GROUP BY 1, 2`,
-            [t.id, names, ops],
+            [t.id, names, ops, n],
           )
         ).rows;
       }
@@ -804,13 +814,13 @@ export class SessionsController {
 
   @Get('sessions/traffic')
   @Endpoint({
-    summary: 'Traffic today and per day (download / upload) for the last 30 days',
+    summary: 'Traffic today and per day (download / upload) for the last 7, 15, 30 (default), 60 or 90 days',
     tags: ['sessions'],
     permission: 'sessions.read',
-    query: tenantQuery,
+    query: trafficQuery,
     response: trafficView,
   })
-  traffic(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof tenantQuery>) {
+  traffic(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof trafficQuery>) {
     return this.sessions.traffic(ctx, q);
   }
 

@@ -66,8 +66,8 @@ export function useGlanceCards(
     refetchInterval: 60_000,
   });
   const traffic = useQuery({
-    queryKey: ['sessions', 'traffic'],
-    queryFn: () => unwrap(api.GET('/api/v1/sessions/traffic')),
+    queryKey: ['sessions', 'traffic', 30],
+    queryFn: () => unwrap(api.GET('/api/v1/sessions/traffic', { params: { query: { days: 30 } } })),
     enabled: can('sessions.read'),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,

@@ -2153,7 +2153,7 @@
     },
     "/api/v1/sessions/traffic": {
       "get": {
-        "summary": "Traffic today and per day (download / upload) for the last 30 days",
+        "summary": "Traffic today and per day (download / upload) for the last 7, 15, 30 (default), 60 or 90 days",
         "tags": ["sessions"],
         "security": [
           {
@@ -2169,6 +2169,17 @@
             "schema": {
               "type": "string",
               "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           }
         ],

@@ -1304,11 +1304,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Traffic today and per day (download / upload) for the last 30 days */
+    /** Traffic today and per day (download / upload) for the last 7, 15, 30 (default), 60 or 90 days */
     get: {
       parameters: {
         query?: {
           tenantId?: string;
+          days?: number;
         };
         header?: never;
         path?: never;
