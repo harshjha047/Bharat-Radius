@@ -2,7 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FieldCrypto } from './field-crypto.js';
 import { base32Decode, base32Encode, hotp, totpStep, verifyTotp } from './totp.js';
-import { BUILT_IN_ROLES, PERMISSIONS, RESELLER_PERMISSIONS } from './permissions.js';
+import {
+  BUILT_IN_ROLES,
+  PERMISSIONS,
+  RESELLER_PERMISSIONS,
+  effectiveResellerPermissions,
+} from './permissions.js';
 
 const key = () => randomBytes(32).toString('base64');
 
@@ -62,6 +67,26 @@ describe('roles', () => {
       for (const p of r.permissions) expect(PERMISSIONS).toContain(p);
       if (r.scope === 'reseller') for (const p of r.permissions) expect(RESELLER_PERMISSIONS).toContain(p);
     }
+  });
+});
+
+describe('reseller permissions', () => {
+  it('absent lists inherit; each level can only narrow what is above it', () => {
+    expect(effectiveResellerPermissions([])).toEqual(RESELLER_PERMISSIONS);
+    expect(effectiveResellerPermissions([{}, {}])).toEqual(RESELLER_PERMISSIONS);
+    expect(
+      effectiveResellerPermissions([
+        { permissions: ['subscribers.read', 'subscribers.write', 'billing.read'] },
+        {},
+        { permissions: ['subscribers.read', 'billing.read', 'wallets.transfer'] },
+      ]),
+    ).toEqual(['subscribers.read', 'billing.read']);
+    expect(effectiveResellerPermissions([{ permissions: ['tenant.settings', 'subscribers.read'] }])).toEqual([
+      'subscribers.read',
+    ]);
+    expect(
+      effectiveResellerPermissions([{ permissions: [] }, { permissions: ['subscribers.read'] }]),
+    ).toEqual([]);
   });
 });
 

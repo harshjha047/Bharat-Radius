@@ -141,3 +141,19 @@ export const BUILT_IN_ROLES: readonly BuiltInRole[] = [
     ],
   },
 ];
+
+/**
+ * What a reseller may actually use: the reseller set ∩ what it and every reseller above it was given by its parent.
+ * `chain` is top → this reseller; an absent list means "everything the level above has".
+ */
+export function effectiveResellerPermissions(
+  chain: readonly { permissions?: readonly string[] | undefined }[],
+): Permission[] {
+  let keep: ReadonlySet<string> = new Set(RESELLER_PERMISSIONS);
+  for (const r of chain) {
+    if (!r.permissions) continue;
+    const given = new Set(r.permissions);
+    keep = new Set([...keep].filter((p) => given.has(p)));
+  }
+  return RESELLER_PERMISSIONS.filter((p) => keep.has(p));
+}

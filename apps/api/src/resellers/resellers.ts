@@ -22,6 +22,7 @@ import {
   type SubscriberDoc,
   type UserDoc,
 } from '@isp/db-mongo';
+import { RESELLER_PERMISSIONS, effectiveResellerPermissions, type Permission } from '@isp/shared';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { passwordSchema } from '../auth/passwords.js';
@@ -66,6 +67,11 @@ const fields = {
   ownerName: z.string().trim().min(1).max(120),
   creditLimitPaise: z.number().int().min(0).max(2_000_000_000),
 };
+/** Reseller permissions a parent allows a child; never more than the parent itself is allowed. */
+const permissionList = z
+  .array(z.enum(RESELLER_PERMISSIONS as unknown as [Permission, ...Permission[]]))
+  .max(RESELLER_PERMISSIONS.length * 2)
+  .transform((ps) => RESELLER_PERMISSIONS.filter((p) => ps.includes(p)));
 const createBody = z.object({
   parentId: objectId.nullable().optional(),
   name: fields.name,
@@ -76,6 +82,8 @@ const createBody = z.object({
   address: address.optional(),
   creditLimitPaise: fields.creditLimitPaise.default(0),
   canCreateSubResellers: z.boolean().default(true),
+  /** Absent = everything the parent is allowed, now and later. */
+  permissions: permissionList.optional(),
   /** Optional sign-in for the owner (named ownerName), created with the reseller or not at all. */
   owner: z
     .object({
@@ -98,6 +106,8 @@ const updateBody = z
     address: address.nullable().optional(),
     creditLimitPaise: fields.creditLimitPaise.optional(),
     canCreateSubResellers: z.boolean().optional(),
+    /** Replaces the list; anything taken away is also taken from every reseller below. */
+    permissions: permissionList.optional(),
     /** ISP staff only, top-level resellers only: allow Excel bulk import of customers (no wallet charge). */
     importEnabled: z.boolean().optional(),
   })
@@ -137,6 +147,12 @@ const detailView = resellerView.extend({
   /** Resellers above this one that the caller may see, top first. */
   path: z.array(ref),
   walletId: z.string().nullable(),
+  /** Reseller permissions it may use: what its parent gave it ∩ what every reseller above it was given. */
+  permissions: z.array(z.string()),
+  /** What its parent may give it (ISP staff: every reseller permission at level 1). */
+  grantablePermissions: z.array(z.string()),
+  /** False when it simply inherits everything its parent has. */
+  permissionsSet: z.boolean(),
 });
 const createdView = detailView.extend({ owner: userView.nullable() });
 
@@ -312,8 +328,30 @@ export class ResellersService {
     return pageOf(docs, q.limit, view);
   }
 
+  /** Reseller permissions the chain `ids` (top first, any order works) allows. Reads above the caller's scope. */
+  private async allowedBy(tenantId: ObjectId, ids: ObjectId[], session?: ClientSession) {
+    if (!ids.length) return [...RESELLER_PERMISSIONS];
+    const docs = await this.mongo.db
+      .collection<ResellerDoc>('resellers')
+      .find(
+        { _id: { $in: ids }, tenantId },
+        { projection: { permissions: 1 }, ...(session ? { session } : {}) },
+      )
+      .toArray();
+    return effectiveResellerPermissions(docs);
+  }
+
+  private assertGrantable(asked: readonly Permission[], grantable: readonly Permission[]): void {
+    const can = new Set(grantable);
+    const bad = asked.filter((p) => !can.has(p));
+    if (bad.length)
+      throw new AppError(400, 'VALIDATION_FAILED', `Not allowed above this reseller: ${bad.join(', ')}`, {
+        permissions: bad,
+      });
+  }
+
   async detail(ctx: AuthContext, r: ResellerDoc) {
-    const [view, path, wallet] = await Promise.all([
+    const [view, path, wallet, grantable] = await Promise.all([
       this.views(ctx, [r]),
       r.ancestors.length
         ? this.col(ctx)
@@ -321,10 +359,19 @@ export class ResellersService {
             .toArray()
         : Promise.resolve([]),
       wallets(this.mongo.db).findOne({ ownerId: r._id, tenantId: r.tenantId }, { projection: { _id: 1 } }),
+      this.allowedBy(r.tenantId, r.ancestors),
     ]);
+    const own = r.permissions ? new Set(r.permissions) : null;
     const order = new Map(r.ancestors.map((id, i) => [id.toHexString(), i]));
     path.sort((a, b) => order.get(a._id.toHexString())! - order.get(b._id.toHexString())!);
-    return { ...view(r), path: path.map(toRef), walletId: wallet?._id.toHexString() ?? null };
+    return {
+      ...view(r),
+      path: path.map(toRef),
+      walletId: wallet?._id.toHexString() ?? null,
+      permissions: own ? grantable.filter((p) => own.has(p)) : grantable,
+      grantablePermissions: grantable,
+      permissionsSet: !!r.permissions,
+    };
   }
 
   get = async (ctx: AuthContext, id: ObjectId) => this.detail(ctx, await this.find(ctx, id));
@@ -348,6 +395,8 @@ export class ResellersService {
       const parent = parentId ? await this.assertOpenParent(ctx, parentId, session) : null;
       const ancestors = parent ? chainOf(parent) : [];
       if (ancestors.length + 1 > MAX_LEVEL) throw tooDeep();
+      if (b.permissions)
+        this.assertGrantable(b.permissions, await this.allowedBy(ctx.tenantId!, ancestors, session));
       const seq = await this.mongo.db
         .collection<{ _id: string; seq: number }>('counters')
         .findOneAndUpdate(
@@ -370,6 +419,7 @@ export class ResellersService {
         ...(b.address && Object.keys(compact(b.address)).length ? { address: compact(b.address) } : {}),
         creditLimitPaise: b.creditLimitPaise,
         canCreateSubResellers: b.canCreateSubResellers,
+        ...(b.permissions ? { permissions: b.permissions } : {}),
         status: 'active',
         version: 0,
         createdAt: now,
@@ -415,6 +465,13 @@ export class ResellersService {
         );
       }
     }
+    let removed: Permission[] = [];
+    if (b.permissions) {
+      const grantable = await this.allowedBy(cur.tenantId, cur.ancestors);
+      this.assertGrantable(b.permissions, grantable);
+      const before = cur.permissions ? grantable.filter((p) => cur.permissions!.includes(p)) : grantable;
+      removed = before.filter((p) => !b.permissions!.includes(p));
+    }
     const set: Record<string, unknown> = { updatedAt: new Date(), updatedBy: ctx.userId.toHexString() };
     const unset: Record<string, ''> = {};
     for (const [k, v] of Object.entries(b)) {
@@ -433,9 +490,18 @@ export class ResellersService {
         { $set: { creditLimitPaise: b.creditLimitPaise, updatedAt: new Date() } },
       );
     }
+    // Sign-ins below already lose it (the chain is intersected); this keeps the lists below honest when edited.
+    if (removed.length) {
+      await this.mongo.db
+        .collection<ResellerDoc>('resellers')
+        .updateMany(
+          { tenantId: u.tenantId, ancestors: id, permissions: { $exists: true } },
+          { $pull: { permissions: { $in: removed } }, $set: { updatedAt: new Date() }, $inc: { version: 1 } },
+        );
+    }
     noteChange({ before: cur, after: u, entityId: id });
-    // Its users gain or lose the import permission at once (on this replica; others within the session TTL).
-    if (b.importEnabled !== undefined) await this.invalidateBranchSessions(ctx, id);
+    // Its users gain or lose permissions at once (on this replica; others within the session TTL).
+    if (b.importEnabled !== undefined || b.permissions) await this.invalidateBranchSessions(ctx, id);
     return this.detail(ctx, u);
   }
 

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ObjectId } from 'mongodb';
-import { PERMISSIONS, isPermission, type Permission } from '@isp/shared';
+import { PERMISSIONS, effectiveResellerPermissions, isPermission, type Permission } from '@isp/shared';
 import type { MongoHandle, ResellerDoc, RoleDoc, TenantDoc, UserDoc } from '@isp/db-mongo';
 import { CONFIG, type Config } from '../config.js';
 import { MONGO } from '../infra/infra.module.js';
@@ -67,7 +67,7 @@ export class SessionUsers {
       db.collection<TenantDoc>('tenants').findOne({ _id: user.tenantId }, { projection: { status: 1 } }),
       user.type === 'reseller'
         ? this.branch(user.tenantId, user.resellerId)
-        : Promise.resolve({ active: true, canImport: false, root: undefined }),
+        : Promise.resolve({ active: true, canImport: false, root: undefined, allowed: undefined }),
     ]);
     const wantScope = user.type === 'reseller' ? 'reseller' : 'tenant';
     const permissions = new Set<Permission>();
@@ -77,6 +77,8 @@ export class SessionUsers {
       requireMfa ||= r.requireMfa;
       for (const p of r.permissions) if (isPermission(p)) permissions.add(p);
     }
+    // A reseller sign-in never gets more than its parent allows its reseller (and every parent above that).
+    if (branch.allowed) for (const p of permissions) if (!branch.allowed.has(p)) permissions.delete(p);
     // Not role permissions: the ISP switches bulk import (customers and own plans) on per top-level reseller.
     if (branch.canImport && permissions.has('subscribers.write')) {
       permissions.add('imports.run');
@@ -91,26 +93,51 @@ export class SessionUsers {
     };
   }
 
-  /** Whether the reseller and every reseller above it are active; whether the ISP lets it import customers. */
+  /**
+   * Whether the reseller and every reseller above it are active; whether the ISP lets it import customers; which
+   * reseller permissions the chain allows it.
+   */
   private async branch(
     tenantId: ObjectId,
     resellerId: ObjectId | undefined,
-  ): Promise<{ active: boolean; canImport: boolean; root: ObjectId | undefined }> {
-    const no = { active: false, canImport: false, root: undefined };
+  ): Promise<{
+    active: boolean;
+    canImport: boolean;
+    root: ObjectId | undefined;
+    allowed: ReadonlySet<Permission> | undefined;
+  }> {
+    const no = { active: false, canImport: false, root: undefined, allowed: new Set<Permission>() };
     if (!resellerId) return no;
     const resellers = this.mongo.db.collection<ResellerDoc>('resellers');
     const r = await resellers.findOne(
       { _id: resellerId, tenantId },
-      { projection: { status: 1, ancestors: 1, level: 1, importEnabled: 1 } },
+      { projection: { status: 1, ancestors: 1, level: 1, importEnabled: 1, permissions: 1 } },
     );
     if (r?.status !== 'active') return no;
     const canImport = r.level === 1 && r.importEnabled === true;
     const root = r.ancestors[0] ?? r._id;
-    if (!r.ancestors.length) return { active: true, canImport, root };
-    const blocked = await resellers.findOne(
-      { _id: { $in: r.ancestors }, tenantId, status: { $ne: 'active' } },
-      { projection: { _id: 1 } },
-    );
-    return blocked ? no : { active: true, canImport, root };
+    const above = r.ancestors.length
+      ? await resellers
+          .find({ _id: { $in: r.ancestors }, tenantId }, { projection: { status: 1, permissions: 1 } })
+          .toArray()
+      : [];
+    if (above.some((a) => a.status !== 'active')) return no;
+    const allowed = new Set(effectiveResellerPermissions([...above, r]));
+    return { active: true, canImport, root, allowed };
+  }
+
+  /** Reseller permissions the chain allows `resellerId` (for staff or a parent working inside its panel). */
+  async allowedFor(tenantId: ObjectId, resellerId: ObjectId): Promise<ReadonlySet<Permission>> {
+    const r = await this.mongo.db
+      .collection<ResellerDoc>('resellers')
+      .findOne({ _id: resellerId, tenantId }, { projection: { ancestors: 1, permissions: 1 } });
+    if (!r) return new Set();
+    const above = r.ancestors.length
+      ? await this.mongo.db
+          .collection<ResellerDoc>('resellers')
+          .find({ _id: { $in: r.ancestors }, tenantId }, { projection: { permissions: 1 } })
+          .toArray()
+      : [];
+    return new Set(effectiveResellerPermissions([...above, r]));
   }
 }

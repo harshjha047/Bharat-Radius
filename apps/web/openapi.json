@@ -4523,6 +4523,36 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "permissions": {
+                    "maxItems": 42,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "subscribers.read",
+                        "subscribers.write",
+                        "subscribers.kick",
+                        "kyc.upload",
+                        "branding.manage",
+                        "sessions.read",
+                        "nas.read",
+                        "nas.write",
+                        "plans.read",
+                        "resellers.read",
+                        "resellers.write",
+                        "billing.read",
+                        "recharges.create",
+                        "recharges.override",
+                        "wallets.transfer",
+                        "billing.cash",
+                        "reports.view",
+                        "tickets.read",
+                        "tickets.write",
+                        "users.read",
+                        "users.write"
+                      ]
+                    }
+                  },
                   "owner": {
                     "type": "object",
                     "properties": {
@@ -4705,6 +4735,21 @@
                     "walletId": {
                       "type": ["string", "null"]
                     },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
+                    },
                     "owner": {
                       "anyOf": [
                         {
@@ -4799,6 +4844,9 @@
                     "updatedAt",
                     "path",
                     "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet",
                     "owner"
                   ],
                   "additionalProperties": false
@@ -5011,6 +5059,21 @@
                     },
                     "walletId": {
                       "type": ["string", "null"]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -5033,7 +5096,10 @@
                     "counts",
                     "updatedAt",
                     "path",
-                    "walletId"
+                    "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet"
                   ],
                   "additionalProperties": false
                 }
@@ -5179,6 +5245,36 @@
                   },
                   "canCreateSubResellers": {
                     "type": "boolean"
+                  },
+                  "permissions": {
+                    "maxItems": 42,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "subscribers.read",
+                        "subscribers.write",
+                        "subscribers.kick",
+                        "kyc.upload",
+                        "branding.manage",
+                        "sessions.read",
+                        "nas.read",
+                        "nas.write",
+                        "plans.read",
+                        "resellers.read",
+                        "resellers.write",
+                        "billing.read",
+                        "recharges.create",
+                        "recharges.override",
+                        "wallets.transfer",
+                        "billing.cash",
+                        "reports.view",
+                        "tickets.read",
+                        "tickets.write",
+                        "users.read",
+                        "users.write"
+                      ]
+                    }
                   },
                   "importEnabled": {
                     "type": "boolean"
@@ -5339,6 +5435,21 @@
                     },
                     "walletId": {
                       "type": ["string", "null"]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -5361,7 +5472,10 @@
                     "counts",
                     "updatedAt",
                     "path",
-                    "walletId"
+                    "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet"
                   ],
                   "additionalProperties": false
                 }
@@ -5663,6 +5777,21 @@
                     },
                     "walletId": {
                       "type": ["string", "null"]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -5685,7 +5814,10 @@
                     "counts",
                     "updatedAt",
                     "path",
-                    "walletId"
+                    "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet"
                   ],
                   "additionalProperties": false
                 }
@@ -5897,6 +6029,21 @@
                     },
                     "walletId": {
                       "type": ["string", "null"]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -5919,7 +6066,10 @@
                     "counts",
                     "updatedAt",
                     "path",
-                    "walletId"
+                    "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet"
                   ],
                   "additionalProperties": false
                 }
@@ -6156,6 +6306,21 @@
                     },
                     "walletId": {
                       "type": ["string", "null"]
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grantablePermissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "permissionsSet": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -6178,7 +6343,10 @@
                     "counts",
                     "updatedAt",
                     "path",
-                    "walletId"
+                    "walletId",
+                    "permissions",
+                    "grantablePermissions",
+                    "permissionsSet"
                   ],
                   "additionalProperties": false
                 }

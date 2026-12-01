@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input';
 import { ErrorState, PageHeader } from '@/components/ui/misc';
 import { useDebounced } from '@/hooks/use-debounced';
 import { api, unwrap } from '@/lib/api';
-import { useCan, useMe } from '@/lib/auth';
+import { useCan, useMe, type Permission } from '@/lib/auth';
+import { RESELLER_PERMISSIONS } from '@/lib/permission-info';
 import { fmtNum, plural } from '@/lib/utils';
 
 function ResellersList() {
@@ -207,9 +208,10 @@ function ResellersList() {
       )}
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent wide title={p ? `Add a sub-reseller under ${p.name}` : 'New reseller'}>
-          {adding ? (
+          {adding && (!parent || p) ? (
             <ResellerForm
               staff={staff}
+              grantable={p ? (p.permissions as Permission[]) : RESELLER_PERMISSIONS}
               submitting={create.isPending}
               onSubmit={(b) => create.mutateAsync(b)}
               onCancel={() => setAdding(false)}
