@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ObjectId } from 'mongodb';
+import type { ClientSession, ObjectId } from 'mongodb';
 import { PERMISSIONS, effectiveResellerPermissions, isPermission, type Permission } from '@isp/shared';
 import type { MongoHandle, ResellerDoc, RoleDoc, TenantDoc, UserDoc } from '@isp/db-mongo';
 import { CONFIG, type Config } from '../config.js';
@@ -127,15 +127,25 @@ export class SessionUsers {
   }
 
   /** Reseller permissions the chain allows `resellerId` (for staff or a parent working inside its panel). */
-  async allowedFor(tenantId: ObjectId, resellerId: ObjectId): Promise<ReadonlySet<Permission>> {
+  async allowedFor(
+    tenantId: ObjectId,
+    resellerId: ObjectId,
+    session?: ClientSession,
+  ): Promise<ReadonlySet<Permission>> {
     const r = await this.mongo.db
       .collection<ResellerDoc>('resellers')
-      .findOne({ _id: resellerId, tenantId }, { projection: { ancestors: 1, permissions: 1 } });
+      .findOne(
+        { _id: resellerId, tenantId },
+        { projection: { ancestors: 1, permissions: 1 }, ...(session ? { session } : {}) },
+      );
     if (!r) return new Set();
     const above = r.ancestors.length
       ? await this.mongo.db
           .collection<ResellerDoc>('resellers')
-          .find({ _id: { $in: r.ancestors }, tenantId }, { projection: { permissions: 1 } })
+          .find(
+            { _id: { $in: r.ancestors }, tenantId },
+            { projection: { permissions: 1 }, ...(session ? { session } : {}) },
+          )
           .toArray()
       : [];
     return new Set(effectiveResellerPermissions([...above, r]));

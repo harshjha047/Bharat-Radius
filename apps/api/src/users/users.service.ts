@@ -68,6 +68,22 @@ export class UsersService {
     }
   }
 
+  /**
+   * What the roles would actually give: for a reseller sign-in, only what its reseller is allowed (a role never
+   * adds more), so a parent with fewer rights can still give a child's owner the standard reseller roles.
+   */
+  private async granted(
+    roles: RoleDoc[],
+    tenantId: ObjectId,
+    resellerId: ObjectId | undefined,
+    session?: ClientSession,
+  ): Promise<string[]> {
+    const ps = roles.flatMap((r) => r.permissions);
+    if (!resellerId) return ps;
+    const allowed = await this.sessions.allowedFor(tenantId, resellerId, session);
+    return ps.filter((p) => !isPermission(p) || allowed.has(p));
+  }
+
   private async loadRoles(
     ctx: AuthContext,
     ids: ObjectId[],
@@ -156,7 +172,7 @@ export class UsersService {
     if (ctx.type !== 'superadmin' && !ctx.permissions.has('users.write'))
       throw forbidden('You cannot add sign-ins');
     const roleIds = input.roleIds?.length ? input.roleIds : [await this.resellerOwnerRole(session)];
-    const doc = await this.newUserDoc(ctx, reseller.tenantId, reseller._id, { ...input, roleIds });
+    const doc = await this.newUserDoc(ctx, reseller.tenantId, reseller._id, { ...input, roleIds }, session);
     // The reseller is new (not yet in the caller's scope); tenant and reseller ids are set explicitly above.
     await this.mongo.db.collection<UserDoc>('users').insertOne(doc, { session });
     return toUserView(doc);
@@ -179,16 +195,14 @@ export class UsersService {
     tenantId: ObjectId,
     resellerId: ObjectId | undefined,
     input: Omit<CreateUserInput, 'tenantId' | 'resellerId'>,
+    session?: ClientSession,
   ): Promise<UserDoc> {
     if (!input.email && !input.phone)
       throw new AppError(400, 'VALIDATION_FAILED', 'Give an email or a phone number');
     const roles = await this.loadRoles(ctx, input.roleIds, tenantId, resellerId ? 'reseller' : 'tenant');
     if (resellerId && !roles.length)
       throw new AppError(400, 'VALIDATION_FAILED', 'Give the sign-in a reseller role');
-    this.assertCanGrant(
-      ctx,
-      roles.flatMap((r) => r.permissions),
-    );
+    this.assertCanGrant(ctx, await this.granted(roles, tenantId, resellerId, session));
     const now = new Date();
     const actor = ctx.userId.toHexString();
     return {
@@ -237,7 +251,11 @@ export class UsersService {
       );
       this.assertCanGrant(
         ctx,
-        roles.flatMap((r) => r.permissions),
+        await this.granted(
+          roles,
+          target.tenantId!,
+          target.type === 'reseller' ? target.resellerId : undefined,
+        ),
       );
       set.roleIds = roles.map((r) => r._id);
     }
