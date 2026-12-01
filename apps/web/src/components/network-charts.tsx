@@ -330,7 +330,7 @@ const bytes = (n: number) => fmtBytes(n);
 const dayLabel = (d: string) =>
   new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-/** Data used per day: download (to subscribers) and upload, last 30 days. */
+/** Data used per day: download (to subscribers) and upload. */
 export const USAGE_COLORS = { down: '#4C86F0', up: '#3AA570' } as const;
 
 export function UsageChart({ days }: { days: UsageDay[] }) {
@@ -338,7 +338,7 @@ export function UsageChart({ days }: { days: UsageDay[] }) {
     <div
       className="h-[220px] w-full"
       role="img"
-      aria-label="Data used per day, download and upload, last 30 days"
+      aria-label={`Data used per day, download and upload, last ${days.length} days`}
     >
       <ResponsiveContainer>
         <ComposedChart data={days} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>

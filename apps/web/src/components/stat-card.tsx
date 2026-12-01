@@ -164,7 +164,7 @@ export function StatCard(props: StatCardProps) {
     <Link
       href={href}
       aria-label={statAriaLabel({ label, value, today, todayLabel, trend, trendDir, period })}
-      className="@container relative isolate flex h-[132px] w-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-[#E7E5EA] bg-white px-4 py-3.5 text-inherit transition-[border-color,box-shadow] duration-[250ms] hover:border-[#DCD9E0] hover:text-inherit hover:shadow-[0_8px_24px_-14px_rgba(22,19,26,.22)] focus-visible:shadow-[0_0_0_2px_#3A3640] focus-visible:outline-none motion-reduce:transition-none"
+      className="@container relative isolate flex h-[132px] w-full min-w-0 flex-col items-center justify-center gap-2.5 overflow-hidden rounded-2xl border border-[#E7E5EA] bg-white px-4 py-3.5 text-inherit transition-[border-color,box-shadow] duration-[250ms] hover:border-[#DCD9E0] hover:text-inherit hover:shadow-[0_8px_24px_-14px_rgba(22,19,26,.22)] focus-visible:shadow-[0_0_0_2px_#3A3640] focus-visible:outline-none motion-reduce:transition-none"
     >
       <span
         aria-hidden
@@ -190,8 +190,8 @@ export function StatCard(props: StatCardProps) {
         />
       ) : null}
 
-      <span className="flex items-center gap-2.5">
-        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[#16131A] @min-[200px]:text-[13.5px]">
+      <span className="flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center">
+        <span className="min-w-0 truncate text-[12.5px] font-medium text-[#16131A] @min-[200px]:text-[13.5px]">
           {label}
         </span>
         {trend ? (
@@ -219,7 +219,7 @@ export function StatCard(props: StatCardProps) {
         {period ? <span className="text-xs whitespace-nowrap text-[#8B8792]">{period}</span> : null}
       </span>
 
-      <span className="flex max-w-full flex-col gap-1 @min-[230px]:max-w-[64%]">
+      <span className="flex max-w-full flex-col items-center gap-1 text-center">
         <span
           className={cn(
             'text-[24px] leading-none font-normal tracking-[-0.035em] whitespace-nowrap tabular-nums @min-[190px]:text-[28px] @min-[230px]:text-[34px]',

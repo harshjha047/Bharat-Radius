@@ -234,6 +234,13 @@ describe('sessions and logs', () => {
     ]);
     expect(t.body.operators[0].days[29]).toEqual({ downBytes: 250, upBytes: 50 });
     expect((await other.req('GET', '/api/v1/sessions/traffic')).body.todayBytes).toBe(0);
+
+    const week = await support.req('GET', '/api/v1/sessions/traffic?days=7');
+    expect(week.body.days).toHaveLength(7);
+    expect(week.body.days[6]).toEqual({ day: today, bytes: 400, downBytes: 340, upBytes: 60 });
+    expect(week.body.operators[0].days).toHaveLength(7);
+    expect((await support.req('GET', '/api/v1/sessions/traffic?days=90')).body.days).toHaveLength(90);
+    expect((await support.req('GET', '/api/v1/sessions/traffic?days=12')).status).toBe(400);
   });
 
   it('who had an IP at a given time', async () => {

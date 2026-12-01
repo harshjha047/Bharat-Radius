@@ -1,5 +1,5 @@
 'use client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Phone, Zap } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -382,12 +382,17 @@ const UsageChart = dynamic(() => import('@/components/network-charts').then((m) 
 type Traffic = ApiData<'/api/v1/sessions/traffic'>;
 
 /** Data used per day for 30 days (download vs upload), whole network or one operator; resellers see their branch. */
+const USAGE_RANGES = [7, 15, 30, 60, 90] as const;
+type UsageRange = (typeof USAGE_RANGES)[number];
+
 export function UsageChartCard() {
+  const [range, setRange] = useState<UsageRange>(30);
   const traffic = useQuery({
-    queryKey: ['sessions', 'traffic'],
-    queryFn: () => unwrap(api.GET('/api/v1/sessions/traffic')),
+    queryKey: ['sessions', 'traffic', range],
+    queryFn: () => unwrap(api.GET('/api/v1/sessions/traffic', { params: { query: { days: range } } })),
     staleTime: 60_000,
     refetchInterval: 5 * 60_000,
+    placeholderData: keepPreviousData,
   });
   const [opKey, setOpKey] = useState('all');
   const operators = traffic.data?.operators ?? [];
@@ -397,7 +402,19 @@ export function UsageChartCard() {
   return (
     <Card className="flex min-w-0 flex-col gap-3.5 p-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="mr-auto text-base font-bold">Data usage, last 30 days</h2>
+        <h2 className="mr-auto text-base font-bold">Data usage, last {range} days</h2>
+        <Select
+          aria-label="Days"
+          className="h-8 w-auto py-0 text-[13px]"
+          value={range}
+          onChange={(e) => setRange(Number(e.target.value) as UsageRange)}
+        >
+          {USAGE_RANGES.map((d) => (
+            <option key={d} value={d}>
+              Last {d} days
+            </option>
+          ))}
+        </Select>
         {operators.length > 0 ? (
           <Select
             aria-label="Operator"
@@ -431,8 +448,8 @@ export function UsageChartCard() {
       ) : view.down + view.up === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground">
           {op
-            ? 'No data used by this operator in the last 30 days.'
-            : 'No data used in the last 30 days yet. Usage is added every 15 minutes.'}
+            ? `No data used by this operator in the last ${range} days.`
+            : `No data used in the last ${range} days yet. Usage is added every 15 minutes.`}
         </p>
       ) : (
         <UsageChart days={view.days} />
