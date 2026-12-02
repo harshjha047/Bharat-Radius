@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get install -y -qq prometheus prometheus-alertmanager
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq prometheus prometheus-alertmanager
       - name: Prometheus rules and alert timing
         working-directory: deploy/ubuntu/monitoring/prometheus
         run: |
