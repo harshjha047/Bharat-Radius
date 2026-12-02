@@ -10175,6 +10175,174 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/compliance/logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Session or NAT logs for a date range: count and first rows (audited) */
+    get: {
+      parameters: {
+        query: {
+          type: 'session' | 'nat';
+          from: string;
+          to: string;
+          username?: string;
+          ip?: string;
+          mac?: string;
+          nasIp?: string;
+          resellerId?: string;
+          srcIp?: string;
+          srcPort?: number;
+          dstIp?: string;
+          dstPort?: number;
+          natIp?: string;
+          natPort?: number;
+          protocol?: 'TCP' | 'UDP' | 'ICMP';
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              type: 'session' | 'nat';
+              sessions: {
+                username: string;
+                name: string | null;
+                phone: string | null;
+                mac: string | null;
+                framedIp: string | null;
+                nasIp: string;
+                minutes: number;
+                volumeMb: number;
+                start: string;
+                end: string | null;
+                reseller: string | null;
+                lco: string | null;
+                address: string | null;
+                area: string | null;
+                city: string | null;
+              }[];
+              nat: {
+                at: string;
+                router: string;
+                protocol: string;
+                src: string;
+                dst: string;
+                nat: string;
+                username: string | null;
+              }[];
+              total: number;
+              overLimit: boolean;
+              maxRows: number;
+              natConfigured: boolean;
+              natMissingDays: string[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/compliance/logs/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download session or NAT logs as .xlsx, one sheet per IST day (audited) */
+    get: {
+      parameters: {
+        query: {
+          type: 'session' | 'nat';
+          from: string;
+          to: string;
+          username?: string;
+          ip?: string;
+          mac?: string;
+          nasIp?: string;
+          resellerId?: string;
+          srcIp?: string;
+          srcPort?: number;
+          dstIp?: string;
+          dstPort?: number;
+          natIp?: string;
+          natPort?: number;
+          protocol?: 'TCP' | 'UDP' | 'ICMP';
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/network/live-speed': {
     parameters: {
       query?: never;
@@ -14056,6 +14224,7 @@ export interface paths {
               | 'branding.manage'
               | 'sessions.read'
               | 'compliance.lookup'
+              | 'compliance.export'
               | 'nas.read'
               | 'nas.write'
               | 'plans.read'
@@ -14209,6 +14378,7 @@ export interface paths {
               | 'branding.manage'
               | 'sessions.read'
               | 'compliance.lookup'
+              | 'compliance.export'
               | 'nas.read'
               | 'nas.write'
               | 'plans.read'

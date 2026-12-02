@@ -43,6 +43,7 @@ import { TenantsController, TenantsService } from './network/tenants.js';
 import { FinancialInsightsService } from './reports/insights.js';
 import { ReportsController, ReportsService } from './reports/reports.js';
 import { ComplianceController, ComplianceService } from './compliance/compliance.js';
+import { ComplianceLogs, ComplianceLogsController } from './compliance/logs.js';
 import { RouterLiveController, RouterLiveService } from './network/router-live.js';
 import { RadiusLogController, RadiusLogService } from './sessions/radius-log.js';
 import { SessionsController, SessionsService } from './sessions/sessions.js';
@@ -113,6 +114,7 @@ class AppModule {
         RadiusLogController,
         RouterLiveController,
         ComplianceController,
+        ComplianceLogsController,
         AccessLogController,
         SubscriberExcelController,
         AuditController,
@@ -152,6 +154,7 @@ class AppModule {
         RadiusLogService,
         RouterLiveService,
         ComplianceService,
+        ComplianceLogs,
         SubscriberExcel,
         AuditService,
         PortalAuth,
