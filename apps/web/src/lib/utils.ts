@@ -29,6 +29,25 @@ export function daysUntil(iso: string | null | undefined): number | null {
 }
 export const plural = (n: number, word: string) => `${fmtNum(n)} ${word}${n === 1 ? '' : 's'}`;
 
+/**
+ * Time left on a validity, for lists: hours on the last day, else whole days (expiry is end of an IST day, so
+ * "1 day" = ends tomorrow night); after expiry, how long ago.
+ */
+export function expiringIn(iso: string | null | undefined, now = Date.now()): string | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime() - now;
+  const h = 3_600_000;
+  if (ms <= 0) {
+    const ago = -ms;
+    return ago < 24 * h
+      ? `Expired ${plural(Math.max(1, Math.floor(ago / h)), 'hour')} ago`
+      : `Expired ${plural(Math.floor(ago / (24 * h)), 'day')} ago`;
+  }
+  return ms < 24 * h
+    ? plural(Math.max(1, Math.floor(ms / h)), 'hour')
+    : plural(Math.floor(ms / (24 * h)), 'day');
+}
+
 export function fmtBytes(n: number | null | undefined): string {
   if (n == null) return '—';
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];

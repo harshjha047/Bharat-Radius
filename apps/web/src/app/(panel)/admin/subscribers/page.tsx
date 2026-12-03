@@ -15,7 +15,7 @@ import { api, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { CONNECTION_LABEL, CONNECTION_TYPES, isConnectionType, type ConnectionType } from '@/lib/connection';
 import { usePlans, type Subscriber } from '@/lib/queries';
-import { cn, daysUntil, fmtDate } from '@/lib/utils';
+import { cn, daysUntil, expiringIn, fmtDate } from '@/lib/utils';
 
 type Status = 'active' | 'suspended' | 'disabled' | 'expired';
 type Expiry = 'today' | 'tomorrow' | '7d' | 'expired-month';
@@ -38,17 +38,20 @@ function Expiry({ s }: { s: Subscriber }) {
   const days = daysUntil(s.expiresAt);
   if (days === null) return <span className="text-muted-foreground">—</span>;
   return (
-    <span
-      className={cn(
-        'whitespace-nowrap tabular-nums',
-        days <= 0
-          ? 'font-bold text-danger-text'
-          : days <= 3
-            ? 'font-bold text-warning-text'
-            : 'text-foreground',
-      )}
-    >
-      {fmtDate(s.expiresAt)}
+    <span className="flex flex-col whitespace-nowrap" title={fmtDate(s.expiresAt)}>
+      <span
+        className={cn(
+          'tabular-nums',
+          days <= 0
+            ? 'font-bold text-danger-text'
+            : days <= 3
+              ? 'font-bold text-warning-text'
+              : 'text-foreground',
+        )}
+      >
+        {expiringIn(s.expiresAt)}
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">{fmtDate(s.expiresAt)}</span>
     </span>
   );
 }
@@ -352,7 +355,7 @@ function SubscribersList() {
                   </span>
                 ),
               },
-              { key: 'expires', header: 'Valid until', cell: (s) => <Expiry s={s} /> },
+              { key: 'expires', header: 'Expiring in', cell: (s) => <Expiry s={s} /> },
               {
                 key: 'phone',
                 header: 'Phone',

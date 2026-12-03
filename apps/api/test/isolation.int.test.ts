@@ -55,6 +55,7 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/subscribers/:id/coa-log': 'subA',
   '/api/v1/subscribers/:id/sessions': 'subA',
   '/api/v1/subscribers/:id/auth-log': 'subA',
+  '/api/v1/subscribers/:id/device': 'subA',
   '/api/v1/subscribers/:id/usage': 'subA',
   '/api/v1/subscribers/imports/:id': 'importA',
   '/api/v1/resellers/:id': 'resellerA',

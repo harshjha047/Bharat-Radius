@@ -366,4 +366,32 @@ describe('sessions and logs', () => {
     const at = new Date().toISOString();
     expect((await other.req('GET', `/api/v1/sessions/lookup?ip=100.66.0.10&at=${at}`)).body).toEqual([]);
   });
+  it('device MAC: latest session, and a newer login refused from another MAC', async () => {
+    const path = `/api/v1/subscribers/${sub.toHexString()}/device`;
+    expect((await support.req('GET', path)).body).toMatchObject({ mac: null, source: null, online: false });
+    await pgAdmin.query(
+      `UPDATE radacct SET callingstationid = 'aa-bb-cc-dd-ee-01'
+        WHERE username = $1 AND acctstoptime IS NULL AND acctupdatetime > now() - interval '5 minutes'`,
+      [user],
+    );
+    const cur = await support.req('GET', path);
+    expect(cur.status).toBe(200);
+    expect(cur.body).toMatchObject({
+      mac: 'AA:BB:CC:DD:EE:01',
+      source: 'session',
+      online: true,
+      refused: null,
+    });
+    await pgAdmin.query(
+      `INSERT INTO radpostauth (tenant_id, username, reply, reason, nasipaddress, callingstationid, authdate)
+       SELECT tenant_id, $2, 'Access-Reject', 'MAC address not allowed', nasname, '112233445566', now()
+         FROM nas WHERE nasname = $1::inet`,
+      [nasIp, user],
+    );
+    expect((await support.req('GET', path)).body).toMatchObject({
+      mac: 'AA:BB:CC:DD:EE:01',
+      refused: { mac: '11:22:33:44:55:66', reason: 'MAC address not allowed' },
+    });
+    expect((await other.req('GET', path)).status).toBe(404);
+  });
 });
