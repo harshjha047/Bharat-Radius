@@ -40,6 +40,22 @@ const usageView = z.object({
     .nullable(),
 });
 
+const deviceView = z.object({
+  mac: z.string().nullable(),
+  seenAt: z.string().nullable(),
+  online: z.boolean(),
+  source: z.enum(['session', 'login']).nullable(),
+  refused: z.object({ mac: z.string(), at: z.string(), reason: z.string().nullable() }).nullable(),
+});
+
+/** Calling-Station-Id as AA:BB:CC:DD:EE:FF when it is a MAC (routers send -, . or no separators); else as sent. */
+export function normMac(v: string | null | undefined): string | null {
+  const s = v?.trim();
+  if (!s) return null;
+  const hex = s.replace(/[-:.]/g, '').toUpperCase();
+  return /^[0-9A-F]{12}$/.test(hex) ? hex.match(/../g)!.join(':') : s;
+}
+
 const tenantQuery = z.object({
   /** Super-admin only: which ISP to read. Ignored for staff (always their own). */
   tenantId: hexId.optional(),
@@ -710,6 +726,57 @@ export class SessionsService {
     };
   }
 
+  /**
+   * Customer device MAC as RADIUS last saw it (Calling-Station-Id): the latest session (45 days), else the latest
+   * accepted login (90 days). `refused` is a newer login rejected from another MAC, e.g. a new router hitting the MAC lock.
+   */
+  async device(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof deviceView>> {
+    const s = await this.subscriber(ctx, id);
+    const none = { mac: null, seenAt: null, online: false, source: null, refused: null };
+    const t = await this.pgTenant(s.tenantId);
+    if (!t) return none;
+    const names = [...new Set([s.username, s.username.toLowerCase()])];
+    const [acct, auth] = await Promise.all([
+      this.db().query<{ mac: string | null; seen: Date; online: boolean }>(
+        `SELECT callingstationid AS mac, coalesce(acctstoptime, acctupdatetime, acctstarttime) AS seen,
+                (acctstoptime IS NULL AND acctupdatetime > now() - make_interval(secs => 3 * $2::int)) AS online
+           FROM radacct
+          WHERE tenant_id = $1 AND username = ANY($3::text[]) AND callingstationid <> ''
+            AND acctstarttime > now() - make_interval(days => $4::int)
+          ORDER BY acctstarttime DESC LIMIT 1`,
+        [t.id, t.interim, names, LONGEST_SESSION_DAYS],
+      ),
+      this.db().query<{ mac: string | null; at: Date; reply: string; reason: string | null }>(
+        `SELECT callingstationid AS mac, authdate AS at, reply, reason
+           FROM radpostauth
+          WHERE tenant_id = $1 AND username = ANY($2::text[]) AND callingstationid <> ''
+            AND authdate > now() - make_interval(days => $3::int)
+          ORDER BY authdate DESC LIMIT 20`,
+        [t.id, names, HISTORY_DAYS_DEFAULT],
+      ),
+    ]);
+    const sess = acct.rows[0];
+    const accepted = auth.rows.find((r) => r.reply === 'Access-Accept');
+    const cur = sess
+      ? { mac: normMac(sess.mac), seenAt: sess.seen, online: sess.online, source: 'session' as const }
+      : accepted
+        ? { mac: normMac(accepted.mac), seenAt: accepted.at, online: false, source: 'login' as const }
+        : null;
+    const last = auth.rows[0];
+    const lastMac = normMac(last?.mac);
+    const refused =
+      last &&
+      last.reply !== 'Access-Accept' &&
+      lastMac &&
+      lastMac !== cur?.mac &&
+      (!cur || last.at > cur.seenAt)
+        ? { mac: lastMac, at: last.at.toISOString(), reason: last.reason }
+        : null;
+    return cur
+      ? { mac: cur.mac, seenAt: cur.seenAt.toISOString(), online: cur.online, source: cur.source, refused }
+      : { ...none, refused };
+  }
+
   /** Daily usage (IST days, default the last 31) and the current data-cap cycle from the usage job. */
   async usage(ctx: AuthContext, id: ObjectId, q: z.output<typeof usageQuery>) {
     const s = await new ScopedDb(this.mongo.db, ctx.scope)
@@ -874,6 +941,19 @@ export class SessionsController {
   })
   usage(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }, @Query() q: z.output<typeof usageQuery>) {
     return this.sessions.usage(ctx, p.id, q);
+  }
+
+  @Get('subscribers/:id/device')
+  @Endpoint({
+    access: 'subscriber',
+    summary: 'Customer device MAC last seen by RADIUS, and a newer login refused from another MAC',
+    tags: ['sessions'],
+    permission: 'subscribers.read',
+    params: idParams,
+    response: deviceView,
+  })
+  device(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }) {
+    return this.sessions.device(ctx, p.id);
   }
 
   @Get('subscribers/:id/auth-log')

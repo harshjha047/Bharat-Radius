@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
+import { DeviceMac, normMac } from '@/components/device-mac';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -286,7 +287,9 @@ export function SubscriberForm({
     control,
     formState: { errors, dirtyFields, isDirty },
   } = form;
-  const ui = CONNECTION_UI[useWatch({ control, name: 'connectionType' })];
+  const connectionType = useWatch({ control, name: 'connectionType' });
+  const macLock = useWatch({ control, name: 'macLock' });
+  const ui = CONNECTION_UI[connectionType];
   const pinHint = usePincodeAutofill(control, form.getValues, form.setValue, {
     pincode: 'pincode',
     city: 'city',
@@ -469,7 +472,40 @@ export function SubscriberForm({
               {...register('staticIp')}
             />
           </Field>
-          <Field label={ui.macLabel} htmlFor="macLock" error={err('macLock')} hint={ui.macHint}>
+          <Field
+            label={ui.macLabel}
+            htmlFor="macLock"
+            error={err('macLock')}
+            hint={
+              editing ? (
+                <>
+                  {ui.macHint}
+                  <span className="mt-1 flex flex-wrap items-start gap-x-2 gap-y-1">
+                    <span>Device:</span>
+                    <DeviceMac
+                      id={subscriber.id}
+                      lock={normMac(macLock)}
+                      useLabel="Use this"
+                      onUse={(m) => form.setValue('macLock', m, { shouldDirty: true, shouldValidate: true })}
+                    />
+                    {macLock && connectionType !== 'static' ? (
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                        onClick={() =>
+                          form.setValue('macLock', '', { shouldDirty: true, shouldValidate: true })
+                        }
+                      >
+                        Reset
+                      </button>
+                    ) : null}
+                  </span>
+                </>
+              ) : (
+                ui.macHint
+              )
+            }
+          >
             <Input
               id="macLock"
               placeholder="e.g. AA:BB:CC:DD:EE:FF"

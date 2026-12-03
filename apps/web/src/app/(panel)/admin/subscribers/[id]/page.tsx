@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   Pencil,
   PlayCircle,
+  RotateCcw,
   Trash2,
   Unplug,
   Zap,
@@ -22,6 +23,7 @@ import { CONNECTION_LABEL } from '@/lib/connection';
 import { toast } from '@/lib/toast';
 import { actionLabel, AuditChanges } from '@/components/audit-changes';
 import { PaymentLinkDialog, RechargeDialog, SubscriberBilling } from '@/components/billing';
+import { DeviceMac, useMacLockEditor } from '@/components/device-mac';
 import { SubscriberConsent } from '@/components/privacy';
 import { PageSkeleton } from '@/components/shell';
 import { SubscriberState, SyncState } from '@/components/status';
@@ -439,8 +441,11 @@ function Overview({ s }: { s: Subscriber }) {
   const { byId } = usePlans();
   const plan = s.planId ? byId.get(s.planId) : undefined;
   const a = s.address as Record<string, string | undefined>;
+  const write = useCan()('subscribers.write');
+  const mac = useMacLockEditor(s);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {mac.dialogs}
       <Card>
         <CardHeader>
           <CardTitle>Connection</CardTitle>
@@ -463,7 +468,44 @@ function Overview({ s }: { s: Subscriber }) {
                 ],
                 [
                   s.connectionType === 'static' ? 'Router MAC' : 'MAC lock',
-                  s.network.macLock ? <span className="font-mono">{s.network.macLock}</span> : 'Off',
+                  <span key="lock" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {s.network.macLock ? <span className="font-mono">{s.network.macLock}</span> : 'Off'}
+                    {write ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="size-7"
+                          aria-label="Edit MAC"
+                          title="Edit"
+                          onClick={() => mac.openEdit()}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        {mac.canReset ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7"
+                            aria-label="Reset MAC lock"
+                            title="Reset"
+                            onClick={mac.openReset}
+                          >
+                            <RotateCcw className="size-3.5" />
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </span>,
+                ],
+                [
+                  'Device MAC',
+                  <DeviceMac
+                    key="device"
+                    id={s.id}
+                    lock={s.network.macLock}
+                    {...(write ? { onUse: (m: string) => mac.openEdit(m) } : {})}
+                  />,
                 ],
                 ['Simultaneous logins', s.network.simUse ?? (plan ? `${plan.simUse} (plan)` : '—')],
                 ['POP', s.network.popName],
@@ -808,6 +850,7 @@ const VIEW_LABEL: Record<string, string> = {
   'GET /api/v1/subscribers/:id/usage': 'Usage',
   'GET /api/v1/subscribers/:id/auth-log': 'Login log',
   'GET /api/v1/subscribers/:id/coa-log': 'Router actions',
+  'GET /api/v1/subscribers/:id/device': 'Device MAC',
 };
 
 /** DPDP: who looked at this customer's data (kept 3 years). */

@@ -6,6 +6,7 @@ import { hashPassword, needsRehash, passwordSchema, verifyPassword } from './aut
 import { Tokens } from './auth/tokens.js';
 import { buildOpenApi, listRoutes } from './http/openapi.js';
 import { API_PREFIX } from './app.js';
+import { normMac } from './sessions/sessions.js';
 
 export const testEnv = (over: Record<string, string> = {}) => ({
   NODE_ENV: 'test',
@@ -149,5 +150,16 @@ describe('route table', () => {
     expect(doc.paths['/api/v1/users/{id}']).toHaveProperty('patch');
     expect(doc.paths['/api/v1/auth/login']).toHaveProperty('post');
     expect(Object.keys(doc.paths).length).toBeGreaterThan(8);
+  });
+});
+
+describe('Calling-Station-Id', () => {
+  it('MAC spellings become AA:BB:CC:DD:EE:FF; anything else is kept as sent', () => {
+    expect(normMac('aa-bb-cc-dd-ee-ff')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac('aabb.ccdd.eeff')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac('AABBCCDDEEFF')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac('10.0.0.5')).toBe('10.0.0.5');
+    expect(normMac('  ')).toBeNull();
+    expect(normMac(null)).toBeNull();
   });
 });

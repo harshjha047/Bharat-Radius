@@ -3,7 +3,8 @@ import { resellerPatch, toBody, type SubscriberFormValues } from '@/components/s
 import { changedOnly, endOfDayIst, istDateInput } from './forms';
 import { safeNext } from './nav';
 import { actionLabel } from '@/components/audit-changes';
-import { fmtBytes, fmtDuration, fmtKbps, fmtRupees, plural } from './utils';
+import { normMac } from '@/components/device-mac';
+import { expiringIn, fmtBytes, fmtDuration, fmtKbps, fmtRupees, plural } from './utils';
 
 describe('formatters', () => {
   it('bytes, speeds, durations and rupees the way staff read them', () => {
@@ -25,6 +26,26 @@ describe('formatters', () => {
     expect(actionLabel('x.plan_change')).toBe('Plan change');
     expect(actionLabel('auth.2fa_enable')).toBe('2FA enable');
     expect(actionLabel('subscriber.password_reveal')).toBe('Password reveal');
+  });
+});
+
+describe('subscriber list and MAC', () => {
+  it('expiring in: hours on the last day, whole days before, time since after', () => {
+    const now = Date.parse('2026-12-03T07:00:00Z'); // 12:30 IST
+    const endOf = (d: string) => new Date(`${d}T23:59:59.999+05:30`).toISOString();
+    expect(expiringIn(null, now)).toBeNull();
+    expect(expiringIn(endOf('2026-12-03'), now)).toBe('11 hours');
+    expect(expiringIn(endOf('2026-12-04'), now)).toBe('1 day');
+    expect(expiringIn(endOf('2027-01-03'), now)).toBe('31 days');
+    expect(expiringIn(endOf('2026-12-02'), now)).toBe('Expired 12 hours ago');
+    expect(expiringIn(endOf('2026-11-30'), now)).toBe('Expired 2 days ago');
+  });
+  it('MAC addresses in any common spelling become AA:BB:CC:DD:EE:FF', () => {
+    expect(normMac('aa-bb-cc-dd-ee-ff')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac('aabb.ccdd.eeff')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac(' AABBCCDDEEFF ')).toBe('AA:BB:CC:DD:EE:FF');
+    expect(normMac('AA:BB:CC:DD:EE')).toBeNull();
+    expect(normMac('')).toBeNull();
   });
 });
 
