@@ -223,6 +223,11 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     group: 'ISP administration',
     allows: 'Find which customer held an IP address at a given time (law-enforcement requests).',
   },
+  'compliance.export': {
+    label: 'Compliance log downloads',
+    group: 'ISP administration',
+    allows: 'Filter and download session and NAT logs for a date range (law-enforcement requests).',
+  },
   'imports.run': {
     label: 'Bulk import',
     group: 'ISP administration',

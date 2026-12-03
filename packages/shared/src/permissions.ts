@@ -11,6 +11,7 @@ export const PERMISSIONS = [
   'branding.manage',
   'sessions.read',
   'compliance.lookup',
+  'compliance.export',
   'nas.read',
   'nas.write',
   'plans.read',

@@ -119,6 +119,59 @@ export class NatArchive {
     }
   }
 
+  /** Every NAT event of the given routers in [from, to] that matches, oldest first. Same one-scan-at-a-time lock. */
+  async range(q: NatRangeQuery): Promise<NatRangeResult> {
+    const out: NatRangeResult = {
+      events: [],
+      truncated: false,
+      filesScanned: 0,
+      bytesScanned: 0,
+      daysOnDisk: new Set(),
+    };
+    if (!this.root) return out;
+    if (this.busy) throw new Error('BUSY');
+    this.busy = true;
+    try {
+      await this.scanRange(this.root, q, out);
+      out.events.sort((a, b) => a.at.getTime() - b.at.getTime());
+      return out;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async scanRange(root: string, q: NatRangeQuery, out: NatRangeResult) {
+    const days = candidateDays(q.from, q.to);
+    let present: string[];
+    try {
+      present = await readdir(root);
+    } catch {
+      return;
+    }
+    for (const router of q.routers.filter((r) => present.includes(r))) {
+      const dir = join(root, router);
+      const files = (await readdir(dir))
+        .filter((f) => days.has(f.slice(0, 10)) && /\.log(\.gz)?$/.test(f))
+        .sort();
+      for (const f of files) {
+        out.daysOnDisk.add(f.slice(0, 10));
+        const path = join(dir, f);
+        out.filesScanned++;
+        out.bytesScanned += (await stat(path)).size;
+        for await (const l of lines(path)) {
+          if (q.needle && !l.includes(q.needle)) continue;
+          const e = parseNatLine(l);
+          if (!e || e.at < q.from || e.at > q.to || !q.match(e)) continue;
+          out.events.push(e);
+          if (out.events.length >= q.limit) {
+            out.truncated = true;
+            return;
+          }
+        }
+      }
+    }
+  }
+
   private async scan(root: string, q: NatQuery): Promise<NatSearchResult> {
     const from = new Date(q.at.getTime() - q.windowSecs * 1000);
     const to = new Date(q.at.getTime() + q.windowSecs * 1000);
@@ -161,4 +214,25 @@ export class NatArchive {
     );
     return out;
   }
+}
+
+export interface NatRangeQuery {
+  from: Date;
+  to: Date;
+  /** Only these router directories (the tenant's routers). */
+  routers: string[];
+  /** Cheap substring every wanted line contains (checked before parsing), if any. */
+  needle?: string | undefined;
+  match: (e: NatEvent) => boolean;
+  /** Stop after this many matches (`truncated` is then true). */
+  limit: number;
+}
+
+export interface NatRangeResult {
+  events: NatEvent[];
+  truncated: boolean;
+  filesScanned: number;
+  bytesScanned: number;
+  /** Archive day names (YYYY-MM-DD, server date) that have a file for at least one of the routers. */
+  daysOnDisk: Set<string>;
 }

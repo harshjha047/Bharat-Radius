@@ -18,6 +18,7 @@ export const PERMISSION_GROUPS: { label: string; items: [Permission, string][] }
       ['imports.run', 'Import from Excel'],
       ['sessions.read', 'Sessions and login logs'],
       ['compliance.lookup', 'Search NAT logs (who used a public IP:port; audited)'],
+      ['compliance.export', 'Download session and NAT logs (Compliance logs page; audited)'],
     ],
   },
   {

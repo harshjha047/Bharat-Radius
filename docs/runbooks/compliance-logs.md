@@ -61,6 +61,23 @@ Panel → **Sessions → Who had an IP**: IP, date/time (IST, seconds allowed), 
 
 Requests usually give the public IP, port and time from the website's log. NAT lines record when a connection *started*: if nothing matches, widen the window.
 
+## Downloading logs for a request (Compliance logs page)
+
+Panel → **Administration → Compliance logs** (permission **Compliance log downloads**, `compliance.export`; ISP Admin
+by default, never resellers). Every search and download is in the audit log (`compliance.logs_preview`,
+`compliance.logs_export`) with the filters used.
+
+- **Session logs**: up to 31 days per file; filters User Id, framed IP, MAC, router, reseller/LCO (whole branch).
+  Columns: User Id, Customer Name, PHONE, MACID, Framed IP, NAS IP, Session Time (min), Total Volume (MB), start, end,
+  Reseller (level 1), LCO (the customer's own reseller below level 1), Address, Area, City. A session appears on
+  every IST day it was connected.
+- **NAT logs**: up to 7 days per file; filters NAT (public) IP/port, source IP/port, destination IP/port, protocol,
+  router. Columns: Date & Time (IST, `+05:30`), Protocol, Src, Dst, NAT.
+- One sheet per IST day, named `DD-MM-YYYY`, newest first. At most 200,000 sessions / 300,000 NAT lines per file:
+  narrow the dates or add a filter (usually the IP from the request).
+- Days with no NAT file on the server are listed on the page: older than 60 days are off-site, so fetch them first
+  (below) and search again.
+
 ## Off-site copy of older days (100 GB disk)
 
 NAT logs grow by gigabytes a day once routers send them, and the VPS has 100 GB. With `LOG_REMOTE` set in
