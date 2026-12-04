@@ -12,8 +12,13 @@ export function fakeRouterOs() {
     const send = (w: string[]) => sock.write(encodeSentence(w));
     sock.on('data', (d) => {
       for (const s of reader.push(d)) {
+        const tag = s.find((w) => w.startsWith('.tag='));
+        // Not API words (e.g. a TLS ClientHello from the api-ssl probe): drop the connection like RouterOS does.
+        if (!tag) {
+          sock.destroy();
+          return;
+        }
         calls.push(s);
-        const tag = s.find((w) => w.startsWith('.tag='))!;
         const arg = (k: string) => s.find((w) => w.startsWith(`=${k}=`))?.slice(k.length + 2);
         switch (s[0]) {
           case '/login':
