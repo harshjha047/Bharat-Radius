@@ -81,6 +81,7 @@ jobs:
           RADIUS_DB_URL: 'postgres://app_ci:ci-app-pw@127.0.0.1:5433/radius_ci'
           NODE_ENV: development
           PUBLIC_BASE_URL: 'http://localhost:3000'
+          RADIUS_PUBLIC_HOST: '198.51.100.5'
           COOKIE_SECURE: 'false'
           LOG_LEVEL: warn
           E2E_PASSWORD: 'Monsoon-Fibre-42'

@@ -123,15 +123,21 @@ step('create a plan', async () => {
   await page.getByText('20M/50M', { exact: true }).waitFor();
 });
 
-step('add a router; the generated secret is shown once', async () => {
+step('add a router; the one-line setup opens with the filled-in command', async () => {
   await (await sidebarLink('Routers')).click();
   await page.getByRole('button', { name: 'Add router' }).click();
   await page.fill('#n-name', 'E2E POP-1');
   await page.fill('#n-ip', '198.51.100.7');
   await page.getByRole('button', { name: 'Add router', exact: true }).last().click();
-  await page.getByRole('heading', { name: 'Router ready' }).waitFor();
-  assert.match(await page.locator('[role=dialog] code').first().textContent(), /^[\w-]{24}$/);
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('heading', { name: 'E2E POP-1 added. Set it up on the router' }).waitFor();
+  await page.getByRole('button', { name: 'Get the install command' }).click();
+  const command = page.getByRole('textbox', { name: 'Command' });
+  await command.waitFor();
+  assert.match(
+    await command.inputValue(),
+    /^\/tool fetch url="http:\/\/localhost:3000\/api\/v1\/nas-setup\/[\w-]{43}"/,
+  );
+  await page.keyboard.press('Escape');
   await page.getByRole('cell', { name: 'E2E POP-1', exact: true }).waitFor();
 });
 
