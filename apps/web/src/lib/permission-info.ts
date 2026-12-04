@@ -101,7 +101,9 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
   'plans.write': {
     label: 'Manage plans',
     group: 'Plans & recharges',
-    allows: 'Create and edit plans.',
+    allows:
+      'Create and edit plans. A reseller creates and edits only its own plans, sold only in its branch.',
+    whenRemoved: 'The reseller can no longer create or edit plans. Plans it already made keep selling.',
   },
   'recharges.create': {
     label: 'Recharge customers',
@@ -276,6 +278,7 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'subscribers.export',
   'wallets.refund',
   'tickets.assign',
+  'plans.write',
 ];
 /**
  * ISP staff give these to level-1 resellers only; never inherited, never passed below level 1. Mirrors
@@ -286,6 +289,7 @@ export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
   'subscribers.export',
   'wallets.refund',
   'tickets.assign',
+  'plans.write',
 ];
 const L1_SET: ReadonlySet<Permission> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1Only = (p: Permission) => L1_SET.has(p);

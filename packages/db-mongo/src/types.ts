@@ -146,7 +146,7 @@ export interface PlanDoc extends Standard {
   _id: ObjectId;
   tenantId: ObjectId;
   /**
-   * A top-level reseller's own plan (made while the ISP allows it bulk import): sold only in that reseller's
+   * A top-level reseller's own plan (made while the ISP gives it Manage plans): sold only in that reseller's
    * branch, and recharges on it debit nothing from that reseller's wallet. Absent = ISP plan.
    */
   resellerId?: ObjectId;

@@ -79,11 +79,8 @@ export class SessionUsers {
     }
     // A reseller sign-in never gets more than its parent allows its reseller (and every parent above that).
     if (branch.allowed) for (const p of permissions) if (!branch.allowed.has(p)) permissions.delete(p);
-    // Not role permissions: the ISP switches bulk import (customers and own plans) on per top-level reseller.
-    if (branch.canImport && permissions.has('subscribers.write')) {
-      permissions.add('imports.run');
-      permissions.add('plans.write');
-    }
+    // Not a role permission: the ISP switches customer bulk import on per top-level reseller.
+    if (branch.canImport && permissions.has('subscribers.write')) permissions.add('imports.run');
     return {
       user,
       permissions,

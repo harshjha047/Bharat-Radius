@@ -2,6 +2,7 @@ import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PlanDoc, WalletDoc } from '@isp/db-mongo';
+import { L1_ONLY_PERMISSIONS, RESELLER_PERMISSIONS } from '@isp/shared';
 import { PLAN_COLUMNS } from '../src/network/plans-excel.js';
 import { XLSX_MIME } from '../src/subscribers/excel.js';
 import {
@@ -18,15 +19,16 @@ import {
 let h: Harness;
 let tenant: ObjectId;
 let admin: Client;
-let r1: Client; // top-level reseller, bulk import on
+let r1: Client; // top-level reseller, Manage plans ticked
 let r2: Client; // sub-reseller of r1
-let rb: Client; // another top-level reseller, bulk import on
+let rb: Client; // another top-level reseller, Manage plans ticked
 const id: Record<string, string> = {};
 const R = '/api/v1/resellers';
 const P = '/api/v1/plans';
 let keyN = 0;
 const key = () => ({ 'idempotency-key': `plans-key-${Date.now()}-${keyN++}` });
 
+const ordinary = RESELLER_PERMISSIONS.filter((p) => !L1_ONLY_PERMISSIONS.includes(p));
 const plan = (name: string) => ({ name, downloadKbps: 40_000, uploadKbps: 40_000, pricePaise: 50_000 });
 const customer = (username: string, extra: object = {}) => ({
   username,
@@ -74,10 +76,18 @@ beforeAll(async () => {
 afterAll(() => h?.close());
 
 describe('reseller plans', () => {
-  it('a reseller cannot create plans until the ISP switches bulk import on', async () => {
+  it('bulk import alone does not let a reseller create plans', async () => {
+    expect((await admin.req('PATCH', `${R}/${id.l1}`, { importEnabled: true })).status).toBe(200);
     expect((await r1.req('POST', P, plan('Xtreme 40'))).status).toBe(403);
-    for (const r of [id.l1, id.lb])
-      expect((await admin.req('PATCH', `${R}/${r}`, { importEnabled: true })).status).toBe(200);
+    expect((await admin.req('PATCH', `${R}/${id.l1}`, { importEnabled: false })).status).toBe(200);
+  });
+
+  it('a reseller cannot create plans until the ISP ticks Manage plans for it', async () => {
+    expect((await r1.req('POST', P, plan('Xtreme 40'))).status).toBe(403);
+    for (const r of [id.l1, id.lb]) {
+      const res = await admin.req('PATCH', `${R}/${r}`, { permissions: [...ordinary, 'plans.write'] });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }
     const created = await r1.req('POST', P, plan('Xtreme 40'));
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.reseller).toMatchObject({ id: id.l1, name: 'Xtreme Fiber' });
@@ -100,6 +110,11 @@ describe('reseller plans', () => {
     }[];
     expect(isp.find((p) => p.name === 'Xtreme 40')!.reseller).toMatchObject({ id: id.l1 });
     expect(isp.find((p) => p.name === 'ISP 50')!.reseller).toBeNull();
+  });
+
+  it('Manage plans cannot be given below level 1', async () => {
+    const res = await r1.req('PATCH', `${R}/${id.l2}`, { permissions: [...ordinary, 'plans.write'] });
+    expect(res.status).not.toBe(200);
   });
 
   it('a reseller edits only its own plans; sub-resellers cannot create or edit', async () => {
@@ -175,8 +190,9 @@ describe('reseller plans', () => {
     expect(isp!.pricePaise).toBe(50_000);
   });
 
-  it('switching bulk import off stops new plans; existing ones keep selling', async () => {
-    await admin.req('PATCH', `${R}/${id.l1}`, { importEnabled: false });
+  it('unticking Manage plans stops new plans and edits; existing ones keep selling', async () => {
+    expect((await admin.req('PATCH', `${R}/${id.l1}`, { permissions: ordinary })).status).toBe(200);
+    expect((await r1.req('PATCH', `${P}/${id.own}`, { pricePaise: 1 })).status).toBe(403);
     expect((await r1.req('POST', P, plan('Too late'))).status).toBe(403);
     expect(await names(r1)).toContain('Xtreme 40');
   });

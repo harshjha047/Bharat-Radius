@@ -258,7 +258,7 @@ export class PlansService {
     const doc: PlanDoc = {
       _id: new ObjectId(),
       tenantId: ctx.tenantId,
-      // A reseller (only a top-level one with bulk import on reaches here) creates its own plan.
+      // A reseller (only a top-level one with plans.write ticked reaches here) creates its own plan.
       ...(ctx.scope.kind === 'branch' ? { resellerId: ctx.scope.resellerId } : {}),
       name: b.name,
       ...(b.description ? { description: b.description } : {}),
