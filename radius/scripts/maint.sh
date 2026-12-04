@@ -5,6 +5,8 @@ INSTANCE="${1:?instance}"; TASK="${2:?task}"
 ETC_DIR=/etc/isp-radius; STATE_DIR=/var/lib/isp-radius
 . "$ETC_DIR/$INSTANCE.conf"
 q() { runuser -u postgres -- psql -XtA -v ON_ERROR_STOP=1 -d "$DB" -c "$1"; }
+# A standby (read-only replica) gets these rows from the primary.
+[[ $TASK == nas-watch || "$(q "SELECT pg_is_in_recovery()")" != t ]] || exit 0
 
 case "$TASK" in
   stale)

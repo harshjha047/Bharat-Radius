@@ -26,7 +26,15 @@ services:
       - /etc/isp-app/mongo_root_pw:/etc/mongo/root_pw:ro
     ports:
       - '127.0.0.1:27018:27017'
-    networks: [internal]
+      # Standby replication (deploy/ubuntu/standby): published on this host's WireGuard address only.
+      - '${MONGO_PEER_BIND:-127.0.0.1}:27017:27017'
+    # Replica set member names: MONGO_SELF_NAME resolves to this container on every host, MONGO_PEER_NAME to the other
+    # server's WireGuard address. Defaults keep a single-member set unchanged.
+    networks:
+      internal:
+        aliases: ['${MONGO_SELF_NAME:-isp-mongo}']
+    extra_hosts:
+      - '${MONGO_PEER_NAME:-mongo-peer}:${MONGO_PEER_ADDR:-127.0.0.1}'
     healthcheck:
       test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
       interval: 10s

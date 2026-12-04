@@ -15,6 +15,8 @@
 #     the canonical address (links in SMS, invoices, pay page). Add an ISP's own domain only after its DNS points
 #     here, or Caddy keeps retrying its certificate. Remembered in settings.env like the two above.
 #   MONGO_IMAGE: default mongo:8.0. Fixed per host once data exists (8.0 data cannot be opened by 7.0). Remembered.
+#   MONGO_SELF_NAME / MONGO_PEER_NAME / MONGO_PEER_ADDR / MONGO_PEER_BIND: replica set naming for the standby, set by
+#     deploy/ubuntu/standby/mongo-join.sh. Remembered.
 #   CANONICAL_ORIGIN: official product site the landing page canonicalises to (default https://new.bharatradius.com).
 #   APP_SUBNET (Docker networks allowed into PostgreSQL, trusted proxies) and the PostgreSQL TLS name come from
 #   /etc/isp-radius/install.env (radius/scripts/install.sh).
@@ -34,6 +36,8 @@ die() { printf '\033[1;31m[app-up] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 trap 'die "failed at line $LINENO: $BASH_COMMAND"' ERR
 
 [[ $EUID -eq 0 ]] || die "run as root"
+# A standby only replicates; its app stack is started by promotion, never by a deploy.
+[[ "$(sed -n 's/^ROLE=//p' /etc/isp-standby/role.env 2>/dev/null)" != standby ]] || die "this host is the standby: nothing to deploy here"
 # Disk guard drill or maintenance (disk >= 70 %): a rebuild needs several GB; free space first.
 if [[ -e /run/isp-guard/pause-heavy && ${FORCE:-0} != 1 ]]; then
   die "disk guard is active ($(df --output=pcent / | tail -1 | tr -d ' ') used): free space first, or FORCE=1"
@@ -42,7 +46,7 @@ install -d -m 0755 /run/isp-guard
 SETTINGS="$ETC/settings.env"
 if [[ -r $SETTINGS ]]; then
   while IFS='=' read -r k v; do
-    case "$k" in RADIUS_INSTANCE|RADIUS_PUBLIC_HOST|ROUTER_API_SOURCE_IPS|PANEL_HOSTS|EDGE|CANONICAL_ORIGIN|MONGO_IMAGE) [[ -v $k ]] || printf -v "$k" '%s' "$v" ;; esac
+    case "$k" in RADIUS_INSTANCE|RADIUS_PUBLIC_HOST|ROUTER_API_SOURCE_IPS|PANEL_HOSTS|EDGE|CANONICAL_ORIGIN|MONGO_IMAGE|MONGO_SELF_NAME|MONGO_PEER_NAME|MONGO_PEER_ADDR|MONGO_PEER_BIND) [[ -v $k ]] || printf -v "$k" '%s' "$v" ;; esac
   done <"$SETTINGS"
 fi
 RADIUS_INSTANCE="${RADIUS_INSTANCE:-staging}"
@@ -72,12 +76,16 @@ esac
 CANONICAL_ORIGIN="${CANONICAL_ORIGIN:-https://new.bharatradius.com}"
 MONGO_IMAGE="${MONGO_IMAGE:-mongo:8.0}"
 [[ $MONGO_IMAGE =~ ^mongo:[0-9]+\.[0-9]+$ ]] || die "MONGO_IMAGE must look like mongo:8.0"
+MONGO_SELF_NAME="${MONGO_SELF_NAME:-isp-mongo}"; MONGO_PEER_NAME="${MONGO_PEER_NAME:-mongo-peer}"
+MONGO_PEER_ADDR="${MONGO_PEER_ADDR:-127.0.0.1}"; MONGO_PEER_BIND="${MONGO_PEER_BIND:-127.0.0.1}"
 [[ $CANONICAL_ORIGIN =~ ^https://[a-z0-9.-]+$ ]] || die "CANONICAL_ORIGIN must be https://<host>"
-export EDGE_NETWORK APP_SUBNET PG_HOST CANONICAL_ORIGIN MONGO_IMAGE PANEL_HOST="$PRIMARY_HOST"
+export EDGE_NETWORK APP_SUBNET PG_HOST CANONICAL_ORIGIN MONGO_IMAGE MONGO_SELF_NAME MONGO_PEER_NAME MONGO_PEER_ADDR MONGO_PEER_BIND PANEL_HOST="$PRIMARY_HOST"
 # Non-secret; read by docker compose itself, so hand-run commands (exec, logs, up) resolve the same values.
 for d in "$DIR" "$DIR/../monitoring"; do
   printf '%s=%s\n' EDGE_NETWORK "$EDGE_NETWORK" APP_SUBNET "$APP_SUBNET" PG_HOST "$PG_HOST" \
-    CANONICAL_ORIGIN "$CANONICAL_ORIGIN" MONGO_IMAGE "$MONGO_IMAGE" PANEL_HOST "$PRIMARY_HOST" >"$d/.env"
+    CANONICAL_ORIGIN "$CANONICAL_ORIGIN" MONGO_IMAGE "$MONGO_IMAGE" PANEL_HOST "$PRIMARY_HOST" \
+    MONGO_SELF_NAME "$MONGO_SELF_NAME" MONGO_PEER_NAME "$MONGO_PEER_NAME" MONGO_PEER_ADDR "$MONGO_PEER_ADDR" \
+    MONGO_PEER_BIND "$MONGO_PEER_BIND" >"$d/.env"
 done
 RCONF=/etc/isp-radius/$RADIUS_INSTANCE.conf
 RAPP=/etc/isp-radius/$RADIUS_INSTANCE.app.env
@@ -135,7 +143,8 @@ mv "$ETC/app.env.new" "$ETC/app.env"
 rm -f "$ETC/staging.env"
 printf '%s=%s\n' RADIUS_INSTANCE "$RADIUS_INSTANCE" RADIUS_PUBLIC_HOST "$RADIUS_PUBLIC_HOST" \
   ROUTER_API_SOURCE_IPS "$ROUTER_API_SOURCE_IPS" PANEL_HOSTS "$PANEL_HOSTS" \
-  EDGE "$EDGE" CANONICAL_ORIGIN "$CANONICAL_ORIGIN" MONGO_IMAGE "$MONGO_IMAGE" >"$SETTINGS"
+  EDGE "$EDGE" CANONICAL_ORIGIN "$CANONICAL_ORIGIN" MONGO_IMAGE "$MONGO_IMAGE" MONGO_SELF_NAME "$MONGO_SELF_NAME" \
+  MONGO_PEER_NAME "$MONGO_PEER_NAME" MONGO_PEER_ADDR "$MONGO_PEER_ADDR" MONGO_PEER_BIND "$MONGO_PEER_BIND" >"$SETTINGS"
 umask 022
 log "edge: $EDGE ($EDGE_NETWORK), PostgreSQL as $PG_HOST, app subnet $APP_SUBNET"
 log "panel → RADIUS $RADIUS_INSTANCE ($R_DB): routers use ${RADIUS_PUBLIC_HOST:-<host>} auth $R_AUTH / acct $R_ACCT, MongoDB $MONGO_DB"

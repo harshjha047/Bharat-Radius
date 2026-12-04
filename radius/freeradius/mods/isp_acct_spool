@@ -1,0 +1,9 @@
+# Managed by isp-platform radius/scripts/install.sh. Enabled only on a standby (RADIUS_ROLE=standby): accounting the
+# read-only replica cannot store is appended here and replayed into PostgreSQL after promotion.
+detail isp_acct_spool {
+	filename = ${radacctdir}/isp-spool/detail
+	escape_filenames = no
+	permissions = 0600
+	header = "%t"
+	locking = yes
+}

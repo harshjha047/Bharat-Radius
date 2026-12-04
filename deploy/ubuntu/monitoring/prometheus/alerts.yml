@@ -319,3 +319,54 @@ groups:
         annotations:
           summary: 'Server clock is not NTP-synchronised: log timestamps (DoT/CERT-In) and session times may drift'
           runbook: docs/runbooks/compliance-logs.md
+
+  # Standby (deploy/ubuntu/standby, docs/runbooks/standby.md). Metrics exist only once primary-setup.sh ran.
+  - name: standby
+    rules:
+      - alert: StandbyPgDisconnected
+        expr: isp_standby_pg_connected == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Standby is not streaming the RADIUS database: failover would serve stale data'
+          runbook: docs/runbooks/standby.md
+
+      - alert: StandbyPgLag
+        expr: isp_standby_pg_replay_lag_seconds > 60
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Standby RADIUS database is {{ $value | humanizeDuration }} behind'
+          runbook: docs/runbooks/standby.md
+
+      - alert: StandbySlotWalHigh
+        expr: isp_standby_pg_slot_retained_bytes > 5e9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Primary is holding {{ $value | humanize1024 }}B of WAL for an absent standby (cap 10 GB, then the standby must be re-copied)'
+          runbook: docs/runbooks/standby.md
+
+      - alert: StandbyMongoUnhealthy
+        expr: isp_standby_mongo_configured == 1 and isp_standby_mongo_ok == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Standby MongoDB member is not SECONDARY: panel data is not being copied'
+          runbook: docs/runbooks/standby.md
+
+      - alert: StandbyMongoLag
+        expr: isp_standby_mongo_lag_seconds > 60
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Standby MongoDB is {{ $value | humanizeDuration }} behind'
+          runbook: docs/runbooks/standby.md
+
+      - alert: StandbyStatusStale
+        expr: time() - node_textfile_mtime_seconds{file=~".*isp_standby.prom"} > 180
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Standby replication metrics not updated for 3 minutes (isp-standby-status.timer stopped?)'
+          runbook: docs/runbooks/standby.md
