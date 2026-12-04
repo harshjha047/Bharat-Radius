@@ -41,6 +41,8 @@ export interface TenantDoc extends Standard {
   sms?: TenantSms;
   /** DPDP: the privacy notice customers accept; a new text is a new version. */
   privacy?: { notice: string; version: number; updatedAt: Date; updatedBy: string };
+  /** Private networks (CIDR) the panel may reach router APIs in (VPN / management LAN). */
+  routerApiNetworks?: string[];
   version: number;
 }
 
@@ -145,7 +147,21 @@ export interface NasDeviceDoc extends Standard {
   setup?: NasSetup;
   /** What the setup script found on the router (reported back after install). */
   discovered?: NasDiscovered;
+  /** Last test CoA (Disconnect-Request for a session that does not exist) sent by the workers. */
+  coaProbe?: NasCoaProbe;
+  /** Last setup verification (rate limit: one per minute per router). */
+  verifyAt?: Date;
   version: number;
+}
+
+export interface NasCoaProbe {
+  requestedAt: Date;
+  at?: Date;
+  /** ack / nak: the router sent an authenticated reply (path and secret work); timeout: no reply. */
+  result?: 'ack' | 'nak' | 'timeout' | 'error';
+  errorCause?: number;
+  latencyMs?: number;
+  message?: string;
 }
 
 export interface NasApiHealth {
@@ -161,6 +177,10 @@ export interface NasSetupOptions {
   dhcpServers: string[];
   strictExpired: boolean;
   createApiUser: boolean;
+  /** api-ssl for the panel (self-signed certificate if none; turned on for the panel IPs if off). */
+  apiTls: boolean;
+  /** Admin opted in to the unencrypted api (turned on for the panel IPs if off). */
+  allowPlainApi: boolean;
   fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
 }
 
@@ -173,7 +193,12 @@ export interface NasSetup {
   expiresAt: Date;
   fetchedAt?: Date;
   fetchedFrom?: string;
+  /** This attempt's report. */
   reportedAt?: Date;
+  /** Script sections that failed in this attempt's report (their previous config was kept). */
+  errors?: string[];
+  /** Last report of any attempt: the router has been set up from the panel. Kept when a new link is issued. */
+  completedAt?: Date;
   options: NasSetupOptions;
   /** API login the script creates; becomes `api` when the router reports back (AAD `nas.api:<id>`). */
   pendingApi?: { username: string; password: EncryptedField };
@@ -197,6 +222,7 @@ export interface NasDiscovered {
   /** The registered IP is not an address on the router (it is behind NAT); src-address was left to routing. */
   natted: boolean;
   apiEnabledByScript: boolean;
+  errors: string[];
 }
 
 export interface PlanDoc extends Standard {
@@ -249,6 +275,8 @@ export interface OutboxDoc {
   entity: OutboxEntity;
   entityId: ObjectId;
   coa?: { action: 'update' | 'disconnect'; reason: CoaReason };
+  /** entity 'nas': after the sync, send the router a test Disconnect-Request (setup verification). */
+  coaProbe?: true;
   status: 'pending' | 'processing' | 'done';
   attempts: number;
   nextAttemptAt: Date;

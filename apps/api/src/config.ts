@@ -34,11 +34,40 @@ const schema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.ipv4())),
-    /** App server address routers accept CoA from and send expired users to (default: RADIUS_PUBLIC_HOST if an IP). */
+    /** App server address routers send expired users to (pay page; default: RADIUS_PUBLIC_HOST if an IP). */
     ROUTER_APP_IP: z.ipv4().optional(),
+    /**
+     * Addresses CoA / Disconnect leave this deployment from (the workers' outbound NAT). Default: ROUTER_APP_IP plus
+     * ROUTER_API_SOURCE_IPS. Comma separated. The setup checklist's CoA test shows when this is wrong.
+     */
+    ROUTER_COA_SOURCE_IPS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.ipv4())),
+    /** Extra networks (CIDR) the panel never connects router APIs to, e.g. the host's own LAN. Comma separated. */
+    ROUTER_API_BLOCKED_CIDRS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    /** Tests only: allow router API connections to loopback (the fake router). */
+    ROUTER_API_ALLOW_LOOPBACK: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
     /** Walled-garden pay page port on the app server (router dst-nat target). */
     ROUTER_PAY_PORT: z.coerce.number().int().min(1).max(65535).default(8089),
-    /** Returns this server's outbound IPv4 as plain text; '' = no check. Compared with ROUTER_API_SOURCE_IPS. */
+    /** Returns this server's outbound IPv4 as plain text (e.g. https://api.ipify.org); unset = no check. */
     EGRESS_CHECK_URL: z.string().optional(),
 
     JWT_SIGNING_KEY: z.string().min(32, 'JWT_SIGNING_KEY must be at least 32 characters'),
@@ -112,12 +141,11 @@ const schema = z
             ? c.RADIUS_PUBLIC_HOST
             : null),
         payPort: c.ROUTER_PAY_PORT,
-        egressCheckUrl:
-          c.EGRESS_CHECK_URL !== undefined
-            ? c.EGRESS_CHECK_URL.trim() || null
-            : c.NODE_ENV === 'production'
-              ? 'https://api.ipify.org'
-              : null,
+        coaSourceIps: c.ROUTER_COA_SOURCE_IPS,
+        apiBlockedCidrs: c.ROUTER_API_BLOCKED_CIDRS,
+        apiAllowLoopback: c.ROUTER_API_ALLOW_LOOPBACK,
+        /** Off unless configured: no third-party call by default. */
+        egressCheckUrl: c.EGRESS_CHECK_URL?.trim() || null,
       },
       COOKIE_SECURE: c.COOKIE_SECURE ?? prod,
       OPENAPI_PUBLIC: c.OPENAPI_PUBLIC ?? !prod,

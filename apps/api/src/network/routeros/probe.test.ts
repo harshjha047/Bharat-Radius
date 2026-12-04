@@ -14,20 +14,23 @@ const fail = (port: number, tls: boolean, kind: Attempt['kind']): Attempt => ({
 });
 
 describe('API transport probe', () => {
-  it('tries the saved transport first, both standard ports, and a custom port plain and TLS', () => {
-    expect(candidates()).toEqual([
-      { port: 8728, tls: false },
+  it('encrypted first; a TLS preference never gets plain candidates (F4)', () => {
+    expect(candidates()).toEqual([{ port: 8729, tls: true }]);
+    expect(candidates({ port: 8729, tls: true })).toEqual([{ port: 8729, tls: true }]);
+    expect(candidates({ port: 2726, tls: true })).toEqual([
+      { port: 2726, tls: true },
       { port: 8729, tls: true },
     ]);
-    expect(candidates({ port: 8729, tls: true })).toEqual([
+    // Plain only when the admin allowed it, and still after TLS.
+    expect(candidates({ port: 8728, tls: false })).toEqual([
       { port: 8729, tls: true },
       { port: 8728, tls: false },
     ]);
     expect(candidates({ port: 2726, tls: false })).toEqual([
-      { port: 2726, tls: false },
       { port: 2726, tls: true },
-      { port: 8728, tls: false },
       { port: 8729, tls: true },
+      { port: 2726, tls: false },
+      { port: 8728, tls: false },
     ]);
   });
 
@@ -55,7 +58,10 @@ describe('API transport probe', () => {
 
   it('names the checklist step: login beats allow-list beats service beats firewall', () => {
     const ips = ['43.227.186.101'];
-    expect(diagnose([fail(8728, false, 'login'), fail(8729, true, 'offline')], ips).step).toBe('login');
+    expect(diagnose([fail(8728, false, 'login'), fail(8729, true, 'offline')], ips)).toMatchObject({
+      step: 'login',
+      kind: 'login',
+    });
     const a = diagnose([fail(8728, false, 'refused'), fail(8729, true, 'portClosed')], ips);
     expect(a.step).toBe('allowList');
     expect(a.message).toContain('43.227.186.101/32');

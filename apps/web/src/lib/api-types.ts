@@ -1906,7 +1906,8 @@ export interface paths {
                   kind: string | null;
                 } | null;
                 /** @enum {string} */
-                setupState: 'none' | 'pending' | 'done';
+                setupState: 'none' | 'pending' | 'done' | 'expired';
+                setupCompletedAt: string | null;
                 routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
@@ -2003,7 +2004,8 @@ export interface paths {
                 kind: string | null;
               } | null;
               /** @enum {string} */
-              setupState: 'none' | 'pending' | 'done';
+              setupState: 'none' | 'pending' | 'done' | 'expired';
+              setupCompletedAt: string | null;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2093,7 +2095,8 @@ export interface paths {
                 kind: string | null;
               } | null;
               /** @enum {string} */
-              setupState: 'none' | 'pending' | 'done';
+              setupState: 'none' | 'pending' | 'done' | 'expired';
+              setupCompletedAt: string | null;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2238,7 +2241,8 @@ export interface paths {
                 kind: string | null;
               } | null;
               /** @enum {string} */
-              setupState: 'none' | 'pending' | 'done';
+              setupState: 'none' | 'pending' | 'done' | 'expired';
+              setupCompletedAt: string | null;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -9278,6 +9282,7 @@ export interface paths {
               };
               radiusId: number | null;
               showUpdates: boolean;
+              routerApiNetworks: string[];
               updatedAt: string;
             };
           };
@@ -9342,6 +9347,7 @@ export interface paths {
               interimInterval?: number;
             };
             showUpdates?: boolean;
+            routerApiNetworks?: string[];
           };
         };
       };
@@ -9384,6 +9390,7 @@ export interface paths {
               };
               radiusId: number | null;
               showUpdates: boolean;
+              routerApiNetworks: string[];
               updatedAt: string;
             };
           };
@@ -9468,6 +9475,7 @@ export interface paths {
                 };
                 radiusId: number | null;
                 showUpdates: boolean;
+                routerApiNetworks: string[];
                 updatedAt: string;
               }[];
               nextCursor: string | null;
@@ -9573,6 +9581,7 @@ export interface paths {
               };
               radiusId: number | null;
               showUpdates: boolean;
+              routerApiNetworks: string[];
               updatedAt: string;
             };
           };
@@ -9658,6 +9667,7 @@ export interface paths {
               };
               radiusId: number | null;
               showUpdates: boolean;
+              routerApiNetworks: string[];
               updatedAt: string;
             };
           };
@@ -9724,6 +9734,7 @@ export interface paths {
               interimInterval?: number;
             };
             showUpdates?: boolean;
+            routerApiNetworks?: string[];
             /** @enum {string} */
             status?: 'active' | 'suspended';
             domain?: string | null;
@@ -9769,6 +9780,7 @@ export interface paths {
               };
               radiusId: number | null;
               showUpdates: boolean;
+              routerApiNetworks: string[];
               updatedAt: string;
             };
           };
@@ -11587,10 +11599,12 @@ export interface paths {
             dhcpServers?: string[];
             strictExpired?: boolean;
             createApiUser?: boolean;
+            apiTls?: boolean;
+            allowPlainApi?: boolean;
             fallback?: {
               /** Format: ipv4 */
               ip: string;
-              secret: string;
+              secret?: string;
               /** @default 1812 */
               authPort?: number;
               /** @default 1813 */
@@ -11646,7 +11660,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Setup checklist: script ran, Radius hears the router, API reachable, CoA; plus what the router has */
+    /** Setup checklist (read-only, stored results): script ran, Radius hears the router, API, CoA; what the router has */
     get: {
       parameters: {
         query?: never;
@@ -11675,12 +11689,28 @@ export interface paths {
               }[];
               warnings: string[];
               done: boolean;
-              setup: {
+              waiting: boolean;
+              completedAt: string | null;
+              attempt: {
+                /** @enum {string} */
+                state: 'active' | 'reported' | 'expired';
+                /** @enum {string} */
+                link: 'unused' | 'used' | 'expired';
                 issuedAt: string;
-                expiresAt: string;
+                linkExpiresAt: string;
+                attemptExpiresAt: string;
                 fetchedAt: string | null;
                 reportedAt: string | null;
+                errors: string[];
               } | null;
+              coa: {
+                /** @enum {string} */
+                connectivity: 'verified' | 'failed' | 'unknown';
+                lastOperation: ('ack' | 'nak' | 'timeout') | null;
+                lastAt: string | null;
+                /** @enum {string} */
+                probe: 'none' | 'queued' | 'ack' | 'nak' | 'timeout' | 'error' | 'stale';
+              };
               discovered: {
                 at: string;
                 identity: string | null;
@@ -11699,6 +11729,8 @@ export interface paths {
                 dhcpServers: string[];
                 strictExpired: boolean;
                 createApiUser: boolean;
+                apiTls: boolean;
+                allowPlainApi: boolean;
                 fallbackIp: string | null;
               };
             };
@@ -11724,6 +11756,71 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Re-test the router: API login (saves a working port, never enables or downgrades) and a test CoA from the workers */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              api: {
+                ok: boolean;
+                message: string;
+                step: ('service' | 'allowList' | 'firewall' | 'login') | null;
+                saved: boolean;
+                promoted: boolean;
+              } | null;
+              apiSkipped: string | null;
+              /** @constant */
+              coaProbe: 'queued';
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -11873,6 +11970,8 @@ export interface paths {
             apiSslCertificate: boolean;
             natted: boolean;
             apiEnabledByScript: boolean;
+            /** @default  */
+            errors?: string;
             /** @default [] */
             pools?: string[];
             /** @default [] */

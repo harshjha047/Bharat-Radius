@@ -12,34 +12,44 @@ export interface EgressCheck {
 
 const TTL_MS = 3_600_000;
 
-/** Warns when routers would see the panel connect from an address their allow-lists do not have. */
+/**
+ * Warns when routers would see the panel connect from an address their allow-lists do not have. Off unless
+ * EGRESS_CHECK_URL is set; readers get the cached result and never wait for the outside call (F12).
+ */
 @Injectable()
 export class EgressService implements OnApplicationBootstrap {
   private readonly log = new Logger('egress');
-  private cached: { at: number; v: Promise<EgressCheck> } | null = null;
+  private last: EgressCheck | null = null;
+  private refreshing: Promise<void> | null = null;
+  private refreshedAt = 0;
 
   constructor(@Inject(CONFIG) private readonly config: Config) {}
 
   onApplicationBootstrap() {
-    void this.check().then((c) => {
-      if (c.listed === false)
-        this.log.warn(
-          `outbound IP ${c.ip} is not in ROUTER_API_SOURCE_IPS (${this.config.radiusTarget.apiSourceIps.join(',') || 'empty'}): routers will refuse the API`,
-        );
-    });
+    this.peek();
   }
 
-  check(): Promise<EgressCheck> {
-    if (this.cached && Date.now() - this.cached.at < TTL_MS) return this.cached.v;
-    const v = this.lookup();
-    this.cached = { at: Date.now(), v };
-    return v;
+  /** The cached result (null before the first check); starts a background refresh when stale. */
+  peek(): EgressCheck | null {
+    if (this.config.routerSetup.egressCheckUrl && !this.refreshing && Date.now() - this.refreshedAt > TTL_MS)
+      this.refreshing = this.lookup()
+        .then((v) => {
+          this.last = v;
+          if (v.listed === false)
+            this.log.warn(
+              `outbound IP ${v.ip} is not in ROUTER_API_SOURCE_IPS (${this.config.radiusTarget.apiSourceIps.join(',') || 'empty'}): routers will refuse the API`,
+            );
+        })
+        .finally(() => {
+          this.refreshedAt = Date.now();
+          this.refreshing = null;
+        });
+    return this.last;
   }
 
   private async lookup(): Promise<EgressCheck> {
-    const url = this.config.routerSetup.egressCheckUrl;
+    const url = this.config.routerSetup.egressCheckUrl!;
     const checkedAt = new Date().toISOString();
-    if (!url) return { ip: null, listed: null, checkedAt };
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
       const ip = (await r.text()).trim();

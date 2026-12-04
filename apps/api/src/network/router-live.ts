@@ -13,7 +13,13 @@ import {
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { FieldCrypto } from '@isp/shared';
-import { ScopedDb, type MongoHandle, type NasDeviceDoc, type SubscriberDoc } from '@isp/db-mongo';
+import {
+  ScopedDb,
+  type MongoHandle,
+  type NasDeviceDoc,
+  type SubscriberDoc,
+  type TenantDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { CONFIG, type Config } from '../config.js';
@@ -25,11 +31,13 @@ import { SessionsService } from '../sessions/sessions.js';
 import { NasService } from './nas.js';
 import { RouterOsError, type RouterOsTarget } from './routeros/client.js';
 import { RouterOsPool } from './routeros/pool.js';
+import { DestinationError, DestinationPolicy, type DestinationRule } from './routeros/destination.js';
 import { candidates, diagnose, probe, stepOf } from './routeros/probe.js';
 import { API_USER } from './routeros/setup-script.js';
 
 /** RouterOS interface names: letters, digits and . _ - / @ < > : space (e.g. "ether1", "<pppoe-raj>", "vlan 100"). */
-const ifaceName = z.string().regex(/^[\w.@<>:/ -]{1,64}$/, 'not an interface name');
+export const IFACE_NAME = /^[\w.@<>:/ -]{1,64}$/;
+const ifaceName = z.string().regex(IFACE_NAME, 'not an interface name');
 const apiBody = z.object({
   enabled: z.boolean(),
   /** Default: the router's RADIUS IP. */
@@ -219,7 +227,11 @@ export class RouterLiveService implements OnModuleDestroy {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(NasService) private readonly nasDevices: NasService,
     @Inject(CONFIG) private readonly config: Config,
-  ) {}
+  ) {
+    this.destinations = new DestinationPolicy(config.routerSetup.apiBlockedCidrs, {
+      allowLoopback: config.routerSetup.apiAllowLoopback,
+    });
+  }
 
   onModuleDestroy() {
     this.pool.close();
@@ -230,7 +242,29 @@ export class RouterLiveService implements OnModuleDestroy {
     return this.nasDevices.doc(ctx, id, 'manage');
   }
 
-  private target(n: NasDeviceDoc): RouterOsTarget {
+  private readonly destinations: DestinationPolicy;
+  /** Approved private networks for the router's tenant (read each time: an admin change applies at once). */
+  private async rule(n: NasDeviceDoc): Promise<DestinationRule> {
+    const t = await this.mongo.db
+      .collection<TenantDoc>('tenants')
+      .findOne({ _id: n.tenantId }, { projection: { routerApiNetworks: 1 } });
+    const networks = t?.routerApiNetworks ?? [];
+    return { networks, allowAllPrivate: !networks.length && !n.resellerId };
+  }
+
+  /** The approved IP to connect to for this router (every API connection goes through here). */
+  async destination(n: NasDeviceDoc, host = n.api?.host ?? n.ip): Promise<string> {
+    if (!host) throw new AppError(409, 'CONFLICT', 'The router has no IP address');
+    try {
+      return await this.destinations.resolve(host, await this.rule(n));
+    } catch (e) {
+      if (e instanceof DestinationError)
+        throw new AppError(403, 'FORBIDDEN', e.message, { kind: 'destination', step: null });
+      throw e;
+    }
+  }
+
+  private async target(n: NasDeviceDoc): Promise<RouterOsTarget> {
     if (!n.api?.enabled) {
       throw new AppError(
         409,
@@ -238,10 +272,8 @@ export class RouterLiveService implements OnModuleDestroy {
         'Set up this router’s API login first (Routers → Live → API login)',
       );
     }
-    const host = n.api.host ?? n.ip;
-    if (!host) throw new AppError(409, 'CONFLICT', 'The router has no IP address');
     return {
-      host,
+      host: await this.destination(n),
       port: n.api.port,
       tls: n.api.tls,
       username: n.api.username,
@@ -250,8 +282,9 @@ export class RouterLiveService implements OnModuleDestroy {
   }
 
   private async run(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
+    const target = await this.target(n);
     try {
-      const r = await this.pool.run(`${n._id.toHexString()}:${n.version}`, this.target(n), words, timeoutMs);
+      const r = await this.pool.run(`${n._id.toHexString()}:${n.version}`, target, words, timeoutMs);
       this.noteHealth(n._id, { ok: true });
       return r;
     } catch (e) {
@@ -284,15 +317,19 @@ export class RouterLiveService implements OnModuleDestroy {
   }
 
   /** Every transport at once with the saved login; the saved one first. Closes what it opened. */
+  /**
+   * Tries the transports at once with the given login (closes what it opened). A TLS preference is never answered
+   * with plain: only an admin who allows plain gets plain candidates (F4).
+   */
   async check(
     n: NasDeviceDoc,
     username: string,
     password: string,
     preferred?: { port: number; tls: boolean },
+    host?: string,
   ) {
-    const host = n.api?.host ?? n.ip;
-    if (!host) throw new AppError(409, 'CONFLICT', 'The router has no IP address');
-    const r = await probe(host, username, password, candidates(preferred));
+    const ip = await this.destination(n, host ?? n.api?.host ?? n.ip);
+    const r = await probe(ip, username, password, candidates(preferred));
     r.ok?.conn.close();
     const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
     return {
@@ -300,33 +337,47 @@ export class RouterLiveService implements OnModuleDestroy {
       port: r.ok?.port ?? null,
       tls: r.ok?.tls ?? null,
       step: diag?.step ?? null,
-      message: r.ok ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl' : 'api'})` : diag!.message,
+      kind: diag?.kind ?? null,
+      message: r.ok
+        ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl, encrypted; router identity not verified' : 'api, unencrypted'})`
+        : diag!.message,
       attempts: r.attempts,
     };
   }
 
-  /** Re-tests the saved login on every transport and saves the one that works (status page, after setup). */
-  async heal(n: NasDeviceDoc) {
-    if (!n.api?.password) return null;
+  /**
+   * Setup verification (POST, nas.write, audited): re-tests the saved login and saves a different working port /
+   * TLS only if nobody changed the router meanwhile. Never turns a disabled login on, never downgrades TLS.
+   */
+  async retest(n: NasDeviceDoc) {
+    if (!n.api?.password || !n.api.enabled) return null;
     const c = await this.check(n, n.api.username, this.crypto.decrypt(n.api.password, aad(n._id)), {
       port: n.api.port,
       tls: n.api.tls,
     });
-    const failed = c.attempts.find((a) => a.kind !== 'ok');
     this.noteHealth(
       n._id,
-      c.ok ? { ok: true } : { ok: false, kind: failed?.kind ?? 'offline', message: c.message },
+      c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
     );
-    if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls || !n.api.enabled)) {
-      await this.nasDevices
+    let saved = false;
+    if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls)) {
+      const u = await this.nasDevices
         .raw()
         .updateOne(
-          { _id: n._id },
-          { $set: { 'api.port': c.port!, 'api.tls': c.tls!, 'api.enabled': true }, $inc: { version: 1 } },
+          { _id: n._id, version: n.version, 'api.enabled': true },
+          { $set: { 'api.port': c.port!, 'api.tls': c.tls!, updatedAt: new Date() }, $inc: { version: 1 } },
         );
-      this.pool.forget(n._id.toHexString());
+      saved = u.modifiedCount === 1;
+      if (saved) {
+        this.pool.forget(n._id.toHexString());
+        noteChange({
+          before: { api: { port: n.api.port, tls: n.api.tls } },
+          after: { api: { port: c.port, tls: c.tls } },
+          entityId: n._id,
+        });
+      }
     }
-    return c;
+    return { ...c, saved };
   }
 
   getApi = async (ctx: AuthContext, id: ObjectId): Promise<z.output<typeof apiView>> => {
@@ -369,17 +420,12 @@ export class RouterLiveService implements OnModuleDestroy {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter the API password');
     }
     const password = b.password ?? this.crypto.decrypt(cur.api!.password, aad(id));
+    const host = b.host ?? cur.ip;
+    // A destination the panel may not reach is refused before it is saved (F7).
+    if (b.enabled) await this.destination(cur, host);
     const check =
       b.auto && b.enabled
-        ? await this.check(
-            { ...cur, api: { ...cur.api!, ...(b.host ? { host: b.host } : {}) } },
-            b.username,
-            password,
-            {
-              port: b.port,
-              tls: b.tls,
-            },
-          )
+        ? await this.check(cur, b.username, password, { port: b.port, tls: b.tls }, host)
         : null;
     const api: NonNullable<NasDeviceDoc['api']> = {
       enabled: b.enabled,
@@ -404,13 +450,11 @@ export class RouterLiveService implements OnModuleDestroy {
     );
     if (!u) throw notFound('Router');
     this.pool.forget(id.toHexString());
-    if (check) {
-      const failed = check.attempts.find((a) => a.kind !== 'ok');
+    if (check)
       this.noteHealth(
         id,
-        check.ok ? { ok: true } : { ok: false, kind: failed?.kind ?? 'offline', message: check.message },
+        check.ok ? { ok: true } : { ok: false, kind: check.kind ?? 'offline', message: check.message },
       );
-    }
     noteChange({
       before: { api: cur.api ? { ...cur.api, password: '•' } : null, monitorPorts: cur.monitorPorts },
       after: { api: { ...api, password: '•' }, monitorPorts },
@@ -423,7 +467,7 @@ export class RouterLiveService implements OnModuleDestroy {
         ? {
             ok: check.ok,
             at: new Date().toISOString(),
-            kind: check.ok ? null : (check.attempts.find((a) => a.kind !== 'ok')?.kind ?? null),
+            kind: check.kind,
             step: check.step,
             message: check.ok ? null : check.message,
           }

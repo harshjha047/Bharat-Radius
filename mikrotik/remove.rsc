@@ -12,6 +12,8 @@
 # the panel's read-only API user
 /user remove [find where name="isp-radius-api"]
 :do { /user group remove [find where name="isp-radius-api"] } on-error={}
+# api-ssl keeps working with the certificate until another one is set; remove it by hand if required:
+#   /certificate remove [find name="isp-radius-api"]
 # logging.rsc
 /system logging remove [find where action="isp-archive"]
 /system logging action remove [find where name="isp-archive"]

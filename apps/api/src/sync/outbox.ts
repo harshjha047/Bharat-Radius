@@ -23,6 +23,7 @@ export class Outbox {
     entity: OutboxEntity,
     entityId: ObjectId,
     coa?: OutboxDoc['coa'],
+    extra?: { coaProbe?: true },
   ): Promise<void> {
     const now = new Date();
     await this.mongo.db.collection<OutboxDoc>('outbox').insertOne(
@@ -32,6 +33,7 @@ export class Outbox {
         entity,
         entityId,
         ...(coa ? { coa } : {}),
+        ...(extra?.coaProbe ? { coaProbe: true as const } : {}),
         status: 'pending',
         attempts: 0,
         nextAttemptAt: now,

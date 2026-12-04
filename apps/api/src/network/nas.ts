@@ -21,6 +21,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService, type BranchNet } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { EgressService } from './egress.js';
+import { completedAt, setupState } from './setup-state.js';
 
 /** RouterOS major version; spreadsheets and staff write "v6", "6", "6.49.20" or "RouterOS 7" interchangeably. */
 const routerOsVersion = z.preprocess(
@@ -29,7 +30,9 @@ const routerOsVersion = z.preprocess(
   z.enum(['6', '7']),
 );
 /** No quotes, spaces or backslashes: the secret is pasted into RouterOS scripts. */
-const secret = z.string().regex(/^[A-Za-z0-9!#%+,.:=@_^~-]{8,64}$/, '8-64 characters, no spaces or quotes');
+export const NAS_SECRET = z
+  .string()
+  .regex(/^[A-Za-z0-9!#%+,.:=@_^~-]{8,64}$/, '8-64 characters, no spaces or quotes');
 const ip = z
   .string()
   .trim()
@@ -52,7 +55,7 @@ const fields = {
 const createBody = z.object({
   name: fields.name,
   ip: fields.ip,
-  radiusSecret: secret.optional(),
+  radiusSecret: NAS_SECRET.optional(),
   coaPort: fields.coaPort.default(3799),
   routerOsVersion: fields.routerOsVersion.optional(),
   location: location.optional(),
@@ -67,7 +70,7 @@ const updateBody = z
     location: location.optional(),
     description: fields.description.nullable().optional(),
     status: z.enum(['active', 'disabled']).optional(),
-    radiusSecret: secret.optional(),
+    radiusSecret: NAS_SECRET.optional(),
     rotateSecret: z.literal(true).optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change')
@@ -101,7 +104,9 @@ const nasView = z.object({
   /** Last API call: ok, or the error kind (offline, refused, login …). */
   apiHealth: z.object({ ok: z.boolean(), at: z.string(), kind: z.string().nullable() }).nullable(),
   /** none: never set up from the panel · pending: link issued, no report yet · done: the script reported back. */
-  setupState: z.enum(['none', 'pending', 'done']),
+  setupState: z.enum(['none', 'pending', 'done', 'expired']),
+  /** Last time the router was set up from the panel (kept when a new link is issued). */
+  setupCompletedAt: z.string().nullable(),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
   routerOsBuild: z.string().nullable(),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
@@ -132,7 +137,8 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
   apiHealth: n.apiHealth
     ? { ok: n.apiHealth.ok, at: n.apiHealth.at.toISOString(), kind: n.apiHealth.kind ?? null }
     : null,
-  setupState: n.setup?.reportedAt ? 'done' : n.setup ? 'pending' : 'none',
+  setupState: setupState(n.setup),
+  setupCompletedAt: completedAt(n.setup)?.toISOString() ?? null,
   routerOsBuild: n.discovered?.version ?? null,
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
   owner: o.owner ?? null,
@@ -255,7 +261,9 @@ export class NasService {
     }
     if (q.needsSetup !== undefined) {
       (f.$and ??= []).push(
-        q.needsSetup ? { 'setup.reportedAt': { $exists: false } } : { 'setup.reportedAt': { $exists: true } },
+        q.needsSetup
+          ? { 'setup.completedAt': { $exists: false }, 'setup.reportedAt': { $exists: false } }
+          : { $or: [{ 'setup.completedAt': { $exists: true } }, { 'setup.reportedAt': { $exists: true } }] },
       );
     }
     if (q.resellerId && !b) {
@@ -419,9 +427,10 @@ export class NasController {
     permission: 'nas.read',
     response: radiusTarget,
   })
-  async target() {
-    const e = await this.egress.check();
-    return { ...this.config.radiusTarget, egress: { ip: e.ip, listed: e.listed } };
+  target() {
+    // Cached and refreshed in the background: never waits on the third-party check (F12).
+    const e = this.egress.peek();
+    return { ...this.config.radiusTarget, egress: { ip: e?.ip ?? null, listed: e?.listed ?? null } };
   }
 
   @Get()

@@ -22,6 +22,7 @@ import {
 } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { Outbox } from '../sync/outbox.js';
+import { parseCidr } from './routeros/destination.js';
 
 const rate = z.string().regex(/^\d+[kM]?\/\d+[kM]?$/, 'must look like 256k/256k');
 const address = z.object({
@@ -58,6 +59,16 @@ const ownFields = {
   radius: radius.partial().optional(),
   /** Sidebar Updates banner for everyone in this ISP's panels. */
   showUpdates: z.boolean().optional(),
+  /** Private networks (CIDR) the panel may reach router APIs in: VPN / management LANs. [] = none approved. */
+  routerApiNetworks: z
+    .array(
+      z
+        .string()
+        .trim()
+        .refine((c) => !!parseCidr(c), 'not a CIDR, e.g. 10.20.0.0/16'),
+    )
+    .max(50)
+    .optional(),
 };
 const nonEmpty = (b: object) => Object.keys(b).length > 0;
 const ownUpdate = z.object(ownFields).refine(nonEmpty, 'nothing to change');
@@ -101,6 +112,7 @@ const tenantView = z.object({
   radius,
   radiusId: z.number().nullable(),
   showUpdates: z.boolean(),
+  routerApiNetworks: z.array(z.string()),
   updatedAt: z.string(),
 });
 
@@ -118,6 +130,7 @@ const toView = (t: TenantDoc & { radiusId?: number }): z.output<typeof tenantVie
   radius: { ...t.radius, expiredMode: t.radius.expiredMode ?? 'reject' },
   radiusId: t.radiusId ?? null,
   showUpdates: t.ui?.showUpdates === true,
+  routerApiNetworks: t.routerApiNetworks ?? [],
   updatedAt: t.updatedAt.toISOString(),
 });
 
@@ -210,6 +223,8 @@ export class TenantsService {
     else if (b.domain) set['branding.domain'] = b.domain;
     if (b.radius) for (const [k, v] of Object.entries(compact(b.radius))) set[`radius.${k}`] = v;
     if (b.showUpdates !== undefined) set['ui.showUpdates'] = b.showUpdates;
+    if ('routerApiNetworks' in b && b.routerApiNetworks !== undefined)
+      set.routerApiNetworks = [...new Set(b.routerApiNetworks)];
 
     const updated = await this.outbox.tx(async (session) => {
       const u = await this.col(ctx).findOneAndUpdate(

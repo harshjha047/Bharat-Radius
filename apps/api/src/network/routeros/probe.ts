@@ -15,28 +15,28 @@ export type ApiStep = 'service' | 'allowList' | 'firewall' | 'login';
 
 export interface Diagnosis {
   step: ApiStep;
+  /** Error kind of the attempt the diagnosis rests on. */
+  kind: RouterOsErrorKind;
   message: string;
 }
 
-const DEFAULTS: Transport[] = [
-  { port: 8728, tls: false },
-  { port: 8729, tls: true },
-];
-
-/** The saved/typed transport first, then both standard ports; a custom port is tried plain and TLS. */
+/**
+ * Encrypted first. tls: true (or unset) = api-ssl only: the given port and 8729, never plain (F4). tls: false = the
+ * admin allows plain: TLS candidates still come first, then the given port and 8728 plain.
+ */
 export function candidates(preferred?: Partial<Transport>): Transport[] {
   const out: Transport[] = [];
   const add = (t: Transport) => {
     if (!out.some((x) => x.port === t.port && x.tls === t.tls)) out.push(t);
   };
-  if (preferred?.port) {
-    if (preferred.tls !== undefined) add({ port: preferred.port, tls: preferred.tls });
-    if (preferred.port !== 8728 && preferred.port !== 8729) {
-      add({ port: preferred.port, tls: false });
-      add({ port: preferred.port, tls: true });
-    }
+  const port = preferred?.port;
+  const custom = port && port !== 8728 && port !== 8729 ? port : null;
+  if (port === 8729 || custom || preferred?.tls !== false) add({ port: custom ?? 8729, tls: true });
+  add({ port: 8729, tls: true });
+  if (preferred?.tls === false) {
+    if (custom) add({ port: custom, tls: false });
+    add({ port: 8728, tls: false });
   }
-  DEFAULTS.forEach(add);
   return out;
 }
 
@@ -83,12 +83,14 @@ export function diagnose(attempts: Attempt[], sourceIps: readonly string[] = [])
   if (login.length)
     return {
       step: 'login',
+      kind: 'login',
       message: `The router answered on port ${login[0]!.port} (${svc(login[0]!)}) but refused the login: check the user name and password, and that the user’s group has the api and read policies.`,
     };
   const refused = has('refused');
   if (refused.length)
     return {
       step: 'allowList',
+      kind: 'refused',
       message: `The router’s ${svc(refused[0]!)} service on port ${refused[0]!.port} does not allow this server. Add ${allow(sourceIps)} to IP → Services → ${svc(refused[0]!)} → Available From (keep the entries already there).`,
     };
   const tls = has('tls');
@@ -96,15 +98,22 @@ export function diagnose(attempts: Attempt[], sourceIps: readonly string[] = [])
   if (tls.length)
     return {
       step: 'service',
+      kind: 'tls',
       message: `api-ssl answers on port ${tls[0]!.port} but has no usable certificate. Turn on the plain api service (IP → Services → api) or give api-ssl a certificate.`,
     };
   if (closed.length)
     return {
       step: 'service',
-      message: `Nothing listens on port ${closed.map((a) => a.port).join(' or ')}: turn on IP → Services → api (port 8728), or enter the port your router uses under Advanced.`,
+      kind: 'portClosed',
+      message: `Nothing listens on port ${closed.map((a) => a.port).join(' or ')}: ${
+        closed.some((a) => !a.tls)
+          ? 'turn on IP → Services → api-ssl (8729, with a certificate) or api (8728)'
+          : 'turn on IP → Services → api-ssl (port 8729, with a certificate), or allow the unencrypted api'
+      }, or enter the port your router uses under Advanced.`,
     };
   return {
     step: 'firewall',
+    kind: 'offline',
     message: `No answer on port ${[...new Set(attempts.map((a) => a.port))].join(' or ')}. The router’s firewall drops this server (allow ${allow(sourceIps)} to the API port in IP → Firewall → Filter, input chain), the address is wrong, or the router is offline.`,
   };
 }

@@ -1260,6 +1260,16 @@ const routerSetup: Migration = {
   },
 };
 
+/** Router setup checklist: latest CoA results per router. */
+const coaByNas: Migration = {
+  id: '023_coa_log_by_nas',
+  async up(db) {
+    await ensureIndexes(db, 'coa_log', [
+      { key: { tenantId: 1, nasIp: 1, createdAt: -1 }, name: 'tenant_nas_time' },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1283,4 +1293,5 @@ export const MIGRATIONS: readonly Migration[] = [
   planSelection,
   integrations,
   routerSetup,
+  coaByNas,
 ];

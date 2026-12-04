@@ -36,6 +36,8 @@ export async function startHarness(over: Record<string, string> = {}): Promise<H
     PUBLIC_BASE_URL: ORIGIN,
     SESSION_CACHE_TTL_MS: '0',
     LOG_LEVEL: 'fatal',
+    // The fake router listens on 127.0.0.1; production never allows loopback.
+    ROUTER_API_ALLOW_LOOPBACK: 'true',
     ...(process.env.RADIUS_DB_URL ? { RADIUS_DB_URL: process.env.RADIUS_DB_URL } : {}),
     ...over,
   });

@@ -88,12 +88,16 @@ export class OutboxWorker {
   }
 
   /** Writes the entity to PostgreSQL, then sends the strongest CoA any of the settled rows asked for. */
-  private async run(row: OutboxDoc, coa: CoaAction | undefined): Promise<string> {
+  private async run(row: OutboxDoc, coa: CoaAction | undefined, coaProbe = false): Promise<string> {
     switch (row.entity) {
       case 'tenant':
         return this.sync.tenant(row.entityId);
-      case 'nas':
-        return this.sync.nas(row.entityId);
+      case 'nas': {
+        const r = await this.sync.nas(row.entityId);
+        // Setup verification: a test CoA from here, the same path and source address as real CoA.
+        if (coaProbe && this.coa && r === 'synced') await this.coa.probeNas(row.entityId);
+        return r;
+      }
       case 'plan': {
         const r = await this.sync.plan(row.entityId);
         if (coa && this.coa) await this.coa.forPlan(row.tenantId, row.entityId.toHexString(), coa.reason);
@@ -116,11 +120,15 @@ export class OutboxWorker {
     const siblings = await this.outbox
       .find(
         { entity: row.entity, entityId: row.entityId, status: 'pending', _id: { $ne: row._id } },
-        { projection: { _id: 1, coa: 1 } },
+        { projection: { _id: 1, coa: 1, coaProbe: 1 } },
       )
       .toArray();
     try {
-      const result = await this.run(row, strongest([row.coa, ...siblings.map((x) => x.coa)]));
+      const result = await this.run(
+        row,
+        strongest([row.coa, ...siblings.map((x) => x.coa)]),
+        !!row.coaProbe || siblings.some((x) => x.coaProbe),
+      );
       const done = {
         $set: { status: 'done' as const, doneAt: new Date() },
         $unset: { lockedUntil: '' as const, lastError: '' as const },
