@@ -4648,7 +4648,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 52,
+                    "maxItems": 54,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -4678,7 +4678,8 @@
                         "subscribers.delete",
                         "subscribers.export",
                         "wallets.refund",
-                        "tickets.assign"
+                        "tickets.assign",
+                        "plans.write"
                       ]
                     }
                   },
@@ -5376,7 +5377,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 52,
+                    "maxItems": 54,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -5406,7 +5407,8 @@
                         "subscribers.delete",
                         "subscribers.export",
                         "wallets.refund",
-                        "tickets.assign"
+                        "tickets.assign",
+                        "plans.write"
                       ]
                     }
                   },

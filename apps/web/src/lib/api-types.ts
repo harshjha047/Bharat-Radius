@@ -2437,6 +2437,7 @@ export interface paths {
               | 'subscribers.export'
               | 'wallets.refund'
               | 'tickets.assign'
+              | 'plans.write'
             )[];
             owner?: {
               /** Format: email */
@@ -2731,6 +2732,7 @@ export interface paths {
               | 'subscribers.export'
               | 'wallets.refund'
               | 'tickets.assign'
+              | 'plans.write'
             )[];
             importEnabled?: boolean;
           };
