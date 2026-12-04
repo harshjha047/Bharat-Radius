@@ -361,10 +361,11 @@ describe('outbox → RADIUS', () => {
   });
 
   it('setup check: a test CoA reaches the router from the worker; result on the router (ack/nak = reachable)', async () => {
-    const nasDev = await startFakeNas('Router-Secret-12345', 'nak');
+    // Its own loopback address: router IPs are unique and 127.0.0.1 belongs to another test's router.
+    const nasDev = await startFakeNas('Router-Secret-12345', 'nak', '127.0.0.3');
     try {
       const t = await tenant();
-      const n = await nas(t, '127.0.0.1');
+      const n = await nas(t, '127.0.0.3');
       const col = db.collection<NasDeviceDoc>('nas_devices');
       await col.updateOne({ _id: n }, { $set: { coaPort: nasDev.port, coaProbe: { requestedAt: now() } } });
       await db.collection<OutboxDoc>('outbox').insertOne({
@@ -387,7 +388,7 @@ describe('outbox → RADIUS', () => {
       expect(
         await db
           .collection('coa_log')
-          .countDocuments({ nasIp: '127.0.0.1', username: 'isp-radius-coa-check' }),
+          .countDocuments({ nasIp: '127.0.0.3', username: 'isp-radius-coa-check' }),
       ).toBe(0);
     } finally {
       await nasDev.close();

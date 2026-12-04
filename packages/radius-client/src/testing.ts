@@ -12,7 +12,7 @@ export interface Received {
 }
 
 /** Minimal RFC 5176 Dynamic Authorization Server, like a MikroTik on UDP 3799. */
-export async function startFakeNas(secret: string, behaviour: Behaviour) {
+export async function startFakeNas(secret: string, behaviour: Behaviour, host = '127.0.0.1') {
   const sock = dgram.createSocket('udp4');
   const received: Received[] = [];
   let dropped = 0;
@@ -71,7 +71,7 @@ export async function startFakeNas(secret: string, behaviour: Behaviour) {
     auth.copy(resp, 4);
     sock.send(resp, rinfo.port, rinfo.address);
   });
-  await new Promise<void>((r) => sock.bind(0, '127.0.0.1', () => r()));
+  await new Promise<void>((r) => sock.bind(0, host, () => r()));
   return {
     port: sock.address().port,
     received,
