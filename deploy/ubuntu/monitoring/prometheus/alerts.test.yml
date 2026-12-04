@@ -305,3 +305,42 @@ tests:
         alertname: DiskReserveReleased
         exp_alerts: []
 
+
+  - interval: 1m
+    input_series:
+      - series: 'isp_standby_pg_connected'
+        values: '1 1 0 0 0 0 0 0 0'
+      - series: 'isp_standby_pg_replay_lag_seconds'
+        values: '0 0 90 90 90 90 90 90 90'
+      - series: 'isp_standby_mongo_configured'
+        values: '0 0 1 1 1 1 1 1 1'
+      - series: 'isp_standby_mongo_ok'
+        values: '0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: StandbyPgDisconnected
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StandbyPgDisconnected
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'Standby is not streaming the RADIUS database: failover would serve stale data'
+              runbook: docs/runbooks/standby.md
+      - eval_time: 7m
+        alertname: StandbyPgLag
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'Standby RADIUS database is 1m 30s behind'
+              runbook: docs/runbooks/standby.md
+      - eval_time: 1m
+        alertname: StandbyMongoUnhealthy
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StandbyMongoUnhealthy
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: 'Standby MongoDB member is not SECONDARY: panel data is not being copied'
+              runbook: docs/runbooks/standby.md

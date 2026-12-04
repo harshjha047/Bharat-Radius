@@ -54,6 +54,8 @@ parse() {
 
 if [[ $MODE == parse ]]; then parse; exit 0; fi
 [[ $MODE == ingest ]] || { echo "usage: $0 <instance> [parse]" >&2; exit 2; }
+# Read-only replica: radius_events cannot be written here.
+[[ "$(runuser -u postgres -- psql -XtAc "SELECT pg_is_in_recovery()" 2>/dev/null)" != t ]] || exit 0
 
 install -d -m 0700 "$STATE_DIR"
 TMP="$(mktemp)"; trap 'rm -f "$TMP"' EXIT

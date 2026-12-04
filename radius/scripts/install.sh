@@ -7,6 +7,9 @@
 #   PG_VER: PostgreSQL major. Default: the existing cluster, else the Ubuntu release's own (24.04: 16, 26.04: 18).
 #   PG_SHARED_BUFFERS / PG_EFFECTIVE_CACHE_SIZE: default 1GB / 3GB (sized for the shared 8 GB VPS).
 #   WINDOWS_IP: remote app host (Windows plan); app roles + replication may connect from there over TLS.
+#   STANDBY_PEER: WireGuard address of the standby (deploy/ubuntu/standby); it may stream replication over TLS (slot "standby").
+#   RADIUS_ROLE: primary (default) or standby. On a standby that is already a replica, databases, roles and migrations are
+#     skipped (they arrive from the primary) and accounting the replica cannot store is spooled to disk.
 # Never touches GenieACS; never enables a firewall (adds rules only if ufw is already active).
 set -Eeuo pipefail
 
@@ -17,13 +20,15 @@ SETTINGS=/etc/isp-radius/install.env
 if [[ -r $SETTINGS ]]; then
   while IFS='=' read -r k v; do
     case "$k" in
-      WINDOWS_IP|APP_SUBNET|PG_TLS_HOSTNAME|PG_TLS_IP|PG_VER|PG_SHARED_BUFFERS|PG_EFFECTIVE_CACHE_SIZE)
+      WINDOWS_IP|APP_SUBNET|PG_TLS_HOSTNAME|PG_TLS_IP|PG_VER|PG_SHARED_BUFFERS|PG_EFFECTIVE_CACHE_SIZE|STANDBY_PEER|RADIUS_ROLE)
         [[ -v $k ]] || printf -v "$k" '%s' "$v" ;;
     esac
   done <"$SETTINGS"
 fi
 WINDOWS_IP="${WINDOWS_IP:-}"
 APP_SUBNET="${APP_SUBNET:-}"
+STANDBY_PEER="${STANDBY_PEER:-}"
+RADIUS_ROLE="${RADIUS_ROLE:-primary}"
 PG_TLS_HOSTNAME="${PG_TLS_HOSTNAME:-$(hostname -f 2>/dev/null || hostname)}"
 PG_TLS_IP="${PG_TLS_IP:-}"
 PG_SHARED_BUFFERS="${PG_SHARED_BUFFERS:-1GB}"
@@ -51,6 +56,8 @@ esac
 if [[ -n "$WINDOWS_IP" ]]; then
   [[ "$WINDOWS_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "WINDOWS_IP must be an IPv4 address"
 fi
+[[ -z "$STANDBY_PEER" || "$STANDBY_PEER" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "STANDBY_PEER must be an IPv4 address"
+[[ "$RADIUS_ROLE" == primary || "$RADIUS_ROLE" == standby ]] || die "RADIUS_ROLE must be primary or standby"
 if [[ -n "$APP_SUBNET" ]]; then
   [[ "$APP_SUBNET" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]] || die "APP_SUBNET must be an IPv4 CIDR"
   # A host address inside APP_SUBNET would let that network reach PostgreSQL and the exporters (pg_hba + ufw trust it).
@@ -144,6 +151,7 @@ fi
 # ---------------------------------------------------------------- TLS for PostgreSQL
 TLS_DIR="$ETC_DIR/tls"
 install -d -m 0755 "$TLS_DIR"
+CERT_BEFORE="$(sha256sum "$TLS_DIR/server.crt" 2>/dev/null || true)"
 if [[ ! -s "$TLS_DIR/ca.crt" ]]; then
   log "creating PostgreSQL CA"
   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=isp-radius-ca" \
@@ -165,7 +173,9 @@ chown postgres:postgres "$TLS_DIR/server.key" "$TLS_DIR/server.crt"; chmod 0600 
 # ---------------------------------------------------------------- PostgreSQL config
 PGCONF=/etc/postgresql/$PG_VER/main
 log "writing PostgreSQL tuning and pg_hba"
-LISTEN="localhost"; [[ -n "$WINDOWS_IP$APP_SUBNET" ]] && LISTEN="*"
+LISTEN="localhost"; [[ -n "$WINDOWS_IP$APP_SUBNET$STANDBY_PEER" ]] && LISTEN="*"
+conf_sum() { { cat "$PGCONF/conf.d/isp-radius.conf" "$@" 2>/dev/null || true; } | sha256sum; }
+CONF_BEFORE="$(conf_sum)"; HBA_BEFORE="$(conf_sum "$PGCONF/pg_hba.conf")"
 cat >"$PGCONF/conf.d/isp-radius.conf" <<EOF
 # Managed by isp-platform install.sh. PostgreSQL $PG_VER.
 listen_addresses = '$LISTEN'
@@ -213,20 +223,34 @@ HBA="$PGCONF/pg_hba.conf"
     echo "hostssl radius_staging  app_radius_staging  $WINDOWS_IP/32  scram-sha-256"
     echo "hostssl replication     replicator          $WINDOWS_IP/32  scram-sha-256"
   fi
+  [[ -z "$STANDBY_PEER" ]] || echo "hostssl replication     replicator          $STANDBY_PEER/32  scram-sha-256"
   echo "# END isp-radius"
   sed '/^# BEGIN isp-radius/,/^# END isp-radius/d' "$HBA"
 } >"$HBA.new"
 mv "$HBA.new" "$HBA"; chown postgres:postgres "$HBA"; chmod 0640 "$HBA"
 
+# Restart only when the server config changed (or PostgreSQL is down); a pg_hba or certificate change is a reload, so
+# a rerun that just adds an address does not cut the RADIUS hot path.
+if [[ "$(conf_sum)" != "$CONF_BEFORE" ]] || ! runuser -u postgres -- pg_isready -q; then PG_ACTION=restart
+elif [[ "$(conf_sum "$HBA")" != "$HBA_BEFORE" || "$(sha256sum "$TLS_DIR/server.crt")" != "$CERT_BEFORE" ]]; then PG_ACTION=reload
+else PG_ACTION=none; fi
+log "PostgreSQL: $PG_ACTION"
 if ((HAS_SYSTEMD)); then
   systemctl enable -q postgresql
-  systemctl restart postgresql@$PG_VER-main
+  [[ $PG_ACTION == none ]] || systemctl "$PG_ACTION" postgresql@$PG_VER-main
 else
-  pg_ctlcluster $PG_VER main restart 2>/dev/null || pg_ctlcluster $PG_VER main start
+  case $PG_ACTION in
+    restart) pg_ctlcluster $PG_VER main restart 2>/dev/null || pg_ctlcluster $PG_VER main start ;;
+    reload) pg_ctlcluster $PG_VER main reload ;;
+  esac
 fi
 for _ in $(seq 1 30); do runuser -u postgres -- pg_isready -q && break; sleep 1; done
+IN_RECOVERY="$(runuser -u postgres -- psql -XtAc "SELECT pg_is_in_recovery()")"
 
 # ---------------------------------------------------------------- databases, roles, schema
+if [[ $IN_RECOVERY == t ]]; then
+  log "read-only replica: databases, roles and migrations come from the primary; skipped"
+else
 . "$ETC_DIR/replication.env"
 psql_su -d postgres <<SQL
 DO \$\$ BEGIN
@@ -238,6 +262,9 @@ ALTER ROLE replicator PASSWORD '$REPLICATOR_PASSWORD';
 SQL
 if [[ -n "$WINDOWS_IP" ]]; then
   psql_su -d postgres -c "SELECT pg_create_physical_replication_slot('windows_standby') WHERE NOT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = 'windows_standby')" >/dev/null
+fi
+if [[ -n "$STANDBY_PEER" ]]; then
+  psql_su -d postgres -c "SELECT pg_create_physical_replication_slot('standby') WHERE NOT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = 'standby')" >/dev/null
 fi
 
 for inst in "${INSTANCES[@]}"; do
@@ -270,6 +297,7 @@ SQL
   psql_su -d postgres -v role="$FR_ROLE" -v key="$RADIUS_PW_KEY" <<<"ALTER ROLE :\"role\" SET app.pw_key = :'key';"
   psql_su -d "$DB" -c "SELECT radius_ensure_partitions(1)" >/dev/null
 done
+fi
 
 # ---------------------------------------------------------------- FreeRADIUS
 install -d -m 0755 "$OPT_DIR"
@@ -278,8 +306,10 @@ rm -rf "$OPT_DIR/scripts" "$OPT_DIR/sql"
 cp -r "$SRC_DIR/scripts" "$SRC_DIR/sql" "$OPT_DIR/"
 chmod 0755 "$OPT_DIR"/scripts/*.sh "$OPT_DIR"/scripts/*.py
 
+if [[ $RADIUS_ROLE == standby ]]; then ACCT_SPOOL=isp_acct_spool; ACCT_ON_FAIL=""; else ACCT_SPOOL=""; ACCT_ON_FAIL=do_not_respond; fi
 render() { sed -e "s|@DB_NAME@|$DB|g" -e "s|@FR_ROLE@|$FR_ROLE|g" -e "s|@AUTH_PORT@|$AUTH_PORT|g" \
-               -e "s|@ACCT_PORT@|$ACCT_PORT|g" -e "s|@STATUS_PORT@|$STATUS_PORT|g" "$1" >"$2"; }
+               -e "s|@ACCT_PORT@|$ACCT_PORT|g" -e "s|@STATUS_PORT@|$STATUS_PORT|g" \
+               -e "s|@ACCT_SPOOL@|$ACCT_SPOOL|g" -e "s|@ACCT_ON_FAIL@|$ACCT_ON_FAIL|g" "$1" >"$2"; }
 
 set_conf() { # file key value  (first occurrence, keeps indentation)
   sed -i -E "0,/^([[:space:]]*)#?[[:space:]]*$2[[:space:]]*=.*/s##\1$2 = $3#" "$1"
@@ -310,10 +340,16 @@ for inst in "${INSTANCES[@]}"; do
   render "$SRC_DIR/freeradius/sites/isp" "$RADDB/sites-available/isp"
   render "$SRC_DIR/freeradius/sites/status" "$RADDB/sites-available/status"
   install -m 0640 "$SRC_DIR/freeradius/clients.conf" "$RADDB/clients.conf"
-  rm -f "$RADDB"/sites-enabled/* "$RADDB/mods-enabled/eap"
+  install -m 0640 "$SRC_DIR/freeradius/mods/isp_acct_spool" "$RADDB/mods-available/isp_acct_spool"
+  rm -f "$RADDB"/sites-enabled/* "$RADDB/mods-enabled/eap" "$RADDB/mods-enabled/isp_acct_spool"
   ln -sf ../sites-available/isp "$RADDB/sites-enabled/isp"
   ln -sf ../sites-available/status "$RADDB/sites-enabled/status"
   ln -sf ../mods-available/sql "$RADDB/mods-enabled/sql"
+  if [[ $RADIUS_ROLE == standby ]]; then
+    ln -sf ../mods-available/isp_acct_spool "$RADDB/mods-enabled/isp_acct_spool"
+    logdir=/var/log/freeradius; [[ $inst == staging ]] && logdir=/var/log/freeradius-staging
+    install -d -o freerad -g freerad -m 0700 "$logdir/radacct" "$logdir/radacct/isp-spool"
+  fi
   chown -R root:freerad "$RADDB"; find "$RADDB" -type f -exec chmod 0640 {} +; find "$RADDB" -type d -exec chmod 0750 {} +
   chmod 0755 "$RADDB" "$(dirname "$RADDB")"
 
@@ -390,7 +426,8 @@ fi
 
 # $ETC_DIR was created 0755 above so PostgreSQL can reach tls/; never re-mode it here.
 printf '%s=%s\n' WINDOWS_IP "$WINDOWS_IP" APP_SUBNET "$APP_SUBNET" PG_TLS_HOSTNAME "$PG_TLS_HOSTNAME" PG_TLS_IP "$PG_TLS_IP" \
-  PG_VER "$PG_VER" PG_SHARED_BUFFERS "$PG_SHARED_BUFFERS" PG_EFFECTIVE_CACHE_SIZE "$PG_EFFECTIVE_CACHE_SIZE" >"$SETTINGS"
+  PG_VER "$PG_VER" PG_SHARED_BUFFERS "$PG_SHARED_BUFFERS" PG_EFFECTIVE_CACHE_SIZE "$PG_EFFECTIVE_CACHE_SIZE" \
+  STANDBY_PEER "$STANDBY_PEER" RADIUS_ROLE "$RADIUS_ROLE" >"$SETTINGS"
 chmod 0600 "$SETTINGS"; chown root:root "$SETTINGS"
-log "settings saved to $SETTINGS (PostgreSQL $PG_VER, APP_SUBNET=${APP_SUBNET:-none}, TLS name $PG_TLS_HOSTNAME${PG_TLS_IP:+, $PG_TLS_IP})"
+log "settings saved to $SETTINGS (PostgreSQL $PG_VER, role $RADIUS_ROLE, APP_SUBNET=${APP_SUBNET:-none}, standby ${STANDBY_PEER:-none}, TLS name $PG_TLS_HOSTNAME${PG_TLS_IP:+, $PG_TLS_IP})"
 log "done. App credentials: $ETC_DIR/<instance>.app.env; CA: $TLS_DIR/ca.crt (never email or paste them)."

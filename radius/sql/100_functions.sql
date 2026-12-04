@@ -86,7 +86,8 @@ BEGIN
 
   -- Simultaneous-use: only sessions heard from within 3 interim periods count, so a crashed router cannot lock users out.
   -- Not for static IP: one MAC is one device, and a DHCP lease renewal re-asks while its session is still open.
-  IF v_reason IS NULL AND s.conn_type <> 'static' AND (
+  -- Not on a standby: its radacct stops at the primary's failure, so a user re-dialling would match their own old session.
+  IF v_reason IS NULL AND s.conn_type <> 'static' AND NOT pg_is_in_recovery() AND (
        SELECT count(*)
          FROM radacct a
         WHERE a.tenant_id = s.tid AND a.username = s.uname AND a.acctstoptime IS NULL

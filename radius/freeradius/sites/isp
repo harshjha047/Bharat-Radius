@@ -62,7 +62,10 @@ server isp {
 	accounting {
 		sql
 		if (fail || noop) {
-			do_not_respond
+			# Primary: stay silent so the router retries or fails over. Standby (read-only replica): spool to disk
+			# and acknowledge; promote replays the spool.
+			@ACCT_SPOOL@
+			@ACCT_ON_FAIL@
 		}
 	}
 
