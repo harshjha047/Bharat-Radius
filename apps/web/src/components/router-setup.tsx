@@ -9,13 +9,14 @@ import {
   SquareTerminal,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CopyButton, Field } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorText, unwrap } from '@/lib/api';
+import { useCan } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 type StepState = 'ok' | 'pending' | 'warn' | 'fail' | 'skip';
@@ -55,24 +56,56 @@ export function CodeBox({ value, label, rows = 3 }: { value: string; label: stri
   );
 }
 
-const useStatus = (id: string, live: boolean) =>
-  useQuery({
+const POLL_LIMIT_MS = 30 * 60_000;
+
+/**
+ * Polls only while something is expected to change (attempt running, test CoA queued), backing off 3 s → 10 s → 30 s,
+ * and stops after 30 minutes or when the dialog / page closes (F6).
+ */
+const useStatus = (id: string, live: boolean) => {
+  const started = useRef<number | null>(null);
+  useEffect(() => {
+    started.current = live ? Date.now() : null;
+  }, [live]);
+  return useQuery({
     queryKey: ['nas', id, 'setup-status'],
     queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/setup/status', { params: { path: { id } } })),
-    // Poll while the install is running; stop once Radius has heard the router.
-    refetchInterval: (q) => (live && !q.state.data?.done ? 3000 : false),
+    refetchInterval: (q) => {
+      if (!live) return false;
+      if (q.state.data && !q.state.data.waiting) return false;
+      const t = started.current === null ? 0 : Date.now() - started.current;
+      return t > POLL_LIMIT_MS ? false : t < 120_000 ? 3000 : t < 600_000 ? 10_000 : 30_000;
+    },
     refetchIntervalInBackground: false,
   });
+};
+
+/** Re-test (nas.write): API with the saved / script-made login, and a test CoA from the workers. */
+export function useVerify(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/setup/verify', { params: { path: { id } } })),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['nas', id], exact: false }),
+  });
+}
 
 /** Script ran · Radius hears the router · API reachable · CoA; with what the router reported. */
 export function SetupChecklist({ id, live = false }: { id: string; live?: boolean }) {
-  const q = useStatus(id, live);
+  const can = useCan();
+  const [polling, setPolling] = useState(live);
+  const q = useStatus(id, live || polling);
   const qc = useQueryClient();
-  const reported = q.data?.setup?.reportedAt;
+  const verify = useVerify(id);
+  const reported = q.data?.attempt?.reportedAt ?? null;
+  const seen = useRef(reported);
   useEffect(() => {
-    // The report changes the router's API login, version and dashboard ports.
-    if (reported) void qc.invalidateQueries({ queryKey: ['nas', id], exact: false });
-  }, [reported, id, qc]);
+    // The report changes the router's API login, version and ports; test the API and CoA once, right away.
+    if (!reported || reported === seen.current) return;
+    seen.current = reported;
+    void qc.invalidateQueries({ queryKey: ['nas', id], exact: false });
+    if (live && can('nas.write')) verify.mutate();
+  }, [reported, id, qc, live, can, verify]);
   if (q.isError) return <p className="text-sm text-danger-text">{errorText(q.error)}</p>;
   if (!q.data) return <Skeleton className="h-40 w-full" />;
   const s = q.data;
@@ -118,6 +151,26 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           <span>{d.pools.length} IP pools</span>
           {d.pppoeInterfaces.length ? <span>PPPoE on {d.pppoeInterfaces.join(', ')}</span> : null}
         </p>
+      ) : null}
+      {can('nas.write') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={verify.isPending}
+            onClick={() => {
+              setPolling(true);
+              verify.mutate();
+            }}
+          >
+            Re-test router
+          </Button>
+          {verify.error ? <span className="text-xs text-danger-text">{errorText(verify.error)}</span> : null}
+          {verify.data?.api?.promoted ? (
+            <span className="text-xs text-success-text">The login the setup created is now in use.</span>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -204,6 +257,8 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
     dhcpServers: string[];
     strictExpired: boolean;
     createApiUser: boolean;
+    apiTls: boolean;
+    allowPlainApi: boolean;
     fallbackIp: string;
     fallbackSecret: string;
   } | null>(null);
@@ -214,12 +269,15 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         dhcpServers: saved?.dhcpServers ?? [],
         strictExpired: saved?.strictExpired ?? false,
         createApiUser: saved?.createApiUser ?? true,
+        apiTls: saved?.apiTls ?? true,
+        allowPlainApi: saved?.allowPlainApi ?? false,
         fallbackIp: saved?.fallbackIp ?? '',
         fallbackSecret: '',
       },
     [opts, saved],
   );
   const set = (p: Partial<typeof o>) => setOpts({ ...o, ...p });
+  const fallbackNeedsSecret = !!o.fallbackIp && o.fallbackIp !== saved?.fallbackIp && !o.fallbackSecret;
   const issue = useMutation({
     meta: { silent: true },
     mutationFn: () =>
@@ -231,9 +289,19 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             dhcpServers: o.dhcpServers,
             strictExpired: o.strictExpired,
             createApiUser: o.createApiUser,
-            ...(o.fallbackIp && o.fallbackSecret
-              ? { fallback: { ip: o.fallbackIp, secret: o.fallbackSecret, authPort: 1812, acctPort: 1813 } }
-              : !o.fallbackIp && saved?.fallbackIp
+            apiTls: o.apiTls,
+            allowPlainApi: o.allowPlainApi,
+            // Every fallback change is sent; the server keeps the saved secret only for the same IP (F11).
+            ...(o.fallbackIp
+              ? {
+                  fallback: {
+                    ip: o.fallbackIp,
+                    ...(o.fallbackSecret ? { secret: o.fallbackSecret } : {}),
+                    authPort: 1812,
+                    acctPort: 1813,
+                  },
+                }
+              : saved?.fallbackIp
                 ? { fallback: null }
                 : {}),
           },
@@ -248,7 +316,8 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
     const url = URL.createObjectURL(new Blob([r.script], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: r.fileName });
     a.click();
-    URL.revokeObjectURL(url);
+    // Revoking at once can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
   if (r && !expired)
@@ -258,17 +327,22 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
           <li>
             On the router open a terminal: Winbox → <strong>New Terminal</strong>, or SSH.
           </li>
-          <li>Paste this one line and press Enter. It downloads the setup, runs it and deletes the file.</li>
+          <li>
+            Paste this one line and press Enter. The router checks the panel’s certificate, downloads the
+            setup, runs it and deletes the file (also if it fails).
+          </li>
         </ol>
         <CodeBox value={r.command} label="Command" />
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Works once, for {clock?.text ?? '15:00'}.</span>
           <Button type="button" variant="ghost" size="sm" onClick={download}>
-            <Download /> Router can’t download? Get the file
+            <Download /> “Certificate not trusted”? Get the file
           </Button>
         </p>
         <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer">Using the file instead</summary>
+          <summary className="cursor-pointer">
+            Using the file instead (RouterOS v6, routers without a CA store)
+          </summary>
           <p className="mt-1">
             Drag <code>{r.fileName}</code> into Winbox → Files, then run{' '}
             <code>/import file-name={r.fileName}</code> and delete the file (it holds the Radius secret).
@@ -322,6 +396,31 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             />
             Live graphs: create a read-only login for the panel
           </label>
+          {o.createApiUser ? (
+            <div className="space-y-2 pl-6">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.apiTls}
+                  onChange={(e) => set({ apiTls: e.target.checked })}
+                />
+                Encrypt it: api-ssl with a self-signed certificate (an existing certificate is kept)
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.allowPlainApi}
+                  onChange={(e) => set({ allowPlainApi: e.target.checked })}
+                />
+                Allow the unencrypted api (password and data readable on the network path)
+              </label>
+              {o.allowPlainApi ? (
+                <p className="text-xs text-warning-text">
+                  Only for routers that cannot run api-ssl. The panel still prefers api-ssl when it works.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -345,7 +444,11 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             {o.fallbackIp ? (
               <Field
                 label="Its secret"
-                hint={saved?.fallbackIp === o.fallbackIp ? 'Saved. Leave empty to keep it.' : undefined}
+                hint={
+                  saved?.fallbackIp === o.fallbackIp
+                    ? 'Saved. Leave empty to keep it.'
+                    : 'Required for a new IP.'
+                }
               >
                 <Input
                   value={o.fallbackSecret}
@@ -359,7 +462,12 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         </div>
       </details>
       {issue.error ? <p className="text-danger-text">{errorText(issue.error)}</p> : null}
-      <Button className="w-full" loading={issue.isPending} onClick={() => issue.mutate()}>
+      <Button
+        className="w-full"
+        loading={issue.isPending}
+        disabled={fallbackNeedsSecret}
+        onClick={() => issue.mutate()}
+      >
         <SquareTerminal /> Get the install command
       </Button>
     </div>
@@ -388,25 +496,49 @@ export function RemoveFromRouter({ id }: { id: string }) {
   );
 }
 
-/** Router list: one badge for the router's state. */
+/**
+ * Router list: how the router works (operational) and, apart from that, a running or failed setup attempt. A new
+ * setup link never turns a working router into "Needs setup" (F6).
+ */
 export function SetupBadge({
   n,
 }: {
   n: {
     status: string;
     radiusId: number | null;
-    setupState: 'none' | 'pending' | 'done';
+    setupState: 'none' | 'pending' | 'done' | 'expired';
+    setupCompletedAt: string | null;
     lastSeenAt: string | null;
   };
 }) {
-  if (n.status === 'disabled') return <Badge tone="danger">Disabled</Badge>;
-  if (n.radiusId == null) return <Badge title="Waiting for the sync worker">Syncing</Badge>;
-  if (n.setupState === 'pending') return <Badge tone="info">Setting up</Badge>;
-  if (n.setupState === 'none' && !n.lastSeenAt)
-    return (
+  const op =
+    n.status === 'disabled' ? (
+      <Badge tone="danger">Disabled</Badge>
+    ) : n.radiusId == null ? (
+      <Badge title="Waiting for the sync worker">Syncing</Badge>
+    ) : n.lastSeenAt ? (
+      <Badge tone="success">Active</Badge>
+    ) : n.setupCompletedAt ? (
+      <Badge tone="info" title="Set up; no Radius packet yet">
+        No traffic yet
+      </Badge>
+    ) : (
       <Badge tone="warning" title="Run the one-line setup on the router">
         Needs setup
       </Badge>
     );
-  return <Badge tone="success">Active</Badge>;
+  const attempt =
+    n.status === 'disabled' ? null : n.setupState === 'pending' ? (
+      <Badge tone="info">Setup running</Badge>
+    ) : n.setupState === 'expired' ? (
+      <Badge tone="warning" title="The setup link was not completed">
+        Setup not completed
+      </Badge>
+    ) : null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {op}
+      {attempt}
+    </span>
+  );
 }

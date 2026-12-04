@@ -112,8 +112,9 @@ function ApiForm({ id }: { id: string }) {
   const a = q.data;
   const [tls, setTls] = useState<boolean | null>(null);
   const [port, setPort] = useState<string | null>(null);
-  const useTls = tls ?? a?.tls ?? false;
-  const portValue = port ?? String(a?.port ?? STANDARD.plain);
+  // New logins require encryption; an existing plain login keeps the admin's earlier choice (F4).
+  const useTls = tls ?? (a?.username ? a.tls : true);
+  const portValue = port ?? String(a?.username ? a.port : STANDARD.tls);
   const save = useMutation({
     meta: { silent: true },
     mutationFn: (body: {
@@ -187,7 +188,9 @@ function ApiForm({ id }: { id: string }) {
                 <StepIcon state={health.ok ? 'ok' : 'fail'} className="mt-0.5" />
                 <span>
                   {health.ok
-                    ? `Connected via ${a.tls ? 'api-ssl' : 'api'} on port ${a.port}`
+                    ? a.tls
+                      ? `Connected via api-ssl on port ${a.port}: encrypted, router identity not verified`
+                      : `Connected via api on port ${a.port}: unencrypted`
                     : (health.message ?? 'The router API is not answering.')}
                 </span>
               </div>
@@ -267,8 +270,19 @@ function ApiForm({ id }: { id: string }) {
                         if (!nonStandard) setPort(String(e.target.checked ? STANDARD.tls : STANDARD.plain));
                       }}
                     />
-                    Prefer api-ssl (TLS)
+                    Require encryption (api-ssl)
                   </label>
+                  {!useTls ? (
+                    <p className="text-xs text-warning-text sm:col-span-2">
+                      Unencrypted api allowed: the password and data can be read on the network path. The
+                      panel still uses api-ssl when it answers.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Encrypted. The router’s certificate is not checked (self-signed), so its identity is not
+                      verified.
+                    </p>
+                  )}
                 </div>
               </details>
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
@@ -325,7 +339,15 @@ function ApiForm({ id }: { id: string }) {
   );
 }
 
-function SetupCard({ id, name, state }: { id: string; name: string; state: 'none' | 'pending' | 'done' }) {
+function SetupCard({
+  id,
+  name,
+  state,
+}: {
+  id: string;
+  name: string;
+  state: 'none' | 'pending' | 'done' | 'expired';
+}) {
   const can = useCan();
   const [open, setOpen] = useState<'install' | 'remove' | null>(null);
   return (
@@ -334,14 +356,17 @@ function SetupCard({ id, name, state }: { id: string; name: string; state: 'none
         <div className="mr-auto">
           <CardTitle>Setup</CardTitle>
           <CardDescription>
-            {state === 'none'
+            {state === 'none' || state === 'expired'
               ? 'Not set up from the panel yet: paste one line into the router and this fills in.'
               : 'What the router reported and whether everything answers.'}
           </CardDescription>
         </div>
         {can('nas.write') ? (
           <>
-            <Button variant={state === 'none' ? 'default' : 'outline'} onClick={() => setOpen('install')}>
+            <Button
+              variant={state === 'none' || state === 'expired' ? 'default' : 'outline'}
+              onClick={() => setOpen('install')}
+            >
               <SquareTerminal /> {state === 'done' ? 'Run setup again' : 'Set up on router'}
             </Button>
             {state !== 'none' ? (

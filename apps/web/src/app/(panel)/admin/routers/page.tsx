@@ -16,7 +16,7 @@ import {
   Unplug,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { RouterForm } from '@/components/router-form';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
@@ -77,6 +77,10 @@ export default function RoutersPage() {
   const [removing, setRemoving] = useState<Nas | null>(null);
   const [filter, setFilter] = useState<'all' | 'setup'>('all');
 
+  const mounted = useRef(0);
+  useEffect(() => {
+    mounted.current = Date.now();
+  }, []);
   const list = useQuery({
     queryKey: ['nas', 'all', filter],
     queryFn: () =>
@@ -85,12 +89,14 @@ export default function RoutersPage() {
           params: { query: { limit: 200, ...(filter === 'setup' ? { needsSetup: 'true' as const } : {}) } },
         }),
       ),
-    // "Syncing" until the worker has written it to RADIUS (~1 s); "Setting up" until the router reports back.
+    // "Syncing" until the worker has written it to RADIUS (~1 s). A running setup attempt is checked every 15 s for
+    // at most 20 minutes after the page opened (the setup dialog follows its own attempt closely) (F6).
     refetchInterval: (q) =>
       q.state.data?.items.some((n) => n.status === 'active' && n.radiusId == null)
         ? 2000
-        : q.state.data?.items.some((n) => n.setupState === 'pending')
-          ? 5000
+        : q.state.data?.items.some((n) => n.setupState === 'pending') &&
+            Date.now() - mounted.current < 20 * 60_000
+          ? 15_000
           : false,
   });
   const target = useQuery({
