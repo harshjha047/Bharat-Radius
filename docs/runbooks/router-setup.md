@@ -3,25 +3,51 @@
 Routers → Add router opens the setup straight away; existing routers have **Set up on router** / **Run setup
 again** in the row menu and on the router page.
 
-1. The panel issues a single-use link (15 min) and shows one line to paste into the router terminal:
-   `/tool fetch url=… dst-path=isp-radius-setup.rsc; /import …; /file remove …`.
-2. The script is `mikrotik/setup.rsc` with every value filled in: secret, RADIUS host and ports
-   (`RADIUS_PUBLIC_HOST`, instance ports), `srcAddress` (the registered IP, left to routing when it is not an
-   address on the router), `appIp` (`ROUTER_APP_IP`, default `RADIUS_PUBLIC_HOST`), pay port, `apiIps`
-   (`ROUTER_API_SOURCE_IPS`), pay domains (panel hosts + gateways), chosen hotspot profiles / DHCP servers, fallback.
-3. It creates the read-only user `isp-radius-api` (group policies `api,read,test`, address-limited to `apiIps`),
-   turns on a **disabled** api service for `apiIps` only (an enabled one is never changed beyond adding the IPs), and
-   POSTs a report: RouterOS version, board, api/api-ssl state, pools, hotspot profiles, DHCP servers, PPPoE and uplink
-   interfaces.
-4. The report promotes the API login, sets RouterOS v6/v7, picks dashboard ports (busiest uplink + PPPoE) when none
-   are set, and closes the link. The router page then shows the checklist: script ran · Radius hears the router
-   (`nas_health` / `radpostauth`, wrong secret and wrong source address from `radius_events`) · API reachable (all
-   transports probed, the working one saved) · CoA.
+## Flow
 
-Routers that cannot fetch over HTTPS: **Get the file** downloads the same script; upload it and `/import` it. The
-report link stays valid for 2 hours after issue.
+1. The panel issues a single-use link (works once, 15 min) and one line for the router terminal:
+   `/tool fetch url=… check-certificate=yes-without-crl …; :do { /import … } on-error={…}; /file remove …`.
+   The router verifies the panel's certificate; the file (it holds the RADIUS secret) is deleted even when the
+   import fails. Routers without the CA in their trust store (RouterOS v6, most v7 builds) refuse the download:
+   **Get the file** downloads the same script over the admin's signed-in session; upload it in Winbox and `/import`
+   it. Links are refused unless `PUBLIC_BASE_URL` is https in production.
+2. Values filled in: secret, RADIUS host and ports (`RADIUS_PUBLIC_HOST` must be IPv4), `srcAddress` (left to routing
+   when not on the router), `appIp` (pay page), `coaIps` (`ROUTER_COA_SOURCE_IPS`, default `ROUTER_APP_IP` +
+   `ROUTER_API_SOURCE_IPS`), `apiIps`, pay domains, hotspot profiles / DHCP servers, fallback.
+3. The script checks every address before its first change. Each section adds its new entries, then removes the
+   previous `isp-radius` ones; on an error it removes only the new ones, so the earlier config stays. Failed sections
+   are listed in the report and on the checklist. The API user and group are updated in place.
+4. API: read-only user `isp-radius-api` (`api,read,test`, address-limited). Encrypted by default: api-ssl gets a
+   self-signed `isp-radius-api` certificate if it has none (an operator certificate is kept) and is turned on for the
+   panel IPs if off. The plain api is turned on / used only when the admin ticks "Allow the unencrypted api"; an
+   existing plain login counts as that choice. TLS is not identity-checked (self-signed): documented risk.
+5. The report (version, services, pools, hotspot / DHCP / PPPoE, uplinks, failed sections) takes the managed login
+   into use, sets v6/v7 and dashboard ports when none are set. Re-runs reuse the managed password, so a missing
+   report never splits router and panel.
 
-Undo: **Remove from router** shows `mikrotik/remove.rsc` (also removes the API user).
+## Checklist and Re-test
+
+`GET /nas/:id/setup/status` only reads stored results; opening a page never contacts the router. **Re-test**
+(`POST /nas/:id/setup/verify`, `nas.write`, audited, once a minute per router):
+
+- tests the API with the saved login (or the script-made one, for file / no-report runs) and saves a different
+  working port only if nobody changed the router meanwhile; it never turns a login on and never goes from TLS to
+  plain;
+- queues a test CoA in the workers (same path and source address as real CoA): a Disconnect-Request for a session
+  that does not exist. ACK/NAK = authenticated reply (path, firewall, secret), not a completed disconnect. Real CoA
+  results (`coa_log`) are shown alongside.
+
+States: attempt (active / reported / expired after 2 h), link (unused / used / expired), and the router's own
+state are separate. A new link never makes a set-up router "Needs setup".
+
+## Router API destinations
+
+The panel never connects router APIs to loopback, link-local (incl. 169.254.169.254), multicast, its own subnets or
+`ROUTER_API_BLOCKED_CIDRS`. Names are resolved once and every address must pass; the connection uses that IP.
+Private addresses: allowed in the tenant's **Settings → Router networks**; with no list, only for the ISP's own
+routers (existing deployments). Applies to Save and connect, live graphs, ping and Re-test.
+
+## Scripts
 
 `mikrotik/setup.rsc` and `remove.rsc` are rendered from `apps/api/src/network/routeros/setup-script.ts`; a unit test
 fails when they differ. Edit the template, `pnpm --filter @isp/api build`, then regenerate:
@@ -30,14 +56,7 @@ fails when they differ. Edit the template, `pnpm --filter @isp/api build`, then 
 node -e "import('./apps/api/dist/network/routeros/setup-script.js').then(m=>{const f=require('fs');f.writeFileSync('mikrotik/setup.rsc',m.renderSetupScript(m.MANUAL_DEFAULTS));f.writeFileSync('mikrotik/remove.rsc',m.renderRemoveScript())})"
 ```
 
-Test a template change on the CHR lab (`docs/runbooks/mikrotik-lab.md`) before release: RouterOS rejects the whole
-import on one syntax error.
+Any template change needs the CHR lab (`docs/runbooks/mikrotik-lab.md`) on v6.49 and v7 before release.
 
-## API login (live graphs)
-
-Save and connect tries the saved port first, then 8728 (api) and 8729 (api-ssl), plain and TLS on a custom port, and
-saves the one that logs in. When none does it names the step: service off / wrong port, allow-list
-(Available From), firewall drop, or login/policy. The last result is kept as `apiHealth` and shown on the router list.
-
-`EGRESS_CHECK_URL` (production default `https://api.ipify.org`, empty = off): at start and hourly the panel compares
-its outbound IP with `ROUTER_API_SOURCE_IPS`; a mismatch is logged and shown on the Routers page.
+`EGRESS_CHECK_URL` (off unless set): compares this server's outbound IP with `ROUTER_API_SOURCE_IPS` and the CoA
+sources, cached, in the background.
