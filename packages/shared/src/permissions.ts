@@ -60,6 +60,7 @@ export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
   'subscribers.export',
   'wallets.refund',
   'tickets.assign',
+  'plans.write',
 ];
 const L1_ONLY: ReadonlySet<string> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1OnlyPermission = (p: string): boolean => L1_ONLY.has(p);

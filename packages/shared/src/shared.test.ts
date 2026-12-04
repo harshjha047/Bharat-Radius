@@ -105,6 +105,10 @@ describe('reseller permissions', () => {
     expect(grantableToChild([])).toEqual(RESELLER_PERMISSIONS);
     expect(grantableToChild([l1])).toEqual(['subscribers.read']);
     expect(effectiveResellerPermissions([{}, {}, {}])).toContain('subscribers.password.reveal');
+    const plans = { permissions: [...ordinary, 'plans.write'] };
+    expect(effectiveResellerPermissions([plans])).toContain('plans.write');
+    expect(effectiveResellerPermissions([plans, {}])).not.toContain('plans.write');
+    expect(grantableToChild([plans])).not.toContain('plans.write');
   });
 });
 

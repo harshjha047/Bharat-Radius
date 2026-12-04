@@ -179,7 +179,7 @@ export class PlanExcel {
     @Inject(PlansService) private readonly plans: PlansService,
   ) {}
 
-  /** ISP staff, or a top-level reseller importing its own plans (plans.write comes from the ISP's switch). */
+  /** ISP staff, or a top-level reseller importing its own plans (plans.write is ticked for it by the ISP). */
   private tenantOnly(ctx: AuthContext) {
     if (!ctx.tenantId || (ctx.scope.kind !== 'tenant' && ctx.scope.kind !== 'branch')) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Plans are imported by an ISP’s staff');
