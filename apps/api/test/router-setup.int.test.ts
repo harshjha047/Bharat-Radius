@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NasDeviceDoc } from '@isp/db-mongo';
 import { FieldCrypto } from '@isp/shared';
 import { RouterSetupService } from '../src/network/router-setup.js';
+import { linkWarnings } from '../src/network/setup-state.js';
 import { fakeRouterOs } from './fake-routeros.js';
 import { Client, HOST, roleId, seedTenant, seedUser, signIn, startHarness, type Harness } from './harness.js';
 
@@ -83,8 +84,8 @@ describe('one-line router setup', () => {
     );
     expect(issued.body.importCommand).toContain('on-error=');
     expect(issued.body.cleanupCommand).toBe('/file remove [find where name~"isp-radius-setup"]');
-    // The harness serves the panel on localhost: routers would reach themselves.
-    expect(issued.body.warnings.join(' ')).toMatch(/router itself/);
+    // Warnings follow the panel address (public in the harness: none); wording is unit-tested.
+    expect(issued.body.warnings).toEqual(linkWarnings(h.config.PUBLIC_BASE_URL));
     const secret = (await admin.req('GET', `/api/v1/nas/${id}/secret`)).body.radiusSecret as string;
     const script = issued.body.script as string;
     expect(script).toContain(`:local radiusSecret "${secret}"`);
