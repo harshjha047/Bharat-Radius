@@ -2,7 +2,7 @@ import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NasDeviceDoc } from '@isp/db-mongo';
 import { fakeRouterOs } from './fake-routeros.js';
-import { Client, roleId, seedTenant, seedUser, signIn, startHarness, type Harness } from './harness.js';
+import { Client, HOST, roleId, seedTenant, seedUser, signIn, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
 let admin: Client;
@@ -36,7 +36,7 @@ beforeAll(async () => {
     RADIUS_PUBLIC_HOST: '198.51.100.5',
     ROUTER_API_SOURCE_IPS: '192.0.2.10,192.0.2.11',
   });
-  const t = await seedTenant(h.db, 'setup', 'setup.example.test');
+  const t = await seedTenant(h.db, 'setup', HOST);
   admin = await signIn(
     h,
     await seedUser(h, {
