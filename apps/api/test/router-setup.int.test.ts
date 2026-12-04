@@ -135,12 +135,11 @@ describe('one-line router setup', () => {
     expect(st2.attempt).toMatchObject({ state: 'active', link: 'unused' });
     expect(st2.waiting).toBe(true);
     // An abandoned attempt ends; the router stays set up.
-    await h.db
-      .collection<NasDeviceDoc>('nas_devices')
-      .updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { 'setup.issuedAt': new Date(Date.now() - 3 * 3_600_000) } },
-      );
+    await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
+      { _id: new ObjectId(id) },
+      // radiusId: the sync worker does not run here; "Syncing" would keep the page waiting.
+      { $set: { 'setup.issuedAt': new Date(Date.now() - 3 * 3_600_000), radiusId: 1 } },
+    );
     expect((await admin.req('GET', `/api/v1/nas/${id}`)).body).toMatchObject({ setupState: 'done' });
     const st3 = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
     expect(st3.attempt).toMatchObject({ state: 'expired' });
