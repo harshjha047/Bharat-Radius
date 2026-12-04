@@ -3375,6 +3375,10 @@
                           "setupCompletedAt": {
                             "type": ["string", "null"]
                           },
+                          "setupAttempt": {
+                            "type": "string",
+                            "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                          },
                           "routerOsBuild": {
                             "type": ["string", "null"]
                           },
@@ -3442,6 +3446,7 @@
                           "apiHealth",
                           "setupState",
                           "setupCompletedAt",
+                          "setupAttempt",
                           "routerOsBuild",
                           "monitorPorts",
                           "owner",
@@ -3667,6 +3672,10 @@
                     "setupCompletedAt": {
                       "type": ["string", "null"]
                     },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -3734,6 +3743,7 @@
                     "apiHealth",
                     "setupState",
                     "setupCompletedAt",
+                    "setupAttempt",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -3901,6 +3911,10 @@
                     "setupCompletedAt": {
                       "type": ["string", "null"]
                     },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -3968,6 +3982,7 @@
                     "apiHealth",
                     "setupState",
                     "setupCompletedAt",
+                    "setupAttempt",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -4209,6 +4224,10 @@
                     "setupCompletedAt": {
                       "type": ["string", "null"]
                     },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -4276,6 +4295,7 @@
                     "apiHealth",
                     "setupState",
                     "setupCompletedAt",
+                    "setupAttempt",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -25717,9 +25737,30 @@
                     },
                     "fileName": {
                       "type": "string"
+                    },
+                    "importCommand": {
+                      "type": "string"
+                    },
+                    "cleanupCommand": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
-                  "required": ["command", "scriptUrl", "expiresAt", "script", "fileName"],
+                  "required": [
+                    "command",
+                    "scriptUrl",
+                    "expiresAt",
+                    "script",
+                    "fileName",
+                    "importCommand",
+                    "cleanupCommand",
+                    "warnings"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -25834,7 +25875,7 @@
                           "properties": {
                             "state": {
                               "type": "string",
-                              "enum": ["active", "reported", "expired"]
+                              "enum": ["issued", "downloaded", "ran", "reported", "expired"]
                             },
                             "link": {
                               "type": "string",
@@ -25860,6 +25901,33 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "verification": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "enum": ["scheduled", "running", "done", "failed"]
+                                    },
+                                    "tries": {
+                                      "type": "number"
+                                    },
+                                    "nextAt": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "message": {
+                                      "type": ["string", "null"]
+                                    }
+                                  },
+                                  "required": ["state", "tries", "nextAt", "message"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -25870,7 +25938,8 @@
                             "attemptExpiresAt",
                             "fetchedAt",
                             "reportedAt",
-                            "errors"
+                            "errors",
+                            "verification"
                           ],
                           "additionalProperties": false
                         },
@@ -26144,12 +26213,15 @@
                     "apiSkipped": {
                       "type": ["string", "null"]
                     },
+                    "ran": {
+                      "type": ["boolean", "null"]
+                    },
                     "coaProbe": {
                       "type": "string",
                       "const": "queued"
                     }
                   },
-                  "required": ["api", "apiSkipped", "coaProbe"],
+                  "required": ["api", "apiSkipped", "ran", "coaProbe"],
                   "additionalProperties": false
                 }
               }
@@ -26374,6 +26446,14 @@
                   "apiSslCertificate": {
                     "type": "boolean"
                   },
+                  "apiSslManaged": {
+                    "type": "boolean"
+                  },
+                  "apiSslFingerprint": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
+                  },
                   "natted": {
                     "type": "boolean"
                   },
@@ -26436,6 +26516,7 @@
                   "apiOpenToAll",
                   "apiSslDisabled",
                   "apiSslCertificate",
+                  "apiSslManaged",
                   "natted",
                   "apiEnabledByScript"
                 ]

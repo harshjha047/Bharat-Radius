@@ -25,10 +25,55 @@ again** in the row menu and on the router page.
    into use, sets v6/v7 and dashboard ports when none are set. Re-runs reuse the managed password, so a missing
    report never splits router and panel.
 
+## Automatic verification (no admin action)
+
+On a valid report the panel records it as the attempt's proof of running and schedules a check (claimed atomically by
+any API instance every 10 s, also started at once): it logs in with the script-made login, reads this attempt's mark
+from `/radius` (comments carry ` a=<attemptId>`), takes the login into use only after it worked (never turning a
+disabled login on, never TLS→plain), and queues one test CoA in the workers. Transient failures retry after 15 s,
+30 s, 60 s, 120 s; 5 tries at most, then `failed` with the reason. A download without a report gets the same check
+from 3 minutes later (60 s … 10 min backoff); finding the attempt's mark on the router proves it ran, but the router is
+not marked set up (no report: other sections unconfirmed). Every write is guarded by the attempt id and a per-claim id:
+a new link cancels the old attempt's job, and a stale or reclaimed job cannot overwrite newer results. A previously
+working login proves nothing about a new attempt; only its report or its mark does.
+
+## api-ssl certificate
+
+Ours only: names `isp-radius-{ca,api}-<marker>-<suffix>`, common-names `isp-radius-{ca,api}.<marker>`; the marker is
+random per router (kept by the panel), the suffix per attempt. Anything else, including a certificate named like ours
+without the marker, is the operator's and is never changed or removed; a non-ours certificate on api-ssl is kept as is.
+
+1. api-ssl uses our certificate and it is usable (private key, fingerprint, not expired, `tls-server`): kept
+   (fingerprint unchanged).
+2. Otherwise: our usable CA (`key-cert-sign`) or a new one (added, signed, waited for up to 30 s); an unusable CA is
+   never removed. A new server certificate under a new name, signed by it, waited for, then assigned and read back.
+   No renaming.
+3. Only then are our older server certificates removed, and only if no service uses them (`/ip service`, hotspot,
+   IPsec identities, SSTP, OpenVPN; a menu that cannot be read counts as "in use").
+4. Any failure leaves api-ssl and its certificate as they were and reports `api-tls-<stage>` (check, ca, ca-sign,
+   server, server-sign, assign, service). Never falls back to plain api.
+
+Interrupted runs: an unsigned CA or server certificate is left unused (a server one is cleaned up on the next run; a CA
+only by the remove script, when nothing it issued is left). A run stopped after assignment keeps the new certificate.
+Validity dates are checked only through `expired` (no early renewal yet). TLS does not verify the router's identity
+(no pinning): documented limitation.
+
+## Leftover setup files
+
+The one-liner and the file import both run `/import` inside `:do … on-error` and then `/file remove`. A power cut or
+reboot during the import can still leave the file (it holds the secret):
+`/file remove [find where name~"isp-radius-setup"]`.
+
+## Known RouterOS warning (deferred, CHR-004)
+
+RouterOS 7.24 warns that `/ip service … address` is deprecated (renamed `available-from`). v6 only knows `address`,
+so the script keeps it; the warning is harmless until RouterOS removes the old name.
+
 ## Checklist and Re-test
 
 `GET /nas/:id/setup/status` only reads stored results; opening a page never contacts the router. **Re-test**
-(`POST /nas/:id/setup/verify`, `nas.write`, audited, once a minute per router):
+(`POST /nas/:id/setup/verify`, `nas.write`, audited, once a minute per router) is troubleshooting only; it runs the
+same check as the automatic one:
 
 - tests the API with the saved login (or the script-made one, for file / no-report runs) and saves a different
   working port only if nobody changed the router meanwhile; it never turns a login on and never goes from TLS to

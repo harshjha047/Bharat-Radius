@@ -12,8 +12,46 @@
 # the panel's read-only API user
 /user remove [find where name="isp-radius-api"]
 :do { /user group remove [find where name="isp-radius-api"] } on-error={}
-# api-ssl keeps working with the certificate until another one is set; remove it by hand if required:
-#   /certificate remove [find name="isp-radius-api"]
+# Our api-ssl certificates (name isp-radius-{api,ca}-<marker>-..., common-name isp-radius-{api,ca}.<marker>) go only when
+# no service uses them; a CA only when nothing it issued is left. Any other certificate is never touched.
+:local inUse do={
+  :local n $1
+  :local used false
+  :do {
+    :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
+    :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
+    :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
+    :if ([:tostr [/interface sstp-server server get certificate]] = $n) do={ :set used true }
+    :if ([:tostr [/interface ovpn-server server get certificate]] = $n) do={ :set used true }
+  } on-error={ :set used true }
+  :return $used
+}
+:local ours do={
+  :local pre ("isp-radius-" . $3 . ".")
+  :if ([:pick $2 0 [:len $pre]] != $pre) do={ :return false }
+  :local m [:pick $2 [:len $pre] [:len $2]]
+  :if ([:len $m] < 8) do={ :return false }
+  :local npre ("isp-radius-" . $3 . "-" . $m . "-")
+  :return ([:pick $1 0 [:len $npre]] = $npre)
+}
+:do {
+  :foreach c in=[/certificate find where common-name~"isp-radius-api"] do={
+    :local nm [/certificate get $c name]
+    :if ([$ours $nm [/certificate get $c common-name] "api"]) do={
+      :if ([$inUse $nm]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }
+    }
+  }
+  :foreach c in=[/certificate find where common-name~"isp-radius-ca"] do={
+    :local nm [/certificate get $c name]
+    :if ([$ours $nm [/certificate get $c common-name] "ca"] && ![$inUse $nm]) do={
+      :local issued false
+      :do {
+        :foreach x in=[/certificate find] do={ :if ($x != $c && [:tostr [/certificate get $x ca]] = $nm) do={ :set issued true } }
+      } on-error={ :set issued true }
+      :if (!$issued) do={ /certificate remove $c }
+    }
+  }
+} on-error={ :put "isp-radius: certificates kept (could not check them)" }
 # logging.rsc
 /system logging remove [find where action="isp-archive"]
 /system logging action remove [find where name="isp-archive"]

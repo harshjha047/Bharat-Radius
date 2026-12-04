@@ -1270,6 +1270,21 @@ const coaByNas: Migration = {
   },
 };
 
+/** Router setup: automatic verification jobs are claimed by due time. */
+const setupAutoVerify: Migration = {
+  id: '024_setup_auto_verify',
+  async up(db) {
+    await ensureIndexes(db, 'nas_devices', [
+      {
+        key: { 'setup.autoVerify.nextAt': 1 },
+        name: 'setup_auto_verify',
+        // nextAt exists only while a job is scheduled or running (running: when it may be reclaimed).
+        partialFilterExpression: { 'setup.autoVerify.nextAt': { $exists: true } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1294,4 +1309,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrations,
   routerSetup,
   coaByNas,
+  setupAutoVerify,
 ];

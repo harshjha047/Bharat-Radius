@@ -346,6 +346,41 @@ export class RouterLiveService implements OnModuleDestroy {
   }
 
   /**
+   * Like check, then runs `words` on the connection that logged in (one session, closed after). Used to read the
+   * setup attempt's mark back from the router.
+   */
+  async checkAndRead(
+    n: NasDeviceDoc,
+    username: string,
+    password: string,
+    preferred: { port: number; tls: boolean },
+    words: string[],
+  ) {
+    const ip = await this.destination(n);
+    const r = await probe(ip, username, password, candidates(preferred));
+    let rows: Record<string, string>[] | null = null;
+    if (r.ok) {
+      rows = await r.ok.conn.run(words, 10_000).then(
+        (x) => x.re,
+        () => null,
+      );
+      r.ok.conn.close();
+    }
+    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
+    return {
+      ok: !!r.ok,
+      port: r.ok?.port ?? null,
+      tls: r.ok?.tls ?? null,
+      step: diag?.step ?? null,
+      kind: diag?.kind ?? null,
+      message: r.ok
+        ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl, encrypted; router identity not verified' : 'api, unencrypted'})`
+        : diag!.message,
+      rows,
+    };
+  }
+
+  /**
    * Setup verification (POST, nas.write, audited): re-tests the saved login and saves a different working port /
    * TLS only if nobody changed the router meanwhile. Never turns a disabled login on, never downgrades TLS.
    */

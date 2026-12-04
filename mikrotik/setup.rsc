@@ -18,21 +18,27 @@
 :local fallbackSecret ""
 :local fallbackAuthPort 1812
 :local fallbackAcctPort 1813
-# Hotspot customers: /ip hotspot profile names to switch to RADIUS, e.g. {"hsprof1"} ({} = none)
-:local hotspotProfiles {}
-# Static IP customers: /ip dhcp-server names that ask RADIUS by client MAC, e.g. {"dhcp-static"} ({} = none).
+# Hotspot customers: /ip hotspot profile names to switch to RADIUS, e.g. {"hsprof1"} ([:toarray ""] = none)
+:local hotspotProfiles [:toarray ""]
+# Static IP customers: /ip dhcp-server names that ask RADIUS by client MAC, e.g. {"dhcp-static"} ([:toarray ""] = none).
 # Only MACs registered as Static IP subscribers get a lease (their static IP); add a /ip dhcp-server network for it.
-:local dhcpServers {}
+:local dhcpServers [:toarray ""]
 # App server: walled-garden page on HTTP port payPort (staging: the RADIUS VPS)
 :local appIp "154.49.142.251"
 :local payPort 8089
-# Addresses CoA / Disconnect come from: every outbound address of the app server ({} = appIp only)
-:local coaIps {}
+# Addresses CoA / Disconnect come from: every outbound address of the app server ([:toarray ""] = appIp only)
+:local coaIps [:toarray ""]
 # IPs the panel connects to the router API from (Routers page shows them; br-prod: {"43.227.186.101";"151.158.118.179"}).
-# Added to /ip service api and api-ssl "address" (existing entries kept) and allowed in the firewall. {} = leave the API alone.
-:local apiIps {}
-# true = encrypted API for the panel: api-ssl gets a self-signed certificate if it has none and is turned on if off
+# Added to a non-empty /ip service api / api-ssl "address" (an empty one stays open to all), allowed in the firewall, and
+# the only addresses the managed API user may log in from. [:toarray ""] = leave the API alone.
+:local apiIps [:toarray ""]
+# true = encrypted API for the panel: api-ssl gets our own CA-signed certificate if it has none and is turned on if off
 :local apiTls false
+# Ownership marker of our certificates (random hex, from the panel) and this attempt's suffix for new ones
+:local certMarker ""
+:local certSuffix ""
+# This attempt (the panel reads it back from the RADIUS entry comment as proof the attempt ran)
+:local attempt ""
 # true = turn on a disabled plain (unencrypted) api service, reachable from apiIps only
 :local enablePlainApi false
 # Read-only RouterOS user for the panel's live graphs (policies api, read, test; "" = do not create one)
@@ -53,6 +59,7 @@
   :if ([:typeof [:toip $ip]] != "ip") do={ :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
 }
 :if ([:len $coaIps] = 0) do={ :set coaIps [:toarray $appIp] }
+:if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
 
 :local errors ""
 :local ver [/system resource get version]
@@ -83,13 +90,15 @@
 :if ([:len $hotspotProfiles] > 0) do={ :set services "$services,hotspot" }
 :if ([:len $dhcpServers] > 0) do={ :set services "$services,dhcp" }
 :local oldRadius [/radius find where comment~$tag]
+:local mark ""
+:if ($attempt != "") do={ :set mark " a=$attempt" }
 :do {
-  :local p [/radius add address=$radiusIp secret=$radiusSecret service=$services authentication-port=$authPort accounting-port=$acctPort timeout=1s comment="$tag primary"]
+  :local p [/radius add address=$radiusIp secret=$radiusSecret service=$services authentication-port=$authPort accounting-port=$acctPort timeout=1s comment="$tag primary$mark"]
   :local added [:toarray ""]
   :set added ($added, $p)
   :if ($srcAddress != "") do={ /radius set $p src-address=$srcAddress }
   :if ($fallbackIp != "") do={
-    :local f [/radius add address=$fallbackIp secret=$fallbackSecret service=$services authentication-port=$fallbackAuthPort accounting-port=$fallbackAcctPort timeout=1s comment="$tag fallback (BharatRadius)"]
+    :local f [/radius add address=$fallbackIp secret=$fallbackSecret service=$services authentication-port=$fallbackAuthPort accounting-port=$fallbackAcctPort timeout=1s comment="$tag fallback (BharatRadius)$mark"]
     :set added ($added, $f)
     :if ($srcAddress != "") do={ /radius set $f src-address=$srcAddress }
   }
@@ -143,24 +152,132 @@
   :local apiAllow [:toarray ""]
   :foreach ip in=$apiIps do={ :set apiAllow ($apiAllow, "$ip/32") }
   :if ($apiTls) do={
+    # Our certificates: name isp-radius-{ca,api}-<marker>-<suffix>, common-name isp-radius-{ca,api}.<marker>.
+    # Anything else is the operator's (or ambiguous) and is never changed or removed. No renaming: a new server
+    # certificate gets a new name, is checked, assigned, and only then are our older unused ones removed.
+    :local srvCn "isp-radius-api.$certMarker"
+    :local caCn "isp-radius-ca.$certMarker"
+    :local srvPre "isp-radius-api-$certMarker-"
+    :local caPre "isp-radius-ca-$certMarker-"
+    # usable: private key, fingerprint, not expired, and the key usage asked for ($2)
+    :local certOk do={
+      :local id $1
+      :local ok false
+      :do {
+        :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0) do={
+          :local exp false
+          :do { :set exp [/certificate get $id expired] } on-error={}
+          :local ku ""
+          :do { :set ku [:tostr [/certificate get $id key-usage]] } on-error={ :set ku $2 }
+          :if (!$exp && [:typeof [:find $ku $2]] != "nil") do={ :set ok true }
+        }
+      } on-error={}
+      :return $ok
+    }
+    # used by any service; when a menu cannot be read the answer is "used" (keep the certificate)
+    :local inUse do={
+      :local n $1
+      :local used false
+      :do {
+        :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
+        :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
+        :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
+        :if ([:tostr [/interface sstp-server server get certificate]] = $n) do={ :set used true }
+        :if ([:tostr [/interface ovpn-server server get certificate]] = $n) do={ :set used true }
+      } on-error={ :set used true }
+      :return $used
+    }
+    # first free name: <prefix><suffix>, -b, -c (a re-imported file reuses the suffix)
+    :local freeName do={
+      :local out ""
+      :foreach x in={"";"-b";"-c"} do={
+        :if ($out = "" && [:len [/certificate find where name=($1 . $2 . $x)]] = 0) do={ :set out ($1 . $2 . $x) }
+      }
+      :return $out
+    }
+    :local stage "check"
     :do {
       :local ssl [/ip service find name="api-ssl"]
-      :local cert [:tostr [/ip service get $ssl certificate]]
-      :if ($cert = "" || $cert = "none") do={
-        # The operator's own certificate is never replaced.
-        :if ([:len [/certificate find where name="isp-radius-api"]] = 0) do={
-          /certificate add name="isp-radius-api" common-name="isp-radius-api" days-valid=3650 key-usage=tls-server
-          /certificate sign "isp-radius-api"
+      :local cur [:tostr [/ip service get $ssl certificate]]
+      :local mine false
+      :local usable false
+      :if ($cur != "" && $cur != "none") do={
+        :local c [/certificate find where name=$cur]
+        :if ([:len $c] = 1) do={
+          :if ([/certificate get $c common-name] = $srvCn && [:pick $cur 0 [:len $srvPre]] = $srvPre) do={
+            :set mine true
+            :set usable [$certOk $c "tls-server"]
+          }
         }
-        /ip service set $ssl certificate="isp-radius-api"
+      }
+      :local keep $cur
+      :if ($cur != "" && $cur != "none" && !$mine) do={
+        :put "api-ssl uses certificate $cur: kept as it is"
+      } else={
+        :if (!$usable) do={
+          # Issuer: our usable CA, else a new one (an unusable CA is never removed: it may have issued others)
+          :set stage "ca"
+          :local caName ""
+          :foreach c in=[/certificate find where common-name=$caCn] do={
+            :local nm [/certificate get $c name]
+            :if ($caName = "" && [:pick $nm 0 [:len $caPre]] = $caPre && [$certOk $c "key-cert-sign"]) do={ :set caName $nm }
+          }
+          :if ($caName = "") do={
+            :set caName [$freeName $caPre $certSuffix]
+            :if ($caName = "") do={ :error "no free CA name" }
+            /certificate add name=$caName common-name=$caCn key-usage=key-cert-sign,crl-sign days-valid=3650
+            :set stage "ca-sign"
+            /certificate sign $caName
+            :local caId [/certificate find where name=$caName]
+            :local ready false
+            :for t from=1 to=30 do={ :if (!$ready) do={ :if ([$certOk $caId "key-cert-sign"]) do={ :set ready true } else={ :delay 1s } } }
+            :if (!$ready) do={ :error "CA not ready" }
+          }
+          :set stage "server"
+          :local srvName [$freeName $srvPre $certSuffix]
+          :if ($srvName = "") do={ :error "no free certificate name" }
+          /certificate add name=$srvName common-name=$srvCn key-usage=digital-signature,key-encipherment,tls-server days-valid=3650
+          :set stage "server-sign"
+          :do {
+            /certificate sign $srvName ca=$caName
+          } on-error={}
+          :local srvId [/certificate find where name=$srvName]
+          :local ready false
+          :for t from=1 to=30 do={ :if (!$ready) do={ :if ([$certOk $srvId "tls-server"]) do={ :set ready true } else={ :delay 1s } } }
+          :if (!$ready) do={
+            # fresh, ours and unused: safe to drop; the working certificate stays assigned
+            /certificate remove [find where name=$srvName]
+            :error "certificate not ready"
+          }
+          :set stage "assign"
+          /ip service set $ssl certificate=$srvName
+          :if ([:tostr [/ip service get $ssl certificate]] != $srvName) do={ :error "assignment not applied" }
+          :set keep $srvName
+          :put "api-ssl certificate $srvName (signed by $caName) assigned"
+        }
+        # Our older server certificates nobody uses any more (interrupted or replaced runs)
+        :set stage "cleanup"
+        :do {
+          :foreach c in=[/certificate find where common-name=$srvCn] do={
+            :local nm [/certificate get $c name]
+            :if ([:pick $nm 0 [:len $srvPre]] = $srvPre && $nm != $keep) do={
+              :if (![$inUse $nm]) do={ /certificate remove $c }
+            }
+          }
+        } on-error={ :put "isp-radius: old api-ssl certificates kept (cleanup failed)" }
       }
       # A service that was off had no users: turning it on for the panel only changes nothing else.
-      :if ([/ip service get $ssl disabled]) do={
+      :set stage "service"
+      :local assigned [:tostr [/ip service get $ssl certificate]]
+      :if ([/ip service get $ssl disabled] && $assigned != "" && $assigned != "none") do={
         /ip service set $ssl address=$apiAllow disabled=no
         :set apiEnabledByScript true
         :put "api-ssl turned on, reachable from the panel only"
       }
-    } on-error={ :set errors ($errors . "api-tls,"); :put "isp-radius: api-ssl certificate / service FAILED" }
+    } on-error={
+      :set errors ($errors . "api-tls-$stage,")
+      :put "isp-radius: api-ssl FAILED at $stage - service and its certificate left as they were"
+    }
   }
   :if ($enablePlainApi) do={
     :do {
@@ -350,9 +467,18 @@
   :local apiSsl [/ip service find name="api-ssl"]
   :local apiAddr [:tostr [/ip service get $api address]]
   :local sslCert [:tostr [/ip service get $apiSsl certificate]]
+  :local sslFp ""
+  :local sslMine false
+  :do {
+    :local sc [/certificate find where name=$sslCert]
+    :if ([:len $sc] = 1) do={
+      :set sslFp [:tostr [/certificate get $sc fingerprint]]
+      :set sslMine ([:pick $sslCert 0 [:len "isp-radius-api-$certMarker-"]] = "isp-radius-api-$certMarker-" && $certMarker != "")
+    }
+  } on-error={}
   :local json ("{\"identity\":\"" . [$esc [/system identity get name] $ctrl] . "\",\"version\":\"" . [$esc $ver $ctrl] . "\",\"board\":\"" . [$esc [/system resource get board-name] $ctrl] . "\"")
   :set json ($json . ",\"apiPort\":\"" . [/ip service get $api port] . "\",\"apiDisabled\":\"" . [/ip service get $api disabled] . "\",\"apiOpenToAll\":\"" . ($apiAddr = "") . "\"")
-  :set json ($json . ",\"apiSslPort\":\"" . [/ip service get $apiSsl port] . "\",\"apiSslDisabled\":\"" . [/ip service get $apiSsl disabled] . "\",\"apiSslCertificate\":\"" . ($sslCert != "" && $sslCert != "none") . "\"")
+  :set json ($json . ",\"apiSslPort\":\"" . [/ip service get $apiSsl port] . "\",\"apiSslDisabled\":\"" . [/ip service get $apiSsl disabled] . "\",\"apiSslCertificate\":\"" . ($sslCert != "" && $sslCert != "none") . "\",\"apiSslManaged\":\"" . $sslMine . "\",\"apiSslFingerprint\":\"" . [$esc $sslFp $ctrl] . "\"")
   :set json ($json . ",\"natted\":\"" . $natted . "\",\"apiEnabledByScript\":\"" . $apiEnabledByScript . "\",\"errors\":\"" . $errors . "\"")
   :set json ($json . ",\"pools\":[" . $jPools . "],\"hotspotProfiles\":[" . $jHotspot . "],\"dhcpServers\":[" . $jDhcp . "],\"pppoeInterfaces\":[" . $jPppoe . "],\"uplinks\":[" . $jUp . "]}")
   :do {

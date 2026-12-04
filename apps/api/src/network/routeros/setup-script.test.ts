@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { linkWarnings } from '../setup-state.js';
 import {
+  importCommand,
+  LEFTOVER_CLEANUP,
   MANUAL_DEFAULTS,
   oneLineCommand,
   renderRemoveScript,
@@ -20,7 +23,7 @@ describe('router setup script', () => {
   it('quotes RouterOS strings and lists', () => {
     expect(rosString('a"b\\c$d')).toBe('"a\\"b\\\\c\\$d"');
     expect(rosString('x\ny')).toBe('"x y"');
-    expect(rosList([])).toBe('{}');
+    expect(rosList([])).toBe('[:toarray ""]');
     expect(rosList(['hs1', 'hs 2'])).toBe('{"hs1";"hs 2"}');
   });
 
@@ -35,6 +38,9 @@ describe('router setup script', () => {
       apiIps: ['43.227.186.101', '151.158.118.179'],
       coaIps: ['151.158.118.179', '43.227.186.101'],
       apiTls: true,
+      certMarker: 'a1b2c3d4e5f6',
+      certSuffix: '0f1e2d',
+      attemptId: '9a8b7c6d',
       enablePlainApi: false,
       apiUser: 'isp-radius-api',
       apiPassword: 'pw$1',
@@ -104,7 +110,7 @@ describe('router setup script', () => {
   it('plain api is turned on only when asked; api-ssl certificate never replaces the operator’s (F4)', () => {
     const s = renderSetupScript(MANUAL_DEFAULTS);
     expect(s).toContain(':if ($enablePlainApi) do={');
-    expect(s).toContain(':if ($cert = "" || $cert = "none") do={');
+    expect(s).toContain(':if ($cur != "" && $cur != "none" && !$mine) do={');
   });
 
   it('report JSON escaping blanks control characters (F13)', () => {
@@ -114,5 +120,130 @@ describe('router setup script', () => {
     expect(s).toContain(
       ':if ([:typeof [:find $2 $c]] = "nil") do={ :set o ($o . $c) } else={ :set o ($o . " ") }',
     );
+  });
+});
+
+const tls = (o: Partial<Parameters<typeof renderSetupScript>[0]> = {}) =>
+  renderSetupScript({
+    ...MANUAL_DEFAULTS,
+    apiIps: ['192.0.2.10'],
+    apiTls: true,
+    certMarker: 'a1b2c3d4e5f6',
+    certSuffix: '0f1e2d',
+    attemptId: '9a8b7c6d',
+    ...o,
+  });
+const body = (s: string) => s.replace(/^#.*$/gm, '');
+
+describe('CHR round 2', () => {
+  it('CHR-001: no {} used as a value anywhere (RouterOS rejects it); empty lists are [:toarray ""]', () => {
+    for (const s of [renderSetupScript(MANUAL_DEFAULTS), tls(), renderRemoveScript()]) {
+      // {} is fine only as an empty code block (on-error={})
+      expect(body(s)).not.toMatch(/(:local \w+ |:set \w+ |\(|, ?)\{\}/);
+      expect(body(s)).not.toMatch(/(?<!on-error)=\{\}/);
+    }
+    expect(renderSetupScript(MANUAL_DEFAULTS)).toContain(':local hotspotProfiles [:toarray ""]');
+    expect(renderSetupScript(MANUAL_DEFAULTS)).toContain(':local apiIps [:toarray ""]');
+    expect(tls({ hotspotProfiles: ['a"b'] })).toContain(':local hotspotProfiles {"a\\"b"}');
+  });
+
+  it('CHR-002: our own CA signs the api-ssl certificate, checked before it is assigned', () => {
+    const s = tls();
+    const at = (x: string) => {
+      const i = s.indexOf(x);
+      expect(i, x).toBeGreaterThan(0);
+      return i;
+    };
+    const caAdd = at(
+      '/certificate add name=$caName common-name=$caCn key-usage=key-cert-sign,crl-sign days-valid=3650',
+    );
+    const caSign = at('/certificate sign $caName\n');
+    const srvAdd = at(
+      '/certificate add name=$srvName common-name=$srvCn key-usage=digital-signature,key-encipherment,tls-server',
+    );
+    const srvSign = at('/certificate sign $srvName ca=$caName');
+    const ready = at(':if ([$certOk $srvId "tls-server"]) do={ :set ready true } else={ :delay 1s }');
+    const assign = at('/ip service set $ssl certificate=$srvName');
+    const readback = at(
+      ':if ([:tostr [/ip service get $ssl certificate]] != $srvName) do={ :error "assignment not applied" }',
+    );
+    expect(
+      caAdd < caSign &&
+        caSign < srvAdd &&
+        srvAdd < srvSign &&
+        srvSign < ready &&
+        ready < assign &&
+        assign < readback,
+    ).toBe(true);
+    // usable = private key + fingerprint + not expired + key usage
+    expect(s).toContain('[/certificate get $id private-key]');
+    expect(s).toContain('[/certificate get $id fingerprint]');
+    expect(s).toContain('[/certificate get $id expired]');
+    // failure stage is reported, never a plaintext fallback
+    expect(s).toContain(':set errors ($errors . "api-tls-$stage,")');
+    const tlsSection = s.slice(s.indexOf(':if ($apiTls) do={'), s.indexOf(':if ($enablePlainApi) do={'));
+    expect(tlsSection).not.toContain('name="api"');
+  });
+
+  it('CHR-003: ownership by marker; foreign / ambiguous certificates and CAs are never changed or removed', () => {
+    const s = tls();
+    expect(s).toContain(':local srvCn "isp-radius-api.$certMarker"');
+    expect(s).toContain(':local srvPre "isp-radius-api-$certMarker-"');
+    // a certificate on api-ssl that is not ours is kept
+    expect(s).toContain(':put "api-ssl uses certificate $cur: kept as it is"');
+    // no renaming
+    expect(s).not.toMatch(/\/certificate set .*name=/);
+    // the only removals: a fresh unready server cert of this run, and our unused older server certs
+    const removes = body(s).match(/\/certificate remove[^\n]*/g) ?? [];
+    expect(removes).toEqual(['/certificate remove [find where name=$srvName]', '/certificate remove $c }']);
+    expect(s).toContain(':if (![$inUse $nm]) do={ /certificate remove $c }');
+    // an unusable CA is never removed; a new one is created next to it
+    expect(s).toContain('an unusable CA is never removed');
+    // dependency check: unreadable menus count as "in use"
+    expect(s).toContain('} on-error={ :set used true }');
+    // a marker is required when apiTls
+    expect(s).toContain(':if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :error');
+  });
+
+  it('CHR-003: the remove script only removes our certificates nobody uses; a CA only when nothing it issued is left', () => {
+    const r = renderRemoveScript();
+    expect(r).toContain(
+      ':if ([$inUse $nm]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }',
+    );
+    expect(r).toContain(':if ($x != $c && [:tostr [/certificate get $x ca]] = $nm) do={ :set issued true }');
+    expect(r).toContain('} on-error={ :set issued true }');
+  });
+
+  it('marks the RADIUS entries with the attempt id (proof of this attempt)', () => {
+    expect(tls()).toContain(':local attempt "9a8b7c6d"');
+    expect(tls()).toContain('comment="$tag primary$mark"]');
+    expect(tls()).toContain(':if ($attempt != "") do={ :set mark " a=$attempt" }');
+  });
+
+  it('report carries the certificate ownership and fingerprint', () => {
+    const s = tls({ reportUrl: 'https://x/r' });
+    expect(s).toContain('\\"apiSslManaged\\"');
+    expect(s).toContain('\\"apiSslFingerprint\\"');
+  });
+
+  it('manual upload: import, then delete the file whatever happened; leftover cleanup command', () => {
+    expect(importCommand()).toBe(
+      ':do { /import file-name=isp-radius-setup.rsc } on-error={ :put "isp-radius: setup failed, see above" }; /file remove isp-radius-setup.rsc',
+    );
+    expect(LEFTOVER_CLEANUP).toBe('/file remove [find where name~"isp-radius-setup"]');
+  });
+
+  it('managed API user keeps exactly api,read,test', () => {
+    const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x' });
+    expect(s.match(/policy=[\w,]+/g)).toEqual(['policy=api,read,test', 'policy=api,read,test']);
+  });
+
+  it('link warnings: loopback is the router itself; private needs a route; public none', () => {
+    expect(linkWarnings('http://localhost:3000')[0]).toMatch(/router itself/);
+    expect(linkWarnings('http://127.0.0.1')[0]).toMatch(/router itself/);
+    expect(linkWarnings('https://10.20.0.5')[0]).toMatch(/needs a route/);
+    expect(linkWarnings('https://panel.lan')[0]).toMatch(/needs a route/);
+    expect(linkWarnings('https://10.20.0.5')[0]).not.toMatch(/router itself|unreachable/);
+    expect(linkWarnings('https://bharatradius.com')).toEqual([]);
   });
 });

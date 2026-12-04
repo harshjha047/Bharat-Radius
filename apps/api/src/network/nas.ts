@@ -21,7 +21,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService, type BranchNet } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { EgressService } from './egress.js';
-import { completedAt, setupState } from './setup-state.js';
+import { attemptState, completedAt, setupState } from './setup-state.js';
 
 /** RouterOS major version; spreadsheets and staff write "v6", "6", "6.49.20" or "RouterOS 7" interchangeably. */
 const routerOsVersion = z.preprocess(
@@ -107,6 +107,8 @@ const nasView = z.object({
   setupState: z.enum(['none', 'pending', 'done', 'expired']),
   /** Last time the router was set up from the panel (kept when a new link is issued). */
   setupCompletedAt: z.string().nullable(),
+  /** Latest attempt by evidence: issued (link unused) · downloaded · ran (its mark on the router, no report) · reported · expired. */
+  setupAttempt: z.enum(['none', 'issued', 'downloaded', 'ran', 'reported', 'expired']),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
   routerOsBuild: z.string().nullable(),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
@@ -139,6 +141,7 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
     : null,
   setupState: setupState(n.setup),
   setupCompletedAt: completedAt(n.setup)?.toISOString() ?? null,
+  setupAttempt: attemptState(n.setup),
   routerOsBuild: n.discovered?.version ?? null,
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
   owner: o.owner ?? null,

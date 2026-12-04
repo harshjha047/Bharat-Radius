@@ -2,6 +2,7 @@ import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NasDeviceDoc } from '@isp/db-mongo';
 import { FieldCrypto } from '@isp/shared';
+import { RouterSetupService } from '../src/network/router-setup.js';
 import { fakeRouterOs } from './fake-routeros.js';
 import { Client, HOST, roleId, seedTenant, seedUser, signIn, startHarness, type Harness } from './harness.js';
 
@@ -58,104 +59,224 @@ beforeAll(async () => {
 });
 afterAll(() => h?.close());
 
+const attemptOf = (script: string) => /:local attempt "([0-9a-f]*)"/.exec(script)?.[1];
+const svc = () => h.app.get(RouterSetupService);
+const due = (id: string) =>
+  h.db
+    .collection<NasDeviceDoc>('nas_devices')
+    .updateOne({ _id: new ObjectId(id) }, { $set: { 'setup.autoVerify.nextAt': new Date(0) } });
+
 describe('one-line router setup', () => {
-  it('issues a single-use link, serves the filled-in script once, takes the report and promotes the API login', async () => {
-    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Setup', ip: '203.0.113.90' });
+  it('report → automatic verification adopts the managed login and queues one CoA test; no admin action', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Setup', ip: '127.0.0.1' });
     const id: string = n.body.id;
-    expect(n.body.setupState).toBe('none');
+    expect(n.body).toMatchObject({ setupState: 'none', setupAttempt: 'none' });
     expect((await support.req('POST', `/api/v1/nas/${id}/setup`, {})).status).toBe(403);
 
-    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, { hotspotProfiles: ['hsprof1'] });
+    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, {
+      hotspotProfiles: ['hsprof1'],
+      allowPlainApi: true,
+    });
     expect(issued.status, JSON.stringify(issued.body)).toBe(201);
     expect(issued.body.command).toContain(
       `/tool fetch url="${issued.body.scriptUrl}" check-certificate=yes-without-crl`,
     );
-    expect(issued.body.command).toContain('/file remove isp-radius-setup.rsc');
+    expect(issued.body.importCommand).toContain('on-error=');
+    expect(issued.body.cleanupCommand).toBe('/file remove [find where name~"isp-radius-setup"]');
+    // The harness serves the panel on localhost: routers would reach themselves.
+    expect(issued.body.warnings.join(' ')).toMatch(/router itself/);
     const secret = (await admin.req('GET', `/api/v1/nas/${id}/secret`)).body.radiusSecret as string;
     const script = issued.body.script as string;
     expect(script).toContain(`:local radiusSecret "${secret}"`);
-    expect(script).toContain(':local radiusIp "198.51.100.5"');
-    expect(script).toContain(':local srcAddress "203.0.113.90"');
-    expect(script).toContain(':local apiIps {"192.0.2.10";"192.0.2.11"}');
-    // CoA from the app IP and every outbound IP (F2); encrypted API by default, plain only on request (F4).
     expect(script).toContain(':local coaIps {"198.51.100.5";"192.0.2.10";"192.0.2.11"}');
     expect(script).toContain(':local apiTls true');
-    expect(script).toContain(':local enablePlainApi false');
-    expect(script).toContain(':local hotspotProfiles {"hsprof1"}');
-    expect(script).toContain(':local apiUser "isp-radius-api"');
+    expect(script).toMatch(/:local certMarker "[0-9a-f]{12}"/);
+    expect(script).not.toMatch(/:local \w+ \{\}/);
+    const attempt = attemptOf(script)!;
+    expect(attempt).toMatch(/^[0-9a-f]{8}$/);
+    expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('issued');
 
     const token = tokenOf(issued.body.scriptUrl);
-    const stored = await doc(id);
-    expect(stored?.setup?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.stringify(stored)).not.toContain(token);
-    expect(
-      (await admin.req('GET', '/api/v1/nas?needsSetup=true')).body.items.map((x: { id: string }) => x.id),
-    ).toContain(id);
-
+    expect(JSON.stringify(await doc(id))).not.toContain(token);
     const fetched = await anon.req('GET', `/api/v1/nas-setup/${token}`);
     expect(fetched.status).toBe(200);
-    expect(String(fetched.headers['content-type'])).toContain('text/plain');
-    expect(fetched.raw.toString()).toContain(`:local reportUrl "${issued.body.scriptUrl}/report"`);
     expect((await anon.req('GET', `/api/v1/nas-setup/${token}`)).status).toBe(410);
+    expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('downloaded');
 
-    const r = await anon.req('POST', `/api/v1/nas-setup/${token}/report`, { ...report, errors: 'hotspot,' });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect((await anon.req('POST', `/api/v1/nas-setup/${token}/report`, report)).status).toBe(410);
+    const f = await fakeRouterOs({
+      password: pwOf(script)!,
+      radiusComments: [`isp-radius primary a=${attempt}`],
+    });
+    try {
+      const r = await anon.req('POST', `/api/v1/nas-setup/${token}/report`, {
+        ...report,
+        apiPort: String(f.port),
+        apiSslDisabled: 'true',
+        apiSslCertificate: 'false',
+        errors: 'hotspot,',
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect((await anon.req('POST', `/api/v1/nas-setup/${token}/report`, report)).status).toBe(410);
 
-    const after = await doc(id);
-    expect(after?.setup?.tokenHash).toBeUndefined();
-    expect(after?.setup?.pendingApi).toBeUndefined();
-    expect(after?.setup?.completedAt).toBeInstanceOf(Date);
-    expect(after?.setup?.errors).toEqual(['hotspot']);
-    expect(after?.api).toMatchObject({ enabled: true, port: 8729, tls: true, username: 'isp-radius-api' });
-    expect(after?.routerOsVersion).toBe('7');
-    expect(after?.monitorPorts).toEqual([
-      { interface: 'sfp-sfpplus1', label: 'Uplink' },
-      { interface: 'vlan100', label: 'PPPoE' },
-    ]);
-    expect(after?.discovered).toMatchObject({ natted: true, pools: ['pppoe-pool'], seenFrom: '127.0.0.1' });
+      // Report recorded as this attempt's proof; the login waits for a successful test before use.
+      let d = await doc(id);
+      expect(d?.api).toBeUndefined();
+      expect(d?.setup).toMatchObject({ ranAttemptId: attempt, ranEvidence: 'report', errors: ['hotspot'] });
+      expect(d?.setup?.autoVerify).toMatchObject({
+        attemptId: attempt,
+        reason: 'report',
+        state: 'scheduled',
+        tries: 0,
+      });
+      expect(d?.setup?.pendingApi).toBeDefined();
 
-    const view = (await admin.req('GET', `/api/v1/nas/${id}`)).body;
-    expect(view).toMatchObject({ setupState: 'done', routerOsBuild: '7.16.2 (stable)', apiEnabled: true });
-    expect(view.setupCompletedAt).toBeTruthy();
-    const api = (await admin.req('GET', `/api/v1/nas/${id}/api`)).body;
-    expect(api).toMatchObject({ managed: true, openToAll: true, hasPassword: true });
-    const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
-    expect(step(st, 'script')).toMatchObject({ state: 'warn' });
-    expect(st.attempt).toMatchObject({ state: 'reported', errors: ['hotspot'] });
+      expect(await svc().runDue()).toBe(1);
+      d = await doc(id);
+      expect(d?.api).toMatchObject({ enabled: true, port: f.port, tls: false, username: 'isp-radius-api' });
+      expect(d?.setup?.pendingApi).toBeUndefined();
+      expect(d?.setup?.autoVerify).toMatchObject({ state: 'done', tries: 1 });
+      expect(d?.setup?.autoVerify?.nextAt).toBeUndefined();
+      expect(d?.coaProbe).toMatchObject({ attemptId: attempt });
+      const probes = () =>
+        h.db.collection('outbox').countDocuments({ entityId: new ObjectId(id), coaProbe: true });
+      expect(await probes()).toBe(1);
+      // Nothing else due: no duplicate job, no second CoA test.
+      expect(await svc().runDue()).toBe(0);
+      expect(await probes()).toBe(1);
+      expect(f.calls.filter((c) => c[0] === '/radius/print').length).toBe(1);
 
-    // A new link keeps the router "done", reuses the managed password (F5, F6) and starts a new attempt.
-    const again = await admin.req('POST', `/api/v1/nas/${id}/setup`, {});
-    expect(pwOf(again.body.script)).toBe(pwOf(script));
-    const third = await admin.req('POST', `/api/v1/nas/${id}/setup`, {});
-    expect(pwOf(third.body.script)).toBe(pwOf(script));
-    expect((await admin.req('GET', `/api/v1/nas/${id}`)).body).toMatchObject({ setupState: 'pending' });
-    const st2 = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
-    expect(st2.completedAt).toBe(st.completedAt);
-    expect(st2.attempt).toMatchObject({ state: 'active', link: 'unused' });
-    expect(st2.waiting).toBe(true);
-    // An abandoned attempt ends; the router stays set up.
-    await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
-      { _id: new ObjectId(id) },
-      // radiusId: the sync worker does not run here; "Syncing" would keep the page waiting.
-      { $set: { 'setup.issuedAt': new Date(Date.now() - 3 * 3_600_000), radiusId: 1 } },
-    );
-    expect((await admin.req('GET', `/api/v1/nas/${id}`)).body).toMatchObject({ setupState: 'done' });
-    const st3 = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
-    expect(st3.attempt).toMatchObject({ state: 'expired' });
-    expect(step(st3, 'script')).toMatchObject({ state: 'warn' });
-    expect(st3.waiting).toBe(false);
+      const view = (await admin.req('GET', `/api/v1/nas/${id}`)).body;
+      expect(view).toMatchObject({ setupState: 'done', setupAttempt: 'reported', apiEnabled: true });
+      const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
+      expect(step(st, 'script')).toMatchObject({ state: 'warn' });
+      expect(st.attempt).toMatchObject({ state: 'reported', verification: { state: 'done' } });
+      // Configuration had errors and no RADIUS traffic: not complete.
+      expect(st.done).toBe(false);
 
-    const audit = await h.db
-      .collection('audit_logs')
-      .find({ 'entity.id': id, action: { $in: ['nas.setup_issue', 'nas.setup_fetch', 'nas.setup_report'] } })
-      .toArray();
-    expect(audit.filter((a) => a.action === 'nas.setup_report')).toHaveLength(1);
-    expect(audit.find((a) => a.action === 'nas.setup_issue')?.after?.revealed).toContain('radiusSecret');
-    const dump = JSON.stringify(audit);
-    expect(dump).not.toContain(secret);
-    expect(dump).not.toContain(pwOf(script));
-    expect(dump).not.toContain(token);
+      // A new link: same managed password, a new attempt; the existing login does not prove it ran.
+      const again = await admin.req('POST', `/api/v1/nas/${id}/setup`, {});
+      expect(pwOf(again.body.script)).toBe(pwOf(script));
+      const attempt2 = attemptOf(again.body.script)!;
+      expect(attempt2).not.toBe(attempt);
+      expect((await doc(id))?.setup?.autoVerify).toBeUndefined();
+      const v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
+      expect(v.status, JSON.stringify(v.body)).toBe(201);
+      expect(v.body).toMatchObject({ api: { ok: true }, ran: false });
+      const st2 = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
+      expect(st2.attempt.state).toBe('issued');
+      expect((await admin.req('GET', `/api/v1/nas/${id}`)).body).toMatchObject({
+        setupState: 'pending',
+        setupAttempt: 'issued',
+      });
+      expect(st2.completedAt).toBe(st.completedAt);
+
+      // A stale job of the old attempt is never claimed or written.
+      await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            'setup.autoVerify': {
+              attemptId: attempt,
+              reason: 'report',
+              state: 'scheduled',
+              tries: 0,
+              nextAt: new Date(0),
+            },
+          },
+        },
+      );
+      expect(await svc().runDue()).toBe(0);
+      expect((await doc(id))?.setup?.autoVerify).toMatchObject({
+        attemptId: attempt,
+        state: 'scheduled',
+        tries: 0,
+      });
+
+      const audit = await h.db.collection('audit_logs').find({ 'entity.id': id }).toArray();
+      expect(audit.filter((x) => x.action === 'nas.setup_report')).toHaveLength(1);
+      expect(audit.some((x) => x.action === 'nas.setup_auto_verify' && x.actor?.type === 'system')).toBe(
+        true,
+      );
+      expect(audit.find((x) => x.action === 'nas.setup_issue')?.after?.revealed).toContain('radiusSecret');
+      const dump = JSON.stringify(audit);
+      expect(dump).not.toContain(secret);
+      expect(dump).not.toContain(pwOf(script));
+      expect(dump).not.toContain(token);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('no report after a download: the server checks the attempt itself; its mark on the router proves it ran, not completion', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-NoReport', ip: '127.0.0.3' });
+    const id: string = n.body.id;
+    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, { allowPlainApi: true });
+    const attempt = attemptOf(issued.body.script)!;
+    expect((await anon.req('GET', `/api/v1/nas-setup/${tokenOf(issued.body.scriptUrl)}`)).status).toBe(200);
+    const job = (await doc(id))?.setup?.autoVerify;
+    expect(job).toMatchObject({ attemptId: attempt, reason: 'no-report', state: 'scheduled' });
+    expect(job!.nextAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+    expect(await svc().runDue()).toBe(0);
+
+    const f = await fakeRouterOs({
+      host: '127.0.0.3',
+      password: pwOf(issued.body.script)!,
+      radiusComments: [`isp-radius primary a=${attempt}`],
+    });
+    try {
+      await due(id);
+      // No report → no discovered ports: point the check at the fake router's port.
+      await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            api: {
+              enabled: true,
+              host: '127.0.0.3',
+              port: f.port,
+              tls: false,
+              username: 'isp-radius-api',
+              password: (await doc(id))!.setup!.pendingApi!.password,
+            },
+          },
+        },
+      );
+      expect(await svc().runDue()).toBe(1);
+      const d = await doc(id);
+      expect(d?.setup).toMatchObject({ ranAttemptId: attempt, ranEvidence: 'router-mark' });
+      expect(d?.setup?.autoVerify).toMatchObject({ state: 'done' });
+      const view = (await admin.req('GET', `/api/v1/nas/${id}`)).body;
+      expect(view).toMatchObject({ setupAttempt: 'ran', setupCompletedAt: null });
+      const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
+      expect(step(st, 'script')).toMatchObject({ state: 'warn' });
+      expect(st.done).toBe(false);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('automatic verification retries with backoff and stops after its tries', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Down', ip: '127.0.0.2' });
+    const id: string = n.body.id;
+    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, {});
+    const token = tokenOf(issued.body.scriptUrl);
+    expect((await anon.req('POST', `/api/v1/nas-setup/${token}/report`, report)).status).toBe(201);
+    for (let i = 1; i <= 5; i++) {
+      expect(await svc().runDue()).toBe(1);
+      const j = (await doc(id))?.setup?.autoVerify;
+      expect(j?.tries).toBe(i);
+      if (i < 5) {
+        expect(j?.state).toBe('scheduled');
+        expect(j!.nextAt!.getTime()).toBeGreaterThan(Date.now());
+        expect(await svc().runDue()).toBe(0);
+        await due(id);
+      } else expect(j).toMatchObject({ state: 'failed' });
+    }
+    expect((await doc(id))?.setup?.autoVerify?.nextAt).toBeUndefined();
+    expect(await svc().runDue()).toBe(0);
+    expect(
+      await h.db.collection('outbox').countDocuments({ entityId: new ObjectId(id), coaProbe: true }),
+    ).toBe(1);
   });
 
   it('two reports at once: one is applied and audited, the other gets 410 (F9)', async () => {
@@ -347,7 +468,7 @@ describe('one-line router setup', () => {
     expect((await anon.req('GET', `/api/v1/nas-setup/${'A'.repeat(43)}`)).status).toBe(410);
     expect((await anon.req('GET', '/api/v1/nas-setup/short')).status).toBe(400);
     const st = await admin.req('GET', `/api/v1/nas/${n.body.id}/setup/status`);
-    expect(st.body.attempt).toMatchObject({ state: 'active', link: 'expired' });
+    expect(st.body.attempt).toMatchObject({ state: 'issued', link: 'expired' });
   });
 
   it('a RADIUS host that is not an IPv4 address never produces a script (F3)', async () => {

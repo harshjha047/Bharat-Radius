@@ -1,6 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { isIPv4 } from 'node:net';
-import { Body, Controller, Get, Inject, Injectable, Param, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+  Param,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
@@ -35,14 +48,27 @@ import {
   renderRemoveScript,
   renderSetupScript,
   SETUP_FILE,
+  importCommand,
+  LEFTOVER_CLEANUP,
 } from './routeros/setup-script.js';
-import { ATTEMPT_MS, completedAt, setupState } from './setup-state.js';
+import { ATTEMPT_MS, attemptState, completedAt, linkWarnings, setupState } from './setup-state.js';
 
 /** The fetch link works once, for 15 minutes; the attempt (report) lasts ATTEMPT_MS. */
 const LINK_TTL_MS = 15 * 60_000;
 const VERIFY_EVERY_MS = 60_000;
 /** A test CoA the workers have not answered by then is reported as not run. */
 const COA_PROBE_STALE_MS = 2 * 60_000;
+/** Automatic verification: tries and the wait before each retry (bounded; CHR-005). */
+const AUTO_TRIES = 5;
+const AUTO_BACKOFF_MS = {
+  report: [15_000, 30_000, 60_000, 120_000],
+  'no-report': [60_000, 120_000, 300_000, 600_000],
+};
+/** First check after a download with no report. */
+const NO_REPORT_DELAY_MS = 3 * 60_000;
+/** A running job not finished by then (crashed instance) may be claimed again. */
+const AUTO_RECLAIM_MS = 5 * 60_000;
+const AUTO_TICK_MS = 10_000;
 
 /** RouterOS names as the script quotes them; no quotes or backslashes. */
 const rosName = z.string().regex(/^[^"\\$\r\n]{1,64}$/, 'not a RouterOS name');
@@ -77,6 +103,12 @@ const issueView = z.object({
   /** The same script, for routers that cannot verify the panel's certificate: upload as a file and /import it. */
   script: z.string(),
   fileName: z.string(),
+  /** For the file upload: import, then delete the file whether the import worked or not. */
+  importCommand: z.string(),
+  /** Removes leftover setup files (they hold the secret), e.g. after a power cut during the import. */
+  cleanupCommand: z.string(),
+  /** The link host as routers will see it (loopback, private address …). */
+  warnings: z.array(z.string()),
 });
 
 const stepState = z.enum(['ok', 'pending', 'warn', 'fail', 'skip']);
@@ -99,7 +131,7 @@ const statusView = z.object({
   /** The current / last setup attempt. */
   attempt: z
     .object({
-      state: z.enum(['active', 'reported', 'expired']),
+      state: z.enum(['issued', 'downloaded', 'ran', 'reported', 'expired']),
       link: z.enum(['unused', 'used', 'expired']),
       issuedAt: z.string(),
       linkExpiresAt: z.string(),
@@ -107,6 +139,15 @@ const statusView = z.object({
       fetchedAt: z.string().nullable(),
       reportedAt: z.string().nullable(),
       errors: z.array(z.string()),
+      /** Automatic verification of this attempt (API login, its mark on the router, test CoA). */
+      verification: z
+        .object({
+          state: z.enum(['scheduled', 'running', 'done', 'failed']),
+          tries: z.number(),
+          nextAt: z.string().nullable(),
+          message: z.string().nullable(),
+        })
+        .nullable(),
     })
     .nullable(),
   /** Connectivity (an authenticated reply) is not the same as a disconnect that worked. */
@@ -156,6 +197,8 @@ const verifyView = z.object({
     .nullable(),
   /** Why the API was not tested. */
   apiSkipped: z.string().nullable(),
+  /** This attempt's mark was found on the router (proof it ran); null = not checked. */
+  ran: z.boolean().nullable(),
   coaProbe: z.literal('queued'),
 });
 
@@ -172,6 +215,8 @@ const reportBody = z.object({
   apiSslPort: port.default(8729),
   apiSslDisabled: flag,
   apiSslCertificate: flag,
+  apiSslManaged: flag,
+  apiSslFingerprint: z.string().max(200).default(''),
   natted: flag,
   apiEnabledByScript: flag,
   /** Script sections that failed, comma separated ("radius,firewall,"). */
@@ -199,9 +244,10 @@ const transport = (a: { port: number; tls: boolean } | undefined | null) =>
   a ? { port: a.port, tls: a.tls } : null;
 
 type Step = z.output<typeof statusView>['steps'][number];
+type CheckResult = z.output<typeof verifyView>;
 
 @Injectable()
-export class RouterSetupService {
+export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
@@ -313,6 +359,9 @@ export class RouterSetupService {
       coaIps: this.coaSources(),
       apiIps: t.apiSourceIps,
       apiTls: o.apiTls ?? true,
+      certMarker: n.setup!.certMarker ?? '',
+      certSuffix: n.setup!.certSuffix ?? '',
+      attemptId: n.setup!.attemptId ?? '',
       enablePlainApi: o.allowPlainApi ?? false,
       apiUser: apiPassword ? API_USER : '',
       apiPassword: apiPassword ?? '',
@@ -352,8 +401,14 @@ export class RouterSetupService {
     const apiPassword = options.createApiUser ? this.apiPassword(n) : null;
     const now = new Date();
     const prevDone = completedAt(n.setup);
+    const attemptId = randomBytes(4).toString('hex');
+    const certMarker = n.setup?.certMarker ?? randomBytes(6).toString('hex');
+    const certSuffix = randomBytes(3).toString('hex');
     const set = {
       'setup.tokenHash': hash(token),
+      'setup.attemptId': attemptId,
+      'setup.certMarker': certMarker,
+      'setup.certSuffix': certSuffix,
       'setup.issuedAt': now,
       'setup.issuedBy': ctx.userId.toHexString(),
       'setup.expiresAt': new Date(now.getTime() + LINK_TTL_MS),
@@ -374,6 +429,9 @@ export class RouterSetupService {
       issuedAt: now,
       issuedBy: set['setup.issuedBy'],
       expiresAt: set['setup.expiresAt'],
+      attemptId,
+      certMarker,
+      certSuffix,
       options,
     };
     const script = this.render({ ...n, setup }, token, apiPassword);
@@ -386,6 +444,8 @@ export class RouterSetupService {
           'setup.fetchedFrom': '',
           'setup.reportedAt': '',
           'setup.errors': '',
+          // A new attempt: the previous one's verification can no longer write (stale-callback guard).
+          'setup.autoVerify': '',
           ...(apiPassword ? {} : { 'setup.pendingApi': '' }),
         },
       },
@@ -419,6 +479,9 @@ export class RouterSetupService {
       expiresAt: set['setup.expiresAt'].toISOString(),
       script,
       fileName: SETUP_FILE,
+      importCommand: importCommand(),
+      cleanupCommand: LEFTOVER_CLEANUP,
+      warnings: linkWarnings(this.config.PUBLIC_BASE_URL),
     };
   }
 
@@ -432,10 +495,29 @@ export class RouterSetupService {
         'setup.fetchedAt': { $exists: false },
         status: 'active',
       },
-      { $set: { 'setup.fetchedAt': now, 'setup.fetchedFrom': req.ip } },
+      {
+        $set: {
+          'setup.fetchedAt': now,
+          'setup.fetchedFrom': req.ip,
+          // If no report comes, check this attempt from the server a few times (bounded).
+          'setup.autoVerify': {
+            reason: 'no-report',
+            state: 'scheduled',
+            tries: 0,
+            nextAt: new Date(now.getTime() + NO_REPORT_DELAY_MS),
+          },
+        },
+      },
       { returnDocument: 'after' },
     );
     if (!n?.setup) throw gone();
+    if (n.setup.attemptId)
+      await this.nas
+        .raw()
+        .updateOne(
+          { _id: n._id, 'setup.attemptId': n.setup.attemptId },
+          { $set: { 'setup.autoVerify.attemptId': n.setup.attemptId } },
+        );
     const apiPassword = n.setup.pendingApi
       ? this.crypto.decrypt(n.setup.pendingApi.password, apiAad(n._id))
       : null;
@@ -451,7 +533,10 @@ export class RouterSetupService {
     return text;
   }
 
-  /** Public: what the script found. Promotes the API login, fills RouterOS version and dashboard ports. */
+  /**
+   * Public: what the script found. Records it as this attempt's proof of running, fills RouterOS version and
+   * dashboard ports, and schedules the automatic verification that takes the API login into use (CHR-005).
+   */
   async report(token: string, b: z.output<typeof reportBody>, req: FastifyRequest) {
     const now = new Date();
     const n = await this.nas.raw().findOne({
@@ -476,35 +561,39 @@ export class RouterSetupService {
       pppoeInterfaces: b.pppoeInterfaces,
       uplinks: b.uplinks,
       api: { port: b.apiPort, disabled: b.apiDisabled, openToAll: b.apiOpenToAll },
-      apiSsl: { port: b.apiSslPort, disabled: b.apiSslDisabled, certificate: b.apiSslCertificate },
+      apiSsl: {
+        port: b.apiSslPort,
+        disabled: b.apiSslDisabled,
+        certificate: b.apiSslCertificate,
+        managed: b.apiSslManaged,
+        ...(b.apiSslFingerprint ? { fingerprint: b.apiSslFingerprint } : {}),
+      },
       natted: b.natted,
       apiEnabledByScript: b.apiEnabledByScript,
       errors,
     };
+    const attemptId = n.setup.attemptId;
     const set: Record<string, unknown> = {
       discovered,
       'setup.reportedAt': now,
       'setup.completedAt': now,
       'setup.errors': errors,
+      ...(attemptId
+        ? {
+            'setup.ranAttemptId': attemptId,
+            'setup.ranAt': now,
+            'setup.ranEvidence': 'report',
+            'setup.autoVerify': {
+              attemptId,
+              reason: 'report',
+              state: 'scheduled',
+              tries: 0,
+              nextAt: now,
+            },
+          }
+        : {}),
       updatedAt: now,
     };
-    const pending = n.setup.pendingApi;
-    const o = n.setup.options;
-    let api: NasDeviceDoc['api'] | null = null;
-    if (pending && !errors.includes('api-user')) {
-      // Encrypted when api-ssl has a certificate; plain only when the admin allowed it (F4).
-      const tlsUp = !b.apiSslDisabled && b.apiSslCertificate;
-      const plainUp = !b.apiDisabled && (o.allowPlainApi ?? false);
-      api = {
-        enabled: tlsUp || plainUp,
-        ...(n.api?.host ? { host: n.api.host } : {}),
-        port: tlsUp || !plainUp ? b.apiSslPort : b.apiPort,
-        tls: tlsUp || !plainUp,
-        username: pending.username,
-        password: pending.password,
-      };
-      set.api = api;
-    }
     const major = /^\s*([67])\./.exec(b.version ?? '')?.[1] as '6' | '7' | undefined;
     if (major) set.routerOsVersion = major;
     let monitorPorts: { interface: string; label: string }[] | null = null;
@@ -518,14 +607,12 @@ export class RouterSetupService {
       if (monitorPorts.length) set.monitorPorts = monitorPorts;
     }
     // One report per attempt: a concurrent or replayed report finds the token gone and gets 410 (F9).
-    const u = await this.nas.raw().updateOne(
-      { _id: n._id, 'setup.tokenHash': n.setup.tokenHash },
-      {
-        $set: set,
-        $unset: { 'setup.tokenHash': '', 'setup.pendingApi': '' },
-        $inc: { version: 1 },
-      },
-    );
+    const u = await this.nas
+      .raw()
+      .updateOne(
+        { _id: n._id, 'setup.tokenHash': n.setup.tokenHash },
+        { $set: set, $unset: { 'setup.tokenHash': '' }, $inc: { version: 1 } },
+      );
     if (u.modifiedCount !== 1) throw gone();
     this.live.pool.forget(n._id.toHexString());
     await this.audit.record({
@@ -541,24 +628,151 @@ export class RouterSetupService {
       },
       after: {
         from: req.ip,
+        attemptId: attemptId ?? null,
         version: b.version ?? null,
         board: b.board ?? null,
         natted: b.natted,
         errors,
-        api: api ? { ...transport(api), enabled: api.enabled, username: api.username } : 'unchanged',
+        api: n.setup.pendingApi ? 'verified automatically before use' : 'unchanged',
         routerOsVersion: major ?? n.routerOsVersion ?? null,
         monitorPorts: monitorPorts ?? 'unchanged',
       },
       req,
     });
+    // Start right away on this instance; the scheduler picks it up anyway if this one stops. (Tests call runDue.)
+    if (this.config.NODE_ENV !== 'test')
+      setImmediate(() => void this.runDue().catch((e: unknown) => this.log.warn({ err: e }, 'auto verify')));
     return { ok: true as const };
   }
 
+  /** The transport to try first for the script-made login, from what the router reported (F4: never plain unless allowed). */
+  private pendingTransport(n: NasDeviceDoc) {
+    const allowPlain = n.setup?.options.allowPlainApi ?? false;
+    const d = n.discovered;
+    if (d && !d.apiSsl.disabled && d.apiSsl.certificate) return { port: d.apiSsl.port, tls: true };
+    if (allowPlain) return { port: d?.api.port ?? n.api?.port ?? 8728, tls: false };
+    return { port: d?.apiSsl.port ?? 8729, tls: true };
+  }
+
   /**
-   * Explicit re-test (POST, nas.write, audited, one per minute per router): the API with the saved login (or the
-   * one the script created), and a test CoA sent by the workers, the same path and address real CoA uses (F1, F2).
+   * One check of the router for the current attempt: logs in (the script-made login first, else the saved one),
+   * reads this attempt's mark from /radius, takes a working script-made login into use (never enabling a disabled
+   * one), saves a different working transport (no downgrade), and optionally queues a test CoA. Every write is
+   * guarded by the attempt id (stale callbacks / newer attempts) and by the router version.
    */
-  async verify(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof verifyView>> {
+  private async check(
+    n: NasDeviceDoc,
+    opts: {
+      enqueueCoa: boolean;
+      note: (before: Record<string, unknown> | null, after: Record<string, unknown>) => Promise<void> | void;
+    },
+  ): Promise<CheckResult & { transient: boolean }> {
+    const now = new Date();
+    const attemptId = n.setup?.attemptId ?? null;
+    const pending = n.setup?.pendingApi;
+    const managedOrNone = !n.api?.password || n.api.username === API_USER;
+    let api: CheckResult['api'] = null;
+    let apiSkipped: string | null = null;
+    let ran: boolean | null = null;
+    let transient = false;
+    const markIn = (rows: Record<string, string>[] | null) =>
+      rows && attemptId ? rows.some((r) => (r.comment ?? '').includes(` a=${attemptId}`)) : null;
+
+    const usePending = !!pending && managedOrNone;
+    if (usePending) {
+      const pw = this.crypto.decrypt(pending.password, apiAad(n._id));
+      const c = await this.live.checkAndRead(n, pending.username, pw, this.pendingTransport(n), [
+        '/radius/print',
+      ]);
+      ran = markIn(c.rows);
+      api = { ok: c.ok, message: c.message, step: c.step, saved: false, promoted: false };
+      if (c.ok) {
+        const next = {
+          // Never turns live graphs on for a router whose admin turned them off.
+          enabled: n.api?.enabled ?? true,
+          ...(n.api?.host ? { host: n.api.host } : {}),
+          port: c.port!,
+          tls: c.tls!,
+          username: pending.username,
+          password: pending.password,
+        };
+        const u = await this.nas.raw().updateOne(
+          {
+            _id: n._id,
+            version: n.version,
+            'setup.pendingApi.password': pending.password,
+            ...(attemptId ? { 'setup.attemptId': attemptId } : {}),
+          },
+          { $set: { api: next, updatedAt: now }, $unset: { 'setup.pendingApi': '' }, $inc: { version: 1 } },
+        );
+        if (u.modifiedCount === 1) {
+          api = { ...api, saved: true, promoted: true };
+          this.live.pool.forget(n._id.toHexString());
+          await opts.note(
+            { api: n.api ? { ...transport(n.api), username: n.api.username } : null },
+            { api: { ...transport(next), username: next.username, adopted: true } },
+          );
+        }
+      } else transient = c.step !== 'login';
+      this.live.noteHealth(
+        n._id,
+        c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+      );
+    } else if (n.api?.password && n.api.enabled) {
+      const pw = this.crypto.decrypt(n.api.password, apiAad(n._id));
+      const c = await this.live.checkAndRead(n, n.api.username, pw, transport(n.api)!, ['/radius/print']);
+      ran = markIn(c.rows);
+      api = { ok: c.ok, message: c.message, step: c.step, saved: false, promoted: false };
+      if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls)) {
+        const u = await this.nas
+          .raw()
+          .updateOne(
+            { _id: n._id, version: n.version, 'api.enabled': true, 'api.password': n.api.password },
+            { $set: { 'api.port': c.port!, 'api.tls': c.tls!, updatedAt: now }, $inc: { version: 1 } },
+          );
+        if (u.modifiedCount === 1) {
+          api = { ...api, saved: true };
+          this.live.pool.forget(n._id.toHexString());
+          await opts.note({ api: transport(n.api) }, { api: { port: c.port, tls: c.tls } });
+        }
+      }
+      if (!c.ok) transient = c.step !== 'login';
+      this.live.noteHealth(
+        n._id,
+        c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+      );
+    } else {
+      apiSkipped = n.api?.password ? 'Live graphs are turned off for this router.' : 'No API login.';
+    }
+
+    // Proof that this attempt ran, read back from the router (only the attempt's own mark counts).
+    if (ran && attemptId && n.setup?.ranAttemptId !== attemptId) {
+      await this.nas.raw().updateOne(
+        { _id: n._id, 'setup.attemptId': attemptId, 'setup.ranAttemptId': { $ne: attemptId } },
+        {
+          $set: { 'setup.ranAttemptId': attemptId, 'setup.ranAt': now, 'setup.ranEvidence': 'router-mark' },
+        },
+      );
+      await opts.note(null, { ranAttemptId: attemptId, evidence: 'router-mark' });
+    }
+
+    if (opts.enqueueCoa) {
+      await this.outbox.tx(async (session) => {
+        await this.nas
+          .raw()
+          .updateOne(
+            { _id: n._id },
+            { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) } } },
+            { session },
+          );
+        await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, { coaProbe: true });
+      });
+    }
+    return { api, apiSkipped, ran, coaProbe: 'queued', transient };
+  }
+
+  /** Re-test (POST, nas.write, audited, once a minute per router): troubleshooting, not an onboarding step. */
+  async verify(ctx: AuthContext, id: ObjectId): Promise<CheckResult> {
     const n0 = await this.nas.doc(ctx, id, 'manage');
     const now = new Date();
     const n = await this.nas.raw().findOneAndUpdate(
@@ -580,74 +794,140 @@ export class RouterSetupService {
         'TOO_MANY_ATTEMPTS',
         'A check ran less than a minute ago. Try again shortly.',
         undefined,
-        {
-          'retry-after': '60',
-        },
+        { 'retry-after': '60' },
       );
-
-    let api: z.output<typeof verifyView>['api'] = null;
-    let apiSkipped: string | null = null;
-    const pending = n.setup?.pendingApi;
-    const managedOrNone = !n.api?.password || n.api.username === API_USER;
-    if (n.api?.password && n.api.enabled) {
-      const c = await this.live.retest(n);
-      api = c ? { ok: c.ok, message: c.message, step: c.step, saved: c.saved, promoted: false } : null;
-    } else if (n.api?.password && !n.api.enabled) {
-      apiSkipped = 'Live graphs are turned off for this router.';
-    } else if (!pending) {
-      apiSkipped = 'No API login.';
-    }
-    // The login the script made (file-upload path, or a report that never arrived): take it into use once it works.
-    if (pending && managedOrNone && !(api?.ok ?? false) && n.api?.enabled !== false) {
-      const pw = this.crypto.decrypt(pending.password, apiAad(n._id));
-      const tls = !(n.setup?.options.allowPlainApi ?? false);
-      const c = await this.live.check(n, pending.username, pw, {
-        port: n.api?.port ?? (tls ? 8729 : 8728),
-        tls,
-      });
-      api = { ok: c.ok, message: c.message, step: c.step, saved: false, promoted: false };
-      if (c.ok) {
-        const next = {
-          enabled: true,
-          ...(n.api?.host ? { host: n.api.host } : {}),
-          port: c.port!,
-          tls: c.tls!,
-          username: pending.username,
-          password: pending.password,
-        };
-        const u = await this.nas
-          .raw()
-          .updateOne(
-            { _id: n._id, version: n.version, 'setup.pendingApi.password': pending.password },
-            { $set: { api: next, updatedAt: now }, $unset: { 'setup.pendingApi': '' }, $inc: { version: 1 } },
-          );
-        if (u.modifiedCount === 1) {
-          api = { ...api, saved: true, promoted: true };
-          this.live.pool.forget(n._id.toHexString());
-          noteChange({
-            before: { api: n.api ? { ...transport(n.api), username: n.api.username } : null },
-            after: { api: { ...transport(next), username: next.username, promoted: true } },
-            entityId: n._id,
-          });
-        }
-      }
-      this.live.noteHealth(
-        n._id,
-        c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
-      );
-    }
-
-    await this.outbox.tx(async (session) => {
-      await this.nas
-        .raw()
-        .updateOne({ _id: n._id }, { $set: { coaProbe: { requestedAt: now } } }, { session });
-      await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, { coaProbe: true });
+    const r = await this.check(n, {
+      enqueueCoa: true,
+      note: (before, after) => {
+        noteChange({ ...(before ? { before } : {}), after, entityId: n._id });
+      },
     });
     noteChange({
-      after: { coaProbe: 'queued', api: api ? { ok: api.ok, saved: api.saved } : apiSkipped },
+      after: {
+        coaProbe: 'queued',
+        ran: r.ran,
+        api: r.api ? { ok: r.api.ok, saved: r.api.saved } : r.apiSkipped,
+      },
       entityId: n._id,
     });
-    return { api, apiSkipped, coaProbe: 'queued' };
+    return { api: r.api, apiSkipped: r.apiSkipped, ran: r.ran, coaProbe: r.coaProbe };
+  }
+
+  private ticking = false;
+  private timer: NodeJS.Timeout | null = null;
+  private readonly log = new Logger('router-setup');
+
+  onModuleInit() {
+    if (this.config.NODE_ENV !== 'test')
+      this.timer = setInterval(
+        () => void this.runDue().catch((e: unknown) => this.log.warn({ err: e }, 'auto verify')),
+        AUTO_TICK_MS,
+      );
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /**
+   * Automatic verification (no admin action): claims due jobs atomically (safe with several API instances), checks
+   * each router once, then marks it done, retries with backoff, or gives up after AUTO_TRIES. Exposed for tests.
+   */
+  async runDue(limit = 20): Promise<number> {
+    if (this.ticking) return 0;
+    this.ticking = true;
+    let done = 0;
+    try {
+      for (; done < limit; done++) {
+        const now = new Date();
+        const claimId = randomBytes(6).toString('hex');
+        const n = await this.nas.raw().findOneAndUpdate(
+          {
+            status: 'active',
+            'setup.autoVerify.state': { $in: ['scheduled', 'running'] },
+            'setup.autoVerify.nextAt': { $lte: now },
+            'setup.issuedAt': { $gt: new Date(now.getTime() - ATTEMPT_MS - 3_600_000) },
+            $expr: { $eq: ['$setup.autoVerify.attemptId', '$setup.attemptId'] },
+          },
+          {
+            $set: {
+              'setup.autoVerify.state': 'running',
+              'setup.autoVerify.claimedAt': now,
+              'setup.autoVerify.claimId': claimId,
+              'setup.autoVerify.nextAt': new Date(now.getTime() + AUTO_RECLAIM_MS),
+            },
+            $inc: { 'setup.autoVerify.tries': 1 },
+          },
+          { returnDocument: 'after' },
+        );
+        if (!n?.setup?.autoVerify) break;
+        await this.autoOne(n, claimId);
+      }
+    } finally {
+      this.ticking = false;
+    }
+    return done;
+  }
+
+  private async autoOne(n: NasDeviceDoc, claimId: string) {
+    const job = n.setup!.autoVerify!;
+    const attemptId = job.attemptId;
+    const actor = { id: 'system:router-setup', type: 'system', name: 'Router setup' } as const;
+    const record = (before: Record<string, unknown> | null, after: Record<string, unknown>) =>
+      this.audit.record({
+        tenantId: n.tenantId,
+        actor,
+        action: 'nas.setup_auto_verify',
+        entity: { type: 'nas', id: n._id.toHexString() },
+        ...(before ? { before } : {}),
+        after: { attemptId, ...after },
+      });
+    let r: (CheckResult & { transient: boolean }) | null = null;
+    let message: string;
+    try {
+      // One test CoA per attempt; Re-test can send more.
+      r = await this.check(n, { enqueueCoa: n.coaProbe?.attemptId !== attemptId, note: record });
+      message = r.api ? r.api.message : (r.apiSkipped ?? '');
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    const apiOk = !r?.api || r.api.ok;
+    const ranKnown = job.reason === 'report' || r?.ran === true;
+    const finished = apiOk && ranKnown;
+    const userFailed = n.setup?.errors?.includes('api-user') ?? false;
+    const retry =
+      !finished && job.tries < AUTO_TRIES && !userFailed && (r === null || r.transient || !ranKnown);
+    const backoff = AUTO_BACKOFF_MS[job.reason];
+    const next = finished
+      ? { state: 'done', message }
+      : retry
+        ? {
+            state: 'scheduled',
+            message,
+            nextAt: new Date(Date.now() + backoff[Math.min(job.tries - 1, backoff.length - 1)]!),
+          }
+        : {
+            state: 'failed',
+            message: userFailed
+              ? 'The API user section failed on the router; fix it and run the setup again.'
+              : message,
+          };
+    const now = new Date();
+    // Only this claim of this attempt may write: a newer attempt or a reclaim wins (stale guard).
+    await this.nas.raw().updateOne(
+      { _id: n._id, 'setup.attemptId': attemptId, 'setup.autoVerify.claimId': claimId },
+      {
+        $set: {
+          'setup.autoVerify.state': next.state,
+          'setup.autoVerify.message': next.message.slice(0, 300),
+          'setup.autoVerify.lastAt': now,
+          ...('nextAt' in next ? { 'setup.autoVerify.nextAt': next.nextAt } : {}),
+        },
+        ...('nextAt' in next ? {} : { $unset: { 'setup.autoVerify.nextAt': '' } }),
+      },
+    );
+    if (next.state !== 'scheduled')
+      await record(null, { result: next.state, api: r?.api?.ok ?? null, ran: r?.ran ?? null });
   }
 
   private async radiusStep(n: NasDeviceDoc): Promise<{ step: Step; warnings: string[] }> {
@@ -734,7 +1014,9 @@ export class RouterSetupService {
         state: pending ? 'pending' : 'skip',
         label,
         detail: pending
-          ? 'The script creates a read-only login. After it ran, Re-test takes it into use.'
+          ? n.setup?.autoVerify?.state === 'failed'
+            ? `The script’s read-only login could not be used: ${n.setup.autoVerify.message ?? 'see Re-test'}`
+            : 'The script creates a read-only login; the panel tests it and takes it into use automatically.'
           : 'No API login (live graphs off).',
       };
     if (!n.api.enabled) return { key: 'api', state: 'skip', label, detail: 'Live graphs are turned off.' };
@@ -856,20 +1138,30 @@ export class RouterSetupService {
     const state = setupState(s, now);
     const done0 = completedAt(s);
     const active = state === 'pending';
-    const attempt = s
-      ? {
-          state: (s.reportedAt ? 'reported' : active ? 'active' : 'expired') as
-            'active' | 'reported' | 'expired',
-          link: (s.fetchedAt ? 'used' : s.expiresAt.getTime() < now ? 'expired' : 'unused') as
-            'unused' | 'used' | 'expired',
-          issuedAt: s.issuedAt.toISOString(),
-          linkExpiresAt: s.expiresAt.toISOString(),
-          attemptExpiresAt: new Date(s.issuedAt.getTime() + ATTEMPT_MS).toISOString(),
-          fetchedAt: s.fetchedAt?.toISOString() ?? null,
-          reportedAt: s.reportedAt?.toISOString() ?? null,
-          errors: s.errors ?? [],
-        }
-      : null;
+    const av = s?.autoVerify && s.autoVerify.attemptId === s.attemptId ? s.autoVerify : null;
+    const astate = attemptState(s, now);
+    const attempt =
+      s && astate !== 'none'
+        ? {
+            state: astate,
+            link: (s.fetchedAt ? 'used' : s.expiresAt.getTime() < now ? 'expired' : 'unused') as
+              'unused' | 'used' | 'expired',
+            issuedAt: s.issuedAt.toISOString(),
+            linkExpiresAt: s.expiresAt.toISOString(),
+            attemptExpiresAt: new Date(s.issuedAt.getTime() + ATTEMPT_MS).toISOString(),
+            fetchedAt: s.fetchedAt?.toISOString() ?? null,
+            reportedAt: s.reportedAt?.toISOString() ?? null,
+            errors: s.errors ?? [],
+            verification: av
+              ? {
+                  state: av.state,
+                  tries: av.tries,
+                  nextAt: av.nextAt?.toISOString() ?? null,
+                  message: av.message ?? null,
+                }
+              : null,
+          }
+        : null;
     const scriptStep = ((): Step => {
       const label = 'Setup ran on the router';
       if (!attempt)
@@ -879,41 +1171,59 @@ export class RouterSetupService {
           label,
           detail: 'Not set up from the panel (configured by hand, or not yet).',
         };
-      if (attempt.state === 'reported')
-        return attempt.errors.length
-          ? {
-              key: 'script',
-              state: 'warn',
-              label,
-              detail: `Ran with errors in: ${attempt.errors.join(', ')}. Those parts kept their previous config; fix and run again.`,
-            }
-          : { key: 'script', state: 'ok', label, detail: `Reported back ${attempt.reportedAt}` };
-      if (attempt.state === 'active')
-        return {
-          key: 'script',
-          state: 'pending',
-          label,
-          detail:
-            attempt.link === 'used'
-              ? 'Script downloaded; waiting for it to finish and report back.'
-              : attempt.link === 'expired'
-                ? `The command expired unused. A downloaded file can still run until ${attempt.attemptExpiresAt}.`
-                : 'Paste the command into the router terminal.',
-        };
-      return done0
-        ? {
+      switch (attempt.state) {
+        case 'reported':
+          return attempt.errors.length
+            ? {
+                key: 'script',
+                state: 'warn',
+                label,
+                detail: `Ran with errors in: ${attempt.errors.join(', ')}. Those parts kept their previous config; fix and run again.`,
+              }
+            : { key: 'script', state: 'ok', label, detail: `Reported back ${attempt.reportedAt}` };
+        case 'ran':
+          return {
             key: 'script',
             state: 'warn',
             label,
-            detail: `The last setup attempt never reported back; the router keeps its earlier setup (${done0.toISOString()}).`,
-          }
-        : {
+            detail:
+              'This attempt’s RADIUS entries are on the router (read back over the API), but no report arrived, so the other sections are unconfirmed.',
+          };
+        case 'downloaded':
+          return {
             key: 'script',
-            state: 'fail',
+            state: 'pending',
+            label,
+            detail: av
+              ? 'The router downloaded the script. A download is not proof it ran: waiting for the report; the panel also checks the router itself.'
+              : 'The router downloaded the script; waiting for its report.',
+          };
+        case 'issued':
+          return {
+            key: 'script',
+            state: 'pending',
             label,
             detail:
-              'The setup never reported back. If it ran from a file, Re-test; otherwise create a new command.',
+              attempt.link === 'expired'
+                ? `The command expired unused. A downloaded file can still run until ${attempt.attemptExpiresAt}; then Re-test.`
+                : 'Link issued, not used yet: paste the command into the router terminal.',
           };
+        default:
+          return done0
+            ? {
+                key: 'script',
+                state: 'warn',
+                label,
+                detail: `The last setup attempt was not confirmed; the router keeps its earlier setup (${done0.toISOString()}).`,
+              }
+            : {
+                key: 'script',
+                state: 'fail',
+                label,
+                detail:
+                  'The setup was not confirmed (no report, no mark on the router). If it ran from a file, Re-test; otherwise create a new command.',
+              };
+      }
     })();
     const steps: Step[] = [
       {
@@ -942,7 +1252,7 @@ export class RouterSetupService {
       );
     if (d?.api.openToAll && !d.api.disabled)
       warnings.push(
-        'The router’s api service is open to every address (Available From is empty). Consider limiting it to the panel’s IPs.',
+        'The router’s api service is open to every address (Available From is empty); the setup did not change that. Only the panel’s own login is limited to the panel’s IPs. Consider restricting the service.',
       );
     const e = this.egress.peek();
     if (e?.ip && !this.coaSources().includes(e.ip))
@@ -961,16 +1271,23 @@ export class RouterSetupService {
           `Plans use IP pool${missing.length > 1 ? 's' : ''} ${missing.slice(0, 5).join(', ')} that ${missing.length > 1 ? 'are' : 'is'} not on this router; customers on ${missing.length > 1 ? 'them' : 'it'} get no address here.`,
         );
     }
+    // Complete needs the configuration confirmed (a report), not only connectivity or RADIUS traffic.
     const done =
+      !!done0 &&
+      steps.find((x) => x.key === 'script')?.state === 'ok' &&
       steps.find((x) => x.key === 'radius')?.state === 'ok' &&
-      !steps.some((x) => x.state === 'fail') &&
-      !active;
+      !steps.some((x) => x.state === 'fail');
     const o = s?.options;
     return {
       steps,
       warnings,
       done,
-      waiting: active || coa.coa.probe === 'queued' || n.radiusId == null,
+      waiting:
+        (active && astate !== 'ran') ||
+        av?.state === 'scheduled' ||
+        av?.state === 'running' ||
+        coa.coa.probe === 'queued' ||
+        n.radiusId == null,
       completedAt: done0?.toISOString() ?? null,
       attempt,
       coa: coa.coa,

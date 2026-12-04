@@ -98,14 +98,15 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
   const qc = useQueryClient();
   const verify = useVerify(id);
   const reported = q.data?.attempt?.reportedAt ?? null;
-  const seen = useRef(reported);
+  const adopted = q.data?.attempt?.verification?.state ?? null;
+  const seen = useRef<string | null>(null);
   useEffect(() => {
-    // The report changes the router's API login, version and ports; test the API and CoA once, right away.
-    if (!reported || reported === seen.current) return;
-    seen.current = reported;
+    // The server verifies on its own after the report; refresh the router's other views when that changes.
+    const key = `${reported}:${adopted}`;
+    if (!reported || key === seen.current) return;
+    seen.current = key;
     void qc.invalidateQueries({ queryKey: ['nas', id], exact: false });
-    if (live && can('nas.write')) verify.mutate();
-  }, [reported, id, qc, live, can, verify]);
+  }, [reported, adopted, id, qc]);
   if (q.isError) return <p className="text-sm text-danger-text">{errorText(q.error)}</p>;
   if (!q.data) return <Skeleton className="h-40 w-full" />;
   const s = q.data;
@@ -133,6 +134,13 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           </li>
         ))}
       </ol>
+      {s.attempt?.verification && s.attempt.verification.state !== 'done' ? (
+        <p className="text-xs text-muted-foreground">
+          {s.attempt.verification.state === 'failed'
+            ? `Automatic check stopped after ${s.attempt.verification.tries} tries: ${s.attempt.verification.message ?? ''}`
+            : `Checking the router automatically${s.attempt.verification.tries ? ` (try ${s.attempt.verification.tries + 1})` : ''}…`}
+        </p>
+      ) : null}
       {s.warnings.length ? (
         <ul className="space-y-1.5 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
           {s.warnings.map((w) => (
@@ -166,6 +174,9 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           >
             Re-test router
           </Button>
+          <span className="text-xs text-muted-foreground">
+            Troubleshooting only: the panel checks by itself after setup.
+          </span>
           {verify.error ? <span className="text-xs text-danger-text">{errorText(verify.error)}</span> : null}
           {verify.data?.api?.promoted ? (
             <span className="text-xs text-success-text">The login the setup created is now in use.</span>
@@ -332,6 +343,15 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             setup, runs it and deletes the file (also if it fails).
           </li>
         </ol>
+        {r.warnings.map((w) => (
+          <p
+            key={w}
+            className="flex gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-warning-text"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {w}
+          </p>
+        ))}
         <CodeBox value={r.command} label="Command" />
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>Works once, for {clock?.text ?? '15:00'}.</span>
@@ -339,14 +359,20 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             <Download /> “Certificate not trusted”? Get the file
           </Button>
         </p>
-        <details className="text-xs text-muted-foreground">
+        <details className="space-y-2 text-xs text-muted-foreground">
           <summary className="cursor-pointer">
             Using the file instead (RouterOS v6, routers without a CA store)
           </summary>
           <p className="mt-1">
-            Drag <code>{r.fileName}</code> into Winbox → Files, then run{' '}
-            <code>/import file-name={r.fileName}</code> and delete the file (it holds the Radius secret).
+            Drag <code>{r.fileName}</code> into Winbox → Files, then run this. It deletes the file whether the
+            import worked or not:
           </p>
+          <CodeBox value={r.importCommand} label="Import command" rows={2} />
+          <p>
+            A power cut or reboot during the import can leave the file (it holds the Radius secret). Remove
+            leftovers with:
+          </p>
+          <CodeBox value={r.cleanupCommand} label="Cleanup command" rows={1} />
         </details>
         <div className="rounded-xl border p-3">
           <p className="mb-2 flex items-center gap-2 font-medium">
@@ -497,8 +523,8 @@ export function RemoveFromRouter({ id }: { id: string }) {
 }
 
 /**
- * Router list: how the router works (operational) and, apart from that, a running or failed setup attempt. A new
- * setup link never turns a working router into "Needs setup" (F6).
+ * Router list: how the router works (operational) and, apart from that, the latest setup attempt by evidence. A new
+ * setup link never turns a working router into "Needs setup"; an issued link is not "running" (F6, CHR-005).
  */
 export function SetupBadge({
   n,
@@ -506,9 +532,10 @@ export function SetupBadge({
   n: {
     status: string;
     radiusId: number | null;
-    setupState: 'none' | 'pending' | 'done' | 'expired';
     setupCompletedAt: string | null;
+    setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
     lastSeenAt: string | null;
+    apiHealth: { ok: boolean } | null;
   };
 }) {
   const op =
@@ -522,23 +549,34 @@ export function SetupBadge({
       <Badge tone="info" title="Set up; no Radius packet yet">
         No traffic yet
       </Badge>
+    ) : n.apiHealth?.ok ? (
+      <Badge tone="info" title="The panel reaches the router, but its setup is not confirmed">
+        Reachable, not confirmed
+      </Badge>
     ) : (
       <Badge tone="warning" title="Run the one-line setup on the router">
         Needs setup
       </Badge>
     );
-  const attempt =
-    n.status === 'disabled' ? null : n.setupState === 'pending' ? (
-      <Badge tone="info">Setup running</Badge>
-    ) : n.setupState === 'expired' ? (
-      <Badge tone="warning" title="The setup link was not completed">
-        Setup not completed
-      </Badge>
-    ) : null;
+  const attempt: Record<string, [string, 'info' | 'warning', string] | null> = {
+    none: null,
+    reported: null,
+    issued: ['Link issued', 'info', 'Not used yet'],
+    downloaded: ['Waiting for router', 'info', 'Downloaded; waiting for its report'],
+    ran: ['Ran, no report', 'warning', 'Its RADIUS entries are on the router; the report never arrived'],
+    expired: n.setupCompletedAt
+      ? null
+      : ['Setup not completed', 'warning', 'The last link was not confirmed'],
+  };
+  const a = n.status === 'disabled' ? null : attempt[n.setupAttempt];
   return (
     <span className="flex flex-wrap gap-1">
       {op}
-      {attempt}
+      {a ? (
+        <Badge tone={a[1]} title={a[2]}>
+          {a[0]}
+        </Badge>
+      ) : null}
     </span>
   );
 }

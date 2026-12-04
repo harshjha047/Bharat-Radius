@@ -168,7 +168,12 @@ export class RouterOsConnection {
         : net.connect({ host: t.host, port: t.port });
       const timer = setTimeout(() => {
         s.destroy();
-        reject(new RouterOsError('offline', `Router did not answer on API port ${t.port} within 2 s`));
+        reject(
+          new RouterOsError(
+            'offline',
+            `Router did not answer on API port ${t.port} within ${connectTimeoutMs / 1000} s`,
+          ),
+        );
       }, connectTimeoutMs);
       s.once(t.tls ? 'secureConnect' : 'connect', () => {
         clearTimeout(timer);

@@ -1908,6 +1908,8 @@ export interface paths {
                 /** @enum {string} */
                 setupState: 'none' | 'pending' | 'done' | 'expired';
                 setupCompletedAt: string | null;
+                /** @enum {string} */
+                setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
                 routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
@@ -2006,6 +2008,8 @@ export interface paths {
               /** @enum {string} */
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
+              /** @enum {string} */
+              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2097,6 +2101,8 @@ export interface paths {
               /** @enum {string} */
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
+              /** @enum {string} */
+              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2243,6 +2249,8 @@ export interface paths {
               /** @enum {string} */
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
+              /** @enum {string} */
+              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -11626,6 +11634,9 @@ export interface paths {
               expiresAt: string;
               script: string;
               fileName: string;
+              importCommand: string;
+              cleanupCommand: string;
+              warnings: string[];
             };
           };
         };
@@ -11693,7 +11704,7 @@ export interface paths {
               completedAt: string | null;
               attempt: {
                 /** @enum {string} */
-                state: 'active' | 'reported' | 'expired';
+                state: 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
                 /** @enum {string} */
                 link: 'unused' | 'used' | 'expired';
                 issuedAt: string;
@@ -11702,6 +11713,13 @@ export interface paths {
                 fetchedAt: string | null;
                 reportedAt: string | null;
                 errors: string[];
+                verification: {
+                  /** @enum {string} */
+                  state: 'scheduled' | 'running' | 'done' | 'failed';
+                  tries: number;
+                  nextAt: string | null;
+                  message: string | null;
+                } | null;
               } | null;
               coa: {
                 /** @enum {string} */
@@ -11798,6 +11816,7 @@ export interface paths {
                 promoted: boolean;
               } | null;
               apiSkipped: string | null;
+              ran: boolean | null;
               /** @constant */
               coaProbe: 'queued';
             };
@@ -11968,6 +11987,9 @@ export interface paths {
             apiSslPort?: number;
             apiSslDisabled: boolean;
             apiSslCertificate: boolean;
+            apiSslManaged: boolean;
+            /** @default  */
+            apiSslFingerprint?: string;
             natted: boolean;
             apiEnabledByScript: boolean;
             /** @default  */

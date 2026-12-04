@@ -1,8 +1,9 @@
 import net from 'node:net';
 import { SentenceReader, encodeSentence } from '../src/network/routeros/client.js';
 
-/** RouterOS API stand-in for integration tests (user api / secret). */
-export function fakeRouterOs() {
+/** RouterOS API stand-in for integration tests (password "secret" unless given; /radius comments for setup marks). */
+export function fakeRouterOs(opts: { password?: string; radiusComments?: string[]; host?: string } = {}) {
+  const password = opts.password ?? 'secret';
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();
   const server = net.createServer((sock) => {
@@ -23,7 +24,7 @@ export function fakeRouterOs() {
         switch (s[0]) {
           case '/login':
             send(
-              arg('password') === 'secret'
+              arg('password') === password
                 ? ['!done', tag]
                 : ['!trap', '=message=invalid user name or password', tag],
             );
@@ -71,6 +72,11 @@ export function fakeRouterOs() {
             ]);
             send(['!done', tag]);
             break;
+          case '/radius/print':
+            for (const c of opts.radiusComments ?? [])
+              send(['!re', '=address=198.51.100.5', `=comment=${c}`, tag]);
+            send(['!done', tag]);
+            break;
           case '/ppp/active/print':
             send(['!done', '=ret=7', tag]);
             break;
@@ -81,7 +87,7 @@ export function fakeRouterOs() {
     });
   });
   return new Promise<{ port: number; calls: string[][]; close: () => Promise<void> }>((resolve) =>
-    server.listen(0, '127.0.0.1', () =>
+    server.listen(0, opts.host ?? '127.0.0.1', () =>
       resolve({
         port: (server.address() as net.AddressInfo).port,
         calls,

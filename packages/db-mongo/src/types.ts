@@ -156,6 +156,8 @@ export interface NasDeviceDoc extends Standard {
 
 export interface NasCoaProbe {
   requestedAt: Date;
+  /** Setup attempt the test belongs to (automatic verification). */
+  attemptId?: string;
   at?: Date;
   /** ack / nak: the router sent an authenticated reply (path and secret work); timeout: no reply. */
   result?: 'ack' | 'nak' | 'timeout' | 'error';
@@ -199,9 +201,34 @@ export interface NasSetup {
   errors?: string[];
   /** Last report of any attempt: the router has been set up from the panel. Kept when a new link is issued. */
   completedAt?: Date;
+  /** This attempt's id; the script writes it into the RADIUS entry comments (" a=<id>"). */
+  attemptId?: string;
+  /** Random per-router marker in our certificates' names / common-names (ownership proof). Kept across attempts. */
+  certMarker?: string;
+  /** This attempt's suffix for newly created certificates. */
+  certSuffix?: string;
+  /** Proof that attempt ran: its report, or its mark read back from the router. */
+  ranAttemptId?: string;
+  ranAt?: Date;
+  ranEvidence?: 'report' | 'router-mark';
+  /** Automatic verification after the report (or after a download with no report): bounded retries. */
+  autoVerify?: NasSetupAutoVerify;
   options: NasSetupOptions;
   /** API login the script creates; becomes `api` when the router reports back (AAD `nas.api:<id>`). */
   pendingApi?: { username: string; password: EncryptedField };
+}
+
+export interface NasSetupAutoVerify {
+  attemptId: string;
+  reason: 'report' | 'no-report';
+  state: 'scheduled' | 'running' | 'done' | 'failed';
+  tries: number;
+  /** Due time while scheduled; reclaim time while running; unset when done / failed. */
+  nextAt?: Date;
+  claimedAt?: Date;
+  claimId?: string;
+  lastAt?: Date;
+  message?: string;
 }
 
 export interface NasDiscovered {
@@ -218,7 +245,15 @@ export interface NasDiscovered {
   /** Busiest running uplink-type interfaces, busiest first. */
   uplinks: string[];
   api: { port: number; disabled: boolean; openToAll: boolean };
-  apiSsl: { port: number; disabled: boolean; certificate: boolean };
+  apiSsl: {
+    port: number;
+    disabled: boolean;
+    certificate: boolean;
+    /** The assigned certificate is ours (marker match). */
+    managed?: boolean;
+    /** Its fingerprint as RouterOS reports it (recorded only; not used to verify the router). */
+    fingerprint?: string;
+  };
   /** The registered IP is not an address on the router (it is behind NAT); src-address was left to routing. */
   natted: boolean;
   apiEnabledByScript: boolean;
