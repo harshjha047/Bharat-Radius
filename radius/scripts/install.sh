@@ -174,7 +174,7 @@ chown postgres:postgres "$TLS_DIR/server.key" "$TLS_DIR/server.crt"; chmod 0600 
 PGCONF=/etc/postgresql/$PG_VER/main
 log "writing PostgreSQL tuning and pg_hba"
 LISTEN="localhost"; [[ -n "$WINDOWS_IP$APP_SUBNET$STANDBY_PEER" ]] && LISTEN="*"
-conf_sum() { cat "$PGCONF/conf.d/isp-radius.conf" "$@" 2>/dev/null | sha256sum; }
+conf_sum() { { cat "$PGCONF/conf.d/isp-radius.conf" "$@" 2>/dev/null || true; } | sha256sum; }
 CONF_BEFORE="$(conf_sum)"; HBA_BEFORE="$(conf_sum "$PGCONF/pg_hba.conf")"
 cat >"$PGCONF/conf.d/isp-radius.conf" <<EOF
 # Managed by isp-platform install.sh. PostgreSQL $PG_VER.
