@@ -1818,6 +1818,10 @@ export interface paths {
               authPort: number;
               acctPort: number;
               apiSourceIps: string[];
+              egress: {
+                ip: string | null;
+                listed: boolean | null;
+              };
             };
           };
         };
@@ -1862,6 +1866,7 @@ export interface paths {
           limit?: number;
           q?: string;
           status?: 'active' | 'disabled';
+          needsSetup?: 'true' | 'false';
           resellerId?: string;
         };
         header?: never;
@@ -1895,6 +1900,14 @@ export interface paths {
                 radiusId: number | null;
                 lastSeenAt: string | null;
                 apiEnabled: boolean;
+                apiHealth: {
+                  ok: boolean;
+                  at: string;
+                  kind: string | null;
+                } | null;
+                /** @enum {string} */
+                setupState: 'none' | 'pending' | 'done';
+                routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
                   label: string | null;
@@ -1984,6 +1997,14 @@ export interface paths {
               radiusId: number | null;
               lastSeenAt: string | null;
               apiEnabled: boolean;
+              apiHealth: {
+                ok: boolean;
+                at: string;
+                kind: string | null;
+              } | null;
+              /** @enum {string} */
+              setupState: 'none' | 'pending' | 'done';
+              routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
                 label: string | null;
@@ -2066,6 +2087,14 @@ export interface paths {
               radiusId: number | null;
               lastSeenAt: string | null;
               apiEnabled: boolean;
+              apiHealth: {
+                ok: boolean;
+                at: string;
+                kind: string | null;
+              } | null;
+              /** @enum {string} */
+              setupState: 'none' | 'pending' | 'done';
+              routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
                 label: string | null;
@@ -2203,6 +2232,14 @@ export interface paths {
               radiusId: number | null;
               lastSeenAt: string | null;
               apiEnabled: boolean;
+              apiHealth: {
+                ok: boolean;
+                at: string;
+                kind: string | null;
+              } | null;
+              /** @enum {string} */
+              setupState: 'none' | 'pending' | 'done';
+              routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
                 label: string | null;
@@ -10505,11 +10542,20 @@ export interface paths {
               tls: boolean;
               username: string | null;
               hasPassword: boolean;
+              managed: boolean;
               sourceIps: string[];
               monitorPorts: {
                 interface: string;
                 label: string | null;
               }[];
+              health: {
+                ok: boolean;
+                at: string;
+                kind: string | null;
+                step: ('service' | 'allowList' | 'firewall' | 'login') | null;
+                message: string | null;
+              } | null;
+              openToAll: boolean | null;
             };
           };
         };
@@ -10531,7 +10577,7 @@ export interface paths {
         };
       };
     };
-    /** Save the router API login and monitored ports (not a RADIUS change) */
+    /** Save the router API login and monitored ports (auto: find the working port; not a RADIUS change) */
     put: {
       parameters: {
         query?: never;
@@ -10550,6 +10596,8 @@ export interface paths {
             port?: number;
             /** @default false */
             tls?: boolean;
+            /** @default false */
+            auto?: boolean;
             username: string;
             password?: string;
             /** @default [] */
@@ -10574,11 +10622,33 @@ export interface paths {
               tls: boolean;
               username: string | null;
               hasPassword: boolean;
+              managed: boolean;
               sourceIps: string[];
               monitorPorts: {
                 interface: string;
                 label: string | null;
               }[];
+              health: {
+                ok: boolean;
+                at: string;
+                kind: string | null;
+                step: ('service' | 'allowList' | 'firewall' | 'login') | null;
+                message: string | null;
+              } | null;
+              openToAll: boolean | null;
+              check: {
+                ok: boolean;
+                port: number | null;
+                tls: boolean | null;
+                step: ('service' | 'allowList' | 'firewall' | 'login') | null;
+                message: string;
+                attempts: {
+                  port: number;
+                  tls: boolean;
+                  kind: string;
+                  message: string;
+                }[];
+              } | null;
             };
           };
         };
@@ -11485,6 +11555,368 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** One-line router install: single-use link (15 min) to a setup script with every value filled in */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            hotspotProfiles?: string[];
+            dhcpServers?: string[];
+            strictExpired?: boolean;
+            createApiUser?: boolean;
+            fallback?: {
+              /** Format: ipv4 */
+              ip: string;
+              secret: string;
+              /** @default 1812 */
+              authPort?: number;
+              /** @default 1813 */
+              acctPort?: number;
+            } | null;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              command: string;
+              scriptUrl: string;
+              expiresAt: string;
+              script: string;
+              fileName: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Setup checklist: script ran, Radius hears the router, API reachable, CoA; plus what the router has */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              steps: {
+                /** @enum {string} */
+                key: 'registered' | 'script' | 'radius' | 'api' | 'coa';
+                /** @enum {string} */
+                state: 'ok' | 'pending' | 'warn' | 'fail' | 'skip';
+                label: string;
+                detail: string | null;
+              }[];
+              warnings: string[];
+              done: boolean;
+              setup: {
+                issuedAt: string;
+                expiresAt: string;
+                fetchedAt: string | null;
+                reportedAt: string | null;
+              } | null;
+              discovered: {
+                at: string;
+                identity: string | null;
+                version: string | null;
+                board: string | null;
+                seenFrom: string;
+                pools: string[];
+                hotspotProfiles: string[];
+                dhcpServers: string[];
+                pppoeInterfaces: string[];
+                uplinks: string[];
+                natted: boolean;
+              } | null;
+              options: {
+                hotspotProfiles: string[];
+                dhcpServers: string[];
+                strictExpired: boolean;
+                createApiUser: boolean;
+                fallbackIp: string | null;
+              };
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/remove-script': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Script that removes everything the setup added (paste into the router terminal) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              script: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas-setup/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Router: fetch its setup script (once, from the one-line install) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          token: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas-setup/{token}/report': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Router: report version, API service, pools and ports after the setup script ran */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          token: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            identity?: string;
+            version?: string;
+            board?: string;
+            /** @default 8728 */
+            apiPort?: number;
+            apiDisabled: boolean;
+            apiOpenToAll: boolean;
+            /** @default 8729 */
+            apiSslPort?: number;
+            apiSslDisabled: boolean;
+            apiSslCertificate: boolean;
+            natted: boolean;
+            apiEnabledByScript: boolean;
+            /** @default [] */
+            pools?: string[];
+            /** @default [] */
+            hotspotProfiles?: string[];
+            /** @default [] */
+            dhcpServers?: string[];
+            /** @default [] */
+            pppoeInterfaces?: string[];
+            /** @default [] */
+            uplinks?: string[];
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

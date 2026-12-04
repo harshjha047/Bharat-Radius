@@ -34,6 +34,12 @@ const schema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.ipv4())),
+    /** App server address routers accept CoA from and send expired users to (default: RADIUS_PUBLIC_HOST if an IP). */
+    ROUTER_APP_IP: z.ipv4().optional(),
+    /** Walled-garden pay page port on the app server (router dst-nat target). */
+    ROUTER_PAY_PORT: z.coerce.number().int().min(1).max(65535).default(8089),
+    /** Returns this server's outbound IPv4 as plain text; '' = no check. Compared with ROUTER_API_SOURCE_IPS. */
+    EGRESS_CHECK_URL: z.string().optional(),
 
     JWT_SIGNING_KEY: z.string().min(32, 'JWT_SIGNING_KEY must be at least 32 characters'),
     REFRESH_TOKEN_PEPPER: z.string().min(32, 'REFRESH_TOKEN_PEPPER must be at least 32 characters'),
@@ -98,6 +104,20 @@ const schema = z
         authPort: c.RADIUS_AUTH_PORT ?? (staging ? 11812 : 1812),
         acctPort: c.RADIUS_ACCT_PORT ?? (staging ? 11813 : 1813),
         apiSourceIps: c.ROUTER_API_SOURCE_IPS,
+      },
+      routerSetup: {
+        appIp:
+          c.ROUTER_APP_IP ??
+          (c.RADIUS_PUBLIC_HOST && /^\d{1,3}(\.\d{1,3}){3}$/.test(c.RADIUS_PUBLIC_HOST)
+            ? c.RADIUS_PUBLIC_HOST
+            : null),
+        payPort: c.ROUTER_PAY_PORT,
+        egressCheckUrl:
+          c.EGRESS_CHECK_URL !== undefined
+            ? c.EGRESS_CHECK_URL.trim() || null
+            : c.NODE_ENV === 'production'
+              ? 'https://api.ipify.org'
+              : null,
       },
       COOKIE_SECURE: c.COOKIE_SECURE ?? prod,
       OPENAPI_PUBLIC: c.OPENAPI_PUBLIC ?? !prod,

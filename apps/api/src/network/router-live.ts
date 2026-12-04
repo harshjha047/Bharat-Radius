@@ -25,6 +25,8 @@ import { SessionsService } from '../sessions/sessions.js';
 import { NasService } from './nas.js';
 import { RouterOsError, type RouterOsTarget } from './routeros/client.js';
 import { RouterOsPool } from './routeros/pool.js';
+import { candidates, diagnose, probe, stepOf } from './routeros/probe.js';
+import { API_USER } from './routeros/setup-script.js';
 
 /** RouterOS interface names: letters, digits and . _ - / @ < > : space (e.g. "ether1", "<pppoe-raj>", "vlan 100"). */
 const ifaceName = z.string().regex(/^[\w.@<>:/ -]{1,64}$/, 'not an interface name');
@@ -39,6 +41,8 @@ const apiBody = z.object({
     .optional(),
   port: z.number().int().min(1).max(65535).default(8728),
   tls: z.boolean().default(false),
+  /** Try the given port and 8728 (api) / 8729 (api-ssl), save the one that logs in, and say why when none does. */
+  auto: z.boolean().default(false),
   username: z.string().trim().min(1).max(64),
   /** Omit to keep the saved password. */
   password: z.string().min(1).max(128).optional(),
@@ -47,6 +51,8 @@ const apiBody = z.object({
     .max(12)
     .default([]),
 });
+const apiStep = z.enum(['service', 'allowList', 'firewall', 'login']);
+const attemptView = z.object({ port: z.number(), tls: z.boolean(), kind: z.string(), message: z.string() });
 const apiView = z.object({
   enabled: z.boolean(),
   host: z.string().nullable(),
@@ -54,9 +60,36 @@ const apiView = z.object({
   tls: z.boolean(),
   username: z.string().nullable(),
   hasPassword: z.boolean(),
+  /** The login was created by the panel's setup script (read-only user isp-radius-api). */
+  managed: z.boolean(),
   /** IPs the router sees this server connect from: allow them on the API port. */
   sourceIps: z.array(z.string()),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
+  /** Last API call: ok, or the setup step it points at. */
+  health: z
+    .object({
+      ok: z.boolean(),
+      at: z.string(),
+      kind: z.string().nullable(),
+      step: apiStep.nullable(),
+      message: z.string().nullable(),
+    })
+    .nullable(),
+  /** Reported by the setup script: the api service has an empty Available From (open to every address). */
+  openToAll: z.boolean().nullable(),
+});
+const putApiView = apiView.extend({
+  /** Result of the connection test (auto: every transport tried). */
+  check: z
+    .object({
+      ok: z.boolean(),
+      port: z.number().nullable(),
+      tls: z.boolean().nullable(),
+      step: apiStep.nullable(),
+      message: z.string(),
+      attempts: z.array(attemptView),
+    })
+    .nullable(),
 });
 const infoView = z.object({
   identity: z.string().nullable(),
@@ -147,17 +180,30 @@ export function rttMs(v: string | undefined): number | null {
 
 export function routerError(e: unknown, apiSourceIps: readonly string[] = []): AppError {
   if (e instanceof RouterOsError) {
-    const status = e.kind === 'trap' ? 400 : e.kind === 'login' || e.kind === 'refused' ? 424 : 504;
+    const status =
+      e.kind === 'trap'
+        ? 400
+        : e.kind === 'login' || e.kind === 'refused' || e.kind === 'portClosed' || e.kind === 'tls'
+          ? 424
+          : 504;
+    const ips = apiSourceIps.length
+      ? apiSourceIps.map((ip) => `${ip}/32`).join(', ')
+      : 'this server’s outbound IP';
     const fix =
-      e.kind !== 'refused'
-        ? ''
-        : apiSourceIps.length
-          ? `. On the router, add ${apiSourceIps.map((ip) => `${ip}/32`).join(', ')} to that address list (keep the entries already there)`
-          : '. On the router, add this server’s outbound IP to that address list (keep the entries already there)';
+      e.kind === 'refused'
+        ? apiSourceIps.length
+          ? `. On the router, add ${ips} to that address list (keep the entries already there)`
+          : '. On the router, add this server’s outbound IP to that address list (keep the entries already there)'
+        : e.kind === 'offline'
+          ? `. Allow ${ips} to the API port in the router’s firewall (input chain), and check the address`
+          : e.kind === 'portClosed' || e.kind === 'tls'
+            ? '. Router → API login → Save and connect finds the right port by itself'
+            : '';
     return new AppError(
       status,
       e.kind === 'trap' ? 'VALIDATION_FAILED' : 'ROUTER_UNAVAILABLE',
       e.message + fix,
+      { kind: e.kind, step: stepOf(e.kind) },
     );
   }
   return e instanceof AppError ? e : new AppError(502, 'ROUTER_UNAVAILABLE', 'Router API failed');
@@ -205,14 +251,91 @@ export class RouterLiveService implements OnModuleDestroy {
 
   private async run(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
     try {
-      return await this.pool.run(`${n._id.toHexString()}:${n.version}`, this.target(n), words, timeoutMs);
+      const r = await this.pool.run(`${n._id.toHexString()}:${n.version}`, this.target(n), words, timeoutMs);
+      this.noteHealth(n._id, { ok: true });
+      return r;
     } catch (e) {
+      if (e instanceof RouterOsError && e.kind !== 'trap')
+        this.noteHealth(n._id, { ok: false, kind: e.kind, message: e.message });
       throw routerError(e, this.config.radiusTarget.apiSourceIps);
     }
   }
 
+  private readonly healthSeen = new Map<string, { ok: boolean; kind?: string; at: number }>();
+
+  /** Keeps nas.apiHealth current for the router list: written on a change, else at most once a minute. */
+  noteHealth(id: ObjectId, h: { ok: boolean; kind?: string; message?: string }) {
+    const key = id.toHexString();
+    const prev = this.healthSeen.get(key);
+    const now = Date.now();
+    if (prev && prev.ok === h.ok && prev.kind === h.kind && now - prev.at < 60_000) return;
+    if (this.healthSeen.size > 10_000) this.healthSeen.clear();
+    this.healthSeen.set(key, { ok: h.ok, ...(h.kind ? { kind: h.kind } : {}), at: now });
+    const apiHealth = {
+      ok: h.ok,
+      at: new Date(now),
+      ...(h.kind ? { kind: h.kind } : {}),
+      ...(h.message ? { message: h.message.slice(0, 300) } : {}),
+    };
+    void this.nasDevices
+      .raw()
+      .updateOne({ _id: id }, { $set: { apiHealth } })
+      .catch(() => this.healthSeen.delete(key));
+  }
+
+  /** Every transport at once with the saved login; the saved one first. Closes what it opened. */
+  async check(
+    n: NasDeviceDoc,
+    username: string,
+    password: string,
+    preferred?: { port: number; tls: boolean },
+  ) {
+    const host = n.api?.host ?? n.ip;
+    if (!host) throw new AppError(409, 'CONFLICT', 'The router has no IP address');
+    const r = await probe(host, username, password, candidates(preferred));
+    r.ok?.conn.close();
+    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
+    return {
+      ok: !!r.ok,
+      port: r.ok?.port ?? null,
+      tls: r.ok?.tls ?? null,
+      step: diag?.step ?? null,
+      message: r.ok ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl' : 'api'})` : diag!.message,
+      attempts: r.attempts,
+    };
+  }
+
+  /** Re-tests the saved login on every transport and saves the one that works (status page, after setup). */
+  async heal(n: NasDeviceDoc) {
+    if (!n.api?.password) return null;
+    const c = await this.check(n, n.api.username, this.crypto.decrypt(n.api.password, aad(n._id)), {
+      port: n.api.port,
+      tls: n.api.tls,
+    });
+    const failed = c.attempts.find((a) => a.kind !== 'ok');
+    this.noteHealth(
+      n._id,
+      c.ok ? { ok: true } : { ok: false, kind: failed?.kind ?? 'offline', message: c.message },
+    );
+    if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls || !n.api.enabled)) {
+      await this.nasDevices
+        .raw()
+        .updateOne(
+          { _id: n._id },
+          { $set: { 'api.port': c.port!, 'api.tls': c.tls!, 'api.enabled': true }, $inc: { version: 1 } },
+        );
+      this.pool.forget(n._id.toHexString());
+    }
+    return c;
+  }
+
   getApi = async (ctx: AuthContext, id: ObjectId): Promise<z.output<typeof apiView>> => {
     const n = await this.nas(ctx, id);
+    return this.apiOf(n);
+  };
+
+  private apiOf(n: NasDeviceDoc): z.output<typeof apiView> {
+    const h = n.apiHealth;
     return {
       enabled: n.api?.enabled ?? false,
       host: n.api?.host ?? null,
@@ -220,21 +343,49 @@ export class RouterLiveService implements OnModuleDestroy {
       tls: n.api?.tls ?? false,
       username: n.api?.username ?? null,
       hasPassword: !!n.api?.password,
+      managed: n.api?.username === API_USER,
       sourceIps: this.config.radiusTarget.apiSourceIps,
       monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
+      health: h
+        ? {
+            ok: h.ok,
+            at: h.at.toISOString(),
+            kind: h.kind ?? null,
+            step: h.kind ? stepOf(h.kind as RouterOsError['kind']) : null,
+            message: h.message ?? null,
+          }
+        : null,
+      openToAll: n.discovered ? n.discovered.api.openToAll : null,
     };
-  };
+  }
 
-  async putApi(ctx: AuthContext, id: ObjectId, b: z.output<typeof apiBody>) {
+  async putApi(
+    ctx: AuthContext,
+    id: ObjectId,
+    b: z.output<typeof apiBody>,
+  ): Promise<z.output<typeof putApiView>> {
     const cur = await this.nas(ctx, id);
     if (!b.password && !cur.api?.password) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter the API password');
     }
+    const password = b.password ?? this.crypto.decrypt(cur.api!.password, aad(id));
+    const check =
+      b.auto && b.enabled
+        ? await this.check(
+            { ...cur, api: { ...cur.api!, ...(b.host ? { host: b.host } : {}) } },
+            b.username,
+            password,
+            {
+              port: b.port,
+              tls: b.tls,
+            },
+          )
+        : null;
     const api: NonNullable<NasDeviceDoc['api']> = {
       enabled: b.enabled,
       ...(b.host ? { host: b.host } : {}),
-      port: b.port,
-      tls: b.tls,
+      port: check?.ok ? check.port! : b.port,
+      tls: check?.ok ? check.tls! : b.tls,
       username: b.username,
       password: b.password ? this.crypto.encrypt(b.password, aad(id)) : cur.api!.password,
     };
@@ -253,12 +404,32 @@ export class RouterLiveService implements OnModuleDestroy {
     );
     if (!u) throw notFound('Router');
     this.pool.forget(id.toHexString());
+    if (check) {
+      const failed = check.attempts.find((a) => a.kind !== 'ok');
+      this.noteHealth(
+        id,
+        check.ok ? { ok: true } : { ok: false, kind: failed?.kind ?? 'offline', message: check.message },
+      );
+    }
     noteChange({
       before: { api: cur.api ? { ...cur.api, password: '•' } : null, monitorPorts: cur.monitorPorts },
       after: { api: { ...api, password: '•' }, monitorPorts },
       entityId: id,
     });
-    return this.getApi(ctx, id);
+    const view = this.apiOf(u);
+    return {
+      ...view,
+      health: check
+        ? {
+            ok: check.ok,
+            at: new Date().toISOString(),
+            kind: check.ok ? null : (check.attempts.find((a) => a.kind !== 'ok')?.kind ?? null),
+            step: check.step,
+            message: check.ok ? null : check.message,
+          }
+        : view.health,
+      check,
+    };
   }
 
   async info(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof infoView>> {
@@ -490,13 +661,14 @@ export class RouterLiveController {
 
   @Put('nas/:id/api')
   @Endpoint({
-    summary: 'Save the router API login and monitored ports (not a RADIUS change)',
+    summary:
+      'Save the router API login and monitored ports (auto: find the working port; not a RADIUS change)',
     tags: ['nas'],
     audit: 'nas.api_update',
     permission: 'nas.write',
     params: idParams,
     body: apiBody,
-    response: apiView,
+    response: putApiView,
   })
   putApi(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof apiBody>) {
     return this.live.putApi(ctx, p.id, b);

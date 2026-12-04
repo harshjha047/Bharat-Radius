@@ -9,6 +9,9 @@
 /ip firewall filter remove [find where comment~$tag]
 /ip firewall nat remove [find where comment~$tag]
 /ip firewall address-list remove [find where comment~$tag]
+# the panel's read-only API user
+/user remove [find where name="isp-radius-api"]
+:do { /user group remove [find where name="isp-radius-api"] } on-error={}
 # logging.rsc
 /system logging remove [find where action="isp-archive"]
 /system logging action remove [find where name="isp-archive"]

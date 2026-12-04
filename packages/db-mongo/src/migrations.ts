@@ -1245,6 +1245,21 @@ const integrations: Migration = {
   },
 };
 
+/** One-line router install: the setup link is looked up by its token hash (public route, any tenant). */
+const routerSetup: Migration = {
+  id: '022_router_setup',
+  async up(db) {
+    await ensureIndexes(db, 'nas_devices', [
+      {
+        key: { 'setup.tokenHash': 1 },
+        name: 'setup_token',
+        unique: true,
+        partialFilterExpression: { 'setup.tokenHash': { $type: 'string' } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1267,4 +1282,5 @@ export const MIGRATIONS: readonly Migration[] = [
   connectionTypes,
   planSelection,
   integrations,
+  routerSetup,
 ];

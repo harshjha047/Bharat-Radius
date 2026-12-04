@@ -139,7 +139,64 @@ export interface NasDeviceDoc extends Standard {
   };
   /** Router ports shown with a live graph (uplink, OLT VLAN …). */
   monitorPorts?: { interface: string; label?: string }[];
+  /** Last result of a RouterOS API call (written on change or at most once a minute). */
+  apiHealth?: NasApiHealth;
+  /** One-line install: the panel-generated setup script and its single-use link. */
+  setup?: NasSetup;
+  /** What the setup script found on the router (reported back after install). */
+  discovered?: NasDiscovered;
   version: number;
+}
+
+export interface NasApiHealth {
+  ok: boolean;
+  at: Date;
+  /** RouterOsError kind of the last failure. */
+  kind?: string;
+  message?: string;
+}
+
+export interface NasSetupOptions {
+  hotspotProfiles: string[];
+  dhcpServers: string[];
+  strictExpired: boolean;
+  createApiUser: boolean;
+  fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
+}
+
+export interface NasSetup {
+  /** sha256 of the link token (hex); unset once the router has reported back. */
+  tokenHash?: string;
+  issuedAt: Date;
+  issuedBy: string;
+  /** The link can be fetched once, until then. */
+  expiresAt: Date;
+  fetchedAt?: Date;
+  fetchedFrom?: string;
+  reportedAt?: Date;
+  options: NasSetupOptions;
+  /** API login the script creates; becomes `api` when the router reports back (AAD `nas.api:<id>`). */
+  pendingApi?: { username: string; password: EncryptedField };
+}
+
+export interface NasDiscovered {
+  at: Date;
+  /** Address the report came from (the router's public / NAT address). */
+  seenFrom: string;
+  identity?: string;
+  version?: string;
+  board?: string;
+  pools: string[];
+  hotspotProfiles: string[];
+  dhcpServers: string[];
+  pppoeInterfaces: string[];
+  /** Busiest running uplink-type interfaces, busiest first. */
+  uplinks: string[];
+  api: { port: number; disabled: boolean; openToAll: boolean };
+  apiSsl: { port: number; disabled: boolean; certificate: boolean };
+  /** The registered IP is not an address on the router (it is behind NAT); src-address was left to routing. */
+  natted: boolean;
+  apiEnabledByScript: boolean;
 }
 
 export interface PlanDoc extends Standard {

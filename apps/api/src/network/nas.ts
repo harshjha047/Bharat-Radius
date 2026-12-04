@@ -4,7 +4,13 @@ import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, 
 import { ObjectId, type Filter } from 'mongodb';
 import { z } from 'zod';
 import { FieldCrypto } from '@isp/shared';
-import { ScopedDb, type MongoHandle, type NasDeviceDoc, type ResellerDoc } from '@isp/db-mongo';
+import {
+  ScopedDb,
+  type MongoHandle,
+  type NasDeviceDoc,
+  type NasHealthDoc,
+  type ResellerDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
@@ -14,6 +20,7 @@ import { CONFIG, type Config } from '../config.js';
 import { MONGO } from '../infra/infra.module.js';
 import { SessionsService, type BranchNet } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
+import { EgressService } from './egress.js';
 
 /** RouterOS major version; spreadsheets and staff write "v6", "6", "6.49.20" or "RouterOS 7" interchangeably. */
 const routerOsVersion = z.preprocess(
@@ -68,6 +75,11 @@ const updateBody = z
 const listQuery = pageQuery.extend({
   q: z.string().trim().max(64).optional(),
   status: z.enum(['active', 'disabled']).optional(),
+  /** Routers not set up from the panel yet, or whose setup never reported back. */
+  needsSetup: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
   /** Staff: routers added by this reseller (or its sub-resellers). */
   resellerId: hexId.optional(),
 });
@@ -82,9 +94,16 @@ const nasView = z.object({
   description: z.string().nullable(),
   status: z.enum(['active', 'disabled']),
   radiusId: z.number().nullable(),
+  /** Last RADIUS packet from the router (accounting, from the health sweep). */
   lastSeenAt: z.string().nullable(),
   /** RouterOS API login set up and on (live graphs, ping, live speed). */
   apiEnabled: z.boolean(),
+  /** Last API call: ok, or the error kind (offline, refused, login …). */
+  apiHealth: z.object({ ok: z.boolean(), at: z.string(), kind: z.string().nullable() }).nullable(),
+  /** none: never set up from the panel · pending: link issued, no report yet · done: the script reported back. */
+  setupState: z.enum(['none', 'pending', 'done']),
+  /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
+  routerOsBuild: z.string().nullable(),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
   /** Reseller that added the router; null = the ISP's own. */
   owner: z.object({ id: z.string(), code: z.string(), name: z.string() }).nullable(),
@@ -96,7 +115,7 @@ const nasView = z.object({
 });
 
 type Owner = { id: string; code: string; name: string };
-type ViewOpts = { revealed?: string; owner?: Owner | null; canManage?: boolean };
+type ViewOpts = { revealed?: string; owner?: Owner | null; canManage?: boolean; lastPacketAt?: Date | null };
 
 const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => ({
   id: n._id.toHexString(),
@@ -108,8 +127,13 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
   description: n.description ?? null,
   status: n.status === 'disabled' ? 'disabled' : 'active',
   radiusId: n.radiusId ?? null,
-  lastSeenAt: n.lastSeenAt?.toISOString() ?? null,
+  lastSeenAt: (o.lastPacketAt ?? n.lastSeenAt)?.toISOString() ?? null,
   apiEnabled: n.api?.enabled === true,
+  apiHealth: n.apiHealth
+    ? { ok: n.apiHealth.ok, at: n.apiHealth.at.toISOString(), kind: n.apiHealth.kind ?? null }
+    : null,
+  setupState: n.setup?.reportedAt ? 'done' : n.setup ? 'pending' : 'none',
+  routerOsBuild: n.discovered?.version ?? null,
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
   owner: o.owner ?? null,
   canManage: o.canManage ?? true,
@@ -186,13 +210,24 @@ export class NasService {
     );
   }
 
+  /** Last packet per router from the health sweep: one query for the page. */
+  private async lastPackets(docs: NasDeviceDoc[]): Promise<Map<string, Date>> {
+    if (!docs.length) return new Map();
+    const hs = await this.mongo.db
+      .collection<NasHealthDoc>('nas_health')
+      .find({ _id: { $in: docs.map((d) => d._id) } }, { projection: { lastPacketAt: 1 } })
+      .toArray();
+    return new Map(hs.flatMap((h) => (h.lastPacketAt ? [[h._id.toHexString(), h.lastPacketAt]] : [])));
+  }
+
   private async views(docs: NasDeviceDoc[], b: BranchNet | null) {
-    const owners = await this.owners(docs);
+    const [owners, packets] = await Promise.all([this.owners(docs), this.lastPackets(docs)]);
     return (d: NasDeviceDoc, revealed?: string) =>
       toView(d, {
         ...(revealed ? { revealed } : {}),
         owner: d.resellerId ? (owners.get(d.resellerId.toHexString()) ?? null) : null,
         canManage: !b || NasService.owns(b, d),
+        lastPacketAt: packets.get(d._id.toHexString()) ?? null,
       });
   }
 
@@ -218,9 +253,14 @@ export class NasService {
       const re = new RegExp(`^${q.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
       f.$or = [{ name: re }, { ip: re }, { 'location.popName': re }];
     }
+    if (q.needsSetup !== undefined) {
+      (f.$and ??= []).push(
+        q.needsSetup ? { 'setup.reportedAt': { $exists: false } } : { 'setup.reportedAt': { $exists: true } },
+      );
+    }
     if (q.resellerId && !b) {
       const r = new ObjectId(q.resellerId);
-      f.$and = [{ $or: [{ resellerId: r }, { ancestors: r }] }];
+      (f.$and ??= []).push({ $or: [{ resellerId: r }, { ancestors: r }] });
     }
     const opts = { sort: { _id: -1 as const }, limit: q.limit + 1 };
     const docs = b
@@ -360,6 +400,8 @@ const radiusTarget = z.object({
   authPort: z.number(),
   acctPort: z.number(),
   apiSourceIps: z.array(z.string()),
+  /** This server's outbound IP and whether apiSourceIps has it (null = not checked). */
+  egress: z.object({ ip: z.string().nullable(), listed: z.boolean().nullable() }),
 });
 
 @Controller('nas')
@@ -367,6 +409,7 @@ export class NasController {
   constructor(
     @Inject(NasService) private readonly nas: NasService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(EgressService) private readonly egress: EgressService,
   ) {}
 
   @Get('radius-target')
@@ -376,8 +419,9 @@ export class NasController {
     permission: 'nas.read',
     response: radiusTarget,
   })
-  target() {
-    return this.config.radiusTarget;
+  async target() {
+    const e = await this.egress.check();
+    return { ...this.config.radiusTarget, egress: { ip: e.ip, listed: e.listed } };
   }
 
   @Get()

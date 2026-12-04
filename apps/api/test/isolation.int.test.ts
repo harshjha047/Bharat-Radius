@@ -36,6 +36,9 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/nas/:id': 'nasA',
   '/api/v1/nas/:id/secret': 'nasA',
   '/api/v1/nas/:id/api': 'nasA',
+  '/api/v1/nas/:id/setup': 'nasA',
+  '/api/v1/nas/:id/setup/status': 'nasA',
+  '/api/v1/nas/:id/setup/remove-script': 'nasA',
   '/api/v1/nas/:id/live/info': 'nasA',
   '/api/v1/nas/:id/live/interfaces': 'nasA',
   '/api/v1/nas/:id/live/traffic': 'nasA',
@@ -93,6 +96,9 @@ const FIXTURES: Record<string, keyof typeof ids> = {
  * gates them, tested in money.int.test.ts) and SMS templates (:key is a template name in the caller's own ISP).
  */
 const NOT_RECORD_ROUTES = new Set([
+  // Router-side setup link: the token is the credential; covered in router-setup.int.test.ts.
+  '/api/v1/nas-setup/:token',
+  '/api/v1/nas-setup/:token/report',
   '/api/v1/webhooks/razorpay/:id',
   '/api/v1/webhooks/cashfree/:id',
   '/api/v1/billing/templates/:key',
@@ -121,6 +127,7 @@ const NOT_RECORD_ROUTES = new Set([
 
 const BODIES: Record<string, unknown> = {
   'PUT /api/v1/nas/:id/api': { enabled: true, username: 'api', password: 'x' },
+  'POST /api/v1/nas/:id/setup': {},
   'PATCH /api/v1/users/:id': { name: 'Changed by B' },
   'POST /api/v1/users/:id/password': { password: 'Changed-By-Tenant-B-1' },
   'PATCH /api/v1/roles/:id': { name: 'Changed by B' },

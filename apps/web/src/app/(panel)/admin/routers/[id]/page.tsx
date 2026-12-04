@@ -1,21 +1,23 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Plug, ScrollText } from 'lucide-react';
+import { ArrowLeft, Info as InfoIcon, Plug, ScrollText, SquareTerminal, Unplug } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from '@/lib/toast';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
+import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
 import { CopyButton, ErrorState, Field, KeyValue, PageHeader } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorText, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
-import { fmtBps } from '@/lib/utils';
+import { cn, fmtBps } from '@/lib/utils';
 
 const TrafficChart = dynamic(() => import('@/components/traffic-chart'), {
   ssr: false,
@@ -24,6 +26,82 @@ const TrafficChart = dynamic(() => import('@/components/traffic-chart'), {
 
 const MAX_POINTS = 90;
 
+type ApiStep = 'service' | 'allowList' | 'firewall' | 'login';
+const STANDARD = { plain: 8728, tls: 8729 };
+
+/** The four things the router must allow, in order; the failing one is highlighted. */
+function ApiChecklist({
+  step,
+  ok,
+  tls,
+  port,
+  sourceIps,
+}: {
+  step: ApiStep | null;
+  ok: boolean | null;
+  tls: boolean;
+  port: number;
+  sourceIps: string[];
+}) {
+  const svc = tls ? 'api-ssl' : 'api';
+  const ips = sourceIps.length ? sourceIps.map((ip) => `${ip}/32`).join(', ') : 'this server’s IP';
+  const items: { key: ApiStep; text: ReactNode }[] = [
+    {
+      key: 'service',
+      text: (
+        <>
+          IP → Services → <code>{svc}</code> is on, port <code>{port}</code>
+        </>
+      ),
+    },
+    {
+      key: 'allowList',
+      text: (
+        <>
+          Its <strong>Available From</strong> is empty or has {ips}
+        </>
+      ),
+    },
+    {
+      key: 'firewall',
+      text: (
+        <>
+          IP → Firewall → Filter (input) does not drop {ips} on port <code>{port}</code>
+        </>
+      ),
+    },
+    {
+      key: 'login',
+      text: (
+        <>
+          The user’s group has the <code>api</code> and <code>read</code> policies (<code>test</code> for
+          ping)
+        </>
+      ),
+    },
+  ];
+  const failAt = items.findIndex((i) => i.key === step);
+  return (
+    <ol className="space-y-1.5 text-sm">
+      {items.map((it, i) => (
+        <li
+          key={it.key}
+          className={cn(
+            'flex items-start gap-2 rounded-lg px-2 py-1',
+            i === failAt && 'bg-danger-bg text-danger-text',
+          )}
+        >
+          <StepIcon
+            state={ok ? 'ok' : failAt < 0 ? 'skip' : i < failAt ? 'ok' : i === failAt ? 'fail' : 'skip'}
+            className="mt-0.5"
+          />
+          <span>{it.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function ApiForm({ id }: { id: string }) {
   const qc = useQueryClient();
   const can = useCan();
@@ -31,10 +109,16 @@ function ApiForm({ id }: { id: string }) {
     queryKey: ['nas', id, 'api'],
     queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/api', { params: { path: { id } } })),
   });
+  const a = q.data;
+  const [tls, setTls] = useState<boolean | null>(null);
+  const [port, setPort] = useState<string | null>(null);
+  const useTls = tls ?? a?.tls ?? false;
+  const portValue = port ?? String(a?.port ?? STANDARD.plain);
   const save = useMutation({
     meta: { silent: true },
     mutationFn: (body: {
       enabled: boolean;
+      auto: boolean;
       host: string | null;
       port: number;
       tls: boolean;
@@ -42,23 +126,31 @@ function ApiForm({ id }: { id: string }) {
       password?: string;
       monitorPorts: { interface: string; label?: string }[];
     }) => unwrap(api.PUT('/api/v1/nas/{id}/api', { params: { path: { id } }, body })),
-    onSuccess: () => {
+    onSuccess: (r) => {
+      setTls(null);
+      setPort(null);
+      qc.setQueryData(['nas', id, 'api'], r);
       void qc.invalidateQueries({ queryKey: ['nas'] });
       void qc.invalidateQueries({ queryKey: ['router-live', id] });
-      toast.success('API login saved.');
+      if (!r.check || r.check.ok) toast.success(r.check ? r.check.message : 'API login saved.');
     },
   });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const a = q.data;
+  const check = save.data?.check ?? null;
+  const health = check
+    ? { ok: check.ok, step: check.step, message: check.ok ? null : check.message }
+    : (a?.health ?? null);
+  const nonStandard = Number(portValue) !== STANDARD.plain && Number(portValue) !== STANDARD.tls;
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const password = String(f.get('password') ?? '');
     save.mutate({
       enabled: f.get('enabled') === 'on',
+      auto: true,
       host: String(f.get('host') ?? '').trim() || null,
-      port: Number(f.get('port') || 8728),
-      tls: f.get('tls') === 'on',
+      port: Number(portValue) || STANDARD.plain,
+      tls: useTls,
       username: String(f.get('username') ?? '').trim(),
       ...(password ? { password } : {}),
       monitorPorts: (a?.monitorPorts ?? []).map((p) => ({
@@ -70,76 +162,208 @@ function ApiForm({ id }: { id: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>API login</CardTitle>
+        <CardTitle>Live graphs login</CardTitle>
         <CardDescription>
-          RouterOS user with the <code>api</code> and <code>read</code> policies (add <code>test</code> for
-          ping). Allow only this server on the API port in the router’s firewall.
+          {a?.managed
+            ? 'Made by the one-line setup: a read-only login only this server may use. Nothing to type.'
+            : 'A RouterOS user the panel signs in with to read traffic, health and ping. The one-line setup makes one for you.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {a?.sourceIps.length ? (
-          <div className="flex items-start justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-            <p>
-              This server connects from{' '}
-              {a.sourceIps.map((ip, i) => (
-                <span key={ip}>
-                  {i ? ', ' : null}
-                  <code>{ip}</code>
-                </span>
-              ))}
-              . On the router add {a.sourceIps.length > 1 ? 'them' : 'it'} to IP → Services →{' '}
-              <code>{a.tls ? 'api-ssl' : 'api'}</code> → Available From, keeping the entries already there (
-              <code>setup.rsc</code> does this when <code>apiIps</code> is set).
-            </p>
-            <CopyButton value={a.sourceIps.map((ip) => `${ip}/32`).join(',')} label="Copy IPs" />
-          </div>
-        ) : null}
         {!a ? (
           <Skeleton className="h-40 w-full" />
         ) : (
-          <form key={`${a.username}-${a.port}`} onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-            <Field label="Username" htmlFor="api-user">
-              <Input
-                id="api-user"
-                name="username"
-                defaultValue={a.username ?? ''}
-                required
-                autoComplete="off"
-              />
-            </Field>
-            <Field
-              label="Password"
-              htmlFor="api-pw"
-              hint={a.hasPassword ? 'Saved. Leave empty to keep it.' : undefined}
-            >
-              <Input id="api-pw" name="password" type="password" autoComplete="new-password" />
-            </Field>
-            <Field label="Address" htmlFor="api-host" hint="Empty = the router’s Radius IP.">
-              <Input id="api-host" name="host" defaultValue={a.host ?? ''} />
-            </Field>
-            <Field label="Port" htmlFor="api-port" hint="8728 (api) or 8729 (api-ssl).">
-              <Input id="api-port" name="port" inputMode="numeric" defaultValue={a.port} />
-            </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="tls" defaultChecked={a.tls} /> Use api-ssl (TLS)
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="enabled" defaultChecked={a.enabled || !a.username} /> Live graphs
-              on
-            </label>
-            {save.error ? (
-              <p className="text-sm text-destructive sm:col-span-2">{errorText(save.error)}</p>
-            ) : null}
-            {can('nas.write') ? (
-              <div className="flex justify-end sm:col-span-2">
-                <Button type="submit" loading={save.isPending}>
-                  <Plug /> Save and connect
-                </Button>
+          <>
+            {health ? (
+              <div
+                className={cn(
+                  'flex items-start gap-2 rounded-lg border p-3 text-sm',
+                  health.ok
+                    ? 'border-success-text/30 bg-success-bg text-success-text'
+                    : 'border-danger-text/30 bg-danger-bg text-danger-text',
+                )}
+                role="status"
+              >
+                <StepIcon state={health.ok ? 'ok' : 'fail'} className="mt-0.5" />
+                <span>
+                  {health.ok
+                    ? `Connected via ${a.tls ? 'api-ssl' : 'api'} on port ${a.port}`
+                    : (health.message ?? 'The router API is not answering.')}
+                </span>
               </div>
             ) : null}
-          </form>
+            {health && !health.ok ? (
+              <ApiChecklist
+                step={health.step}
+                ok={false}
+                tls={useTls}
+                port={Number(portValue) || STANDARD.plain}
+                sourceIps={a.sourceIps}
+              />
+            ) : null}
+            {a.openToAll ? (
+              <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                The router’s api service is open to every address. Adding these IPs to Available From limits
+                it to this server only, and cuts off any other API tool you use.
+              </p>
+            ) : null}
+            <form
+              key={`${a.username}-${a.port}-${a.tls}`}
+              onSubmit={submit}
+              className="grid gap-3 sm:grid-cols-2"
+            >
+              <Field label="Username" htmlFor="api-user">
+                <Input
+                  id="api-user"
+                  name="username"
+                  defaultValue={a.username ?? ''}
+                  required
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                label="Password"
+                htmlFor="api-pw"
+                hint={a.hasPassword ? 'Saved. Leave empty to keep it.' : undefined}
+              >
+                <Input id="api-pw" name="password" type="password" autoComplete="new-password" />
+              </Field>
+              <details className="sm:col-span-2" open={nonStandard || !!a.host}>
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  Advanced: address and port (found automatically)
+                </summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label="Address" htmlFor="api-host" hint="Empty = the router’s Radius IP.">
+                    <Input id="api-host" name="host" defaultValue={a.host ?? ''} />
+                  </Field>
+                  <Field
+                    label="Port"
+                    htmlFor="api-port"
+                    hint={
+                      nonStandard ? (
+                        <span className="text-warning-text">
+                          Not a standard API port. The panel also tries 8728 and 8729.
+                        </span>
+                      ) : (
+                        'Tried first; 8728 (api) and 8729 (api-ssl) are tried too.'
+                      )
+                    }
+                  >
+                    <Input
+                      id="api-port"
+                      inputMode="numeric"
+                      value={portValue}
+                      onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                    />
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={useTls}
+                      onChange={(e) => {
+                        setTls(e.target.checked);
+                        // Follow the checkbox while the port is still a standard one.
+                        if (!nonStandard) setPort(String(e.target.checked ? STANDARD.tls : STANDARD.plain));
+                      }}
+                    />
+                    Prefer api-ssl (TLS)
+                  </label>
+                </div>
+              </details>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" name="enabled" defaultChecked={a.enabled || !a.username} /> Live graphs
+                on
+              </label>
+              {save.error ? (
+                <p className="text-sm text-danger-text sm:col-span-2">{errorText(save.error)}</p>
+              ) : null}
+              {check && !check.ok ? (
+                <details className="text-xs text-muted-foreground sm:col-span-2">
+                  <summary className="cursor-pointer">What was tried</summary>
+                  <ul className="mt-1 space-y-0.5 font-mono">
+                    {check.attempts.map((t) => (
+                      <li key={`${t.port}-${t.tls}`}>
+                        {t.port} {t.tls ? 'api-ssl' : 'api'}: {t.message}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              {can('nas.write') ? (
+                <div className="flex justify-end sm:col-span-2">
+                  <Button type="submit" loading={save.isPending}>
+                    <Plug /> Save and connect
+                  </Button>
+                </div>
+              ) : null}
+            </form>
+            {a.sourceIps.length ? (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">Setting up the router by hand?</summary>
+                <div className="mt-2 flex items-start justify-between gap-2">
+                  <p>
+                    This server connects from{' '}
+                    {a.sourceIps.map((ip, i) => (
+                      <span key={ip}>
+                        {i ? ', ' : null}
+                        <code>{ip}</code>
+                      </span>
+                    ))}
+                    . Add {a.sourceIps.length > 1 ? 'them' : 'it'} to IP → Services →{' '}
+                    <code>{useTls ? 'api-ssl' : 'api'}</code> → Available From (keep the entries already
+                    there) and allow {a.sourceIps.length > 1 ? 'them' : 'it'} in the firewall’s input chain.
+                  </p>
+                  <CopyButton value={a.sourceIps.map((ip) => `${ip}/32`).join(',')} label="Copy IPs" />
+                </div>
+              </details>
+            ) : null}
+          </>
         )}
       </CardContent>
+    </Card>
+  );
+}
+
+function SetupCard({ id, name, state }: { id: string; name: string; state: 'none' | 'pending' | 'done' }) {
+  const can = useCan();
+  const [open, setOpen] = useState<'install' | 'remove' | null>(null);
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader className="flex flex-row flex-wrap items-center gap-3">
+        <div className="mr-auto">
+          <CardTitle>Setup</CardTitle>
+          <CardDescription>
+            {state === 'none'
+              ? 'Not set up from the panel yet: paste one line into the router and this fills in.'
+              : 'What the router reported and whether everything answers.'}
+          </CardDescription>
+        </div>
+        {can('nas.write') ? (
+          <>
+            <Button variant={state === 'none' ? 'default' : 'outline'} onClick={() => setOpen('install')}>
+              <SquareTerminal /> {state === 'done' ? 'Run setup again' : 'Set up on router'}
+            </Button>
+            {state !== 'none' ? (
+              <Button variant="ghost" onClick={() => setOpen('remove')}>
+                <Unplug /> Remove from router
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        <SetupChecklist id={id} live={state === 'pending'} />
+      </CardContent>
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent
+          wide
+          title={open === 'remove' ? `Remove the setup from ${name}` : `Set up ${name} on the router`}
+        >
+          {open === 'install' ? <SetupInstall id={id} reason="repair" /> : null}
+          {open === 'remove' ? <RemoveFromRouter id={id} /> : null}
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
@@ -472,6 +696,7 @@ export default function RouterPage() {
         </Card>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
+          <SetupCard id={id} name={n.name} state={n.setupState} />
           <ApiForm id={id} />
           {n?.apiEnabled ? (
             <Info id={id} ip={n.ip} />
@@ -480,7 +705,8 @@ export default function RouterPage() {
               <CardContent className="py-8 text-sm text-muted-foreground">
                 <Badge tone="neutral">Live graphs off</Badge>
                 <p className="mt-2">
-                  Save the router’s API login to see traffic, latency and router health here.
+                  Run the one-line setup (or save an API login) to see traffic, latency and router health
+                  here.
                 </p>
               </CardContent>
             </Card>

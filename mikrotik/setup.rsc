@@ -1,6 +1,7 @@
 # isp-platform MikroTik setup — RouterOS v6.49+ and v7.x
 # Idempotent: everything it creates is tagged "isp-radius" and replaced on re-run. Rollback: /import remove.rsc
-# Edit the values below, upload the file, then:  /import file-name=setup.rsc
+# Easiest: Routers → Set up in the panel gives a one-line install with every value filled in.
+# By hand: edit the values below, upload the file, then:  /import file-name=setup.rsc
 # Existing PPPoE server, profiles and IP pools are not touched (Framed-Pool names must match /ip pool names).
 # Hotspot and Static IP (IPoE / DHCP by MAC) customers: set hotspotProfiles / dhcpServers below.
 {
@@ -9,7 +10,8 @@
 # production 1812/1813, staging 11812/11813
 :local authPort 1812
 :local acctPort 1813
-# Source IP for RADIUS packets; must equal the router IP registered in the panel ("" = routing decides).
+# Source IP for RADIUS packets: the router IP registered in the panel. Left to routing when it is not an address
+# on this router (router behind NAT).
 :local srcAddress ""
 # BharatRadius as fallback during migration ("" = none)
 :local fallbackIp ""
@@ -27,9 +29,16 @@
 # IPs the panel connects to the router API from (Routers page shows them; br-prod: {"43.227.186.101";"151.158.118.179"}).
 # Added to /ip service api and api-ssl "address" (existing entries kept) and allowed in the firewall. {} = leave the API alone.
 :local apiIps {}
+# true = turn on a disabled api service (port 8728), reachable from apiIps only
+:local enableApi false
+# Read-only RouterOS user for the panel's live graphs (policies api, read, test; "" = do not create one)
+:local apiUser ""
+:local apiPassword ""
 # true = expired users reach only DNS, the pay page and payment gateways; false = web traffic redirected, rest at slow speed
 :local strictExpired false
 :local payDomains {"api.razorpay.com";"checkout.razorpay.com";"cdn.razorpay.com";"lumberjack.razorpay.com";"api.cashfree.com";"sdk.cashfree.com";"payments.cashfree.com";"bharatradius.com";"new.bharatradius.com"}
+# The panel's one-time report link ("" = none)
+:local reportUrl ""
 
 :local tag "isp-radius"
 :local ver [/system resource get version]
@@ -38,6 +47,21 @@
 :local minor [:tonum [:pick $rest 0 [:find $rest "."]]]
 :if ([:typeof $minor] = "nil") do={ :set minor [:tonum [:pick $rest 0 [:find $rest " "]]] }
 :put "RouterOS $ver"
+
+# ---- Source address: only when it is an address on this router
+:local natted false
+:if ($srcAddress != "") do={
+  :local onRouter false
+  :foreach a in=[/ip address find] do={
+    :local x [/ip address get $a address]
+    :if ([:pick $x 0 [:find $x "/"]] = $srcAddress) do={ :set onRouter true }
+  }
+  :if (!$onRouter) do={
+    :put "$srcAddress is not an address on this router (behind NAT?): RADIUS source left to routing"
+    :set srcAddress ""
+    :set natted true
+  }
+}
 
 # ---- RADIUS servers (primary first; fallback answers only when primary times out)
 :local services "ppp"
@@ -101,7 +125,16 @@
 }
 
 # ---- Router API: allow the panel's IPs (live graphs, kick, ping)
+:local apiEnabledByScript false
 :if ([:len $apiIps] > 0) do={
+  :local apiAllow [:toarray ""]
+  :foreach ip in=$apiIps do={ :set apiAllow ($apiAllow, "$ip/32") }
+  # A service that was off had no users: turning it on for the panel only changes nothing else.
+  :if ($enableApi && [/ip service get [find name="api"] disabled]) do={
+    /ip service set [find name="api"] address=$apiAllow disabled=no
+    :set apiEnabledByScript true
+    :put "api service turned on, reachable from the panel only"
+  }
   :foreach svc in={"api";"api-ssl"} do={
     :local cur [/ip service get [find name=$svc] address]
     :if ([:typeof $cur] = "str") do={ :set cur [:toarray $cur] }
@@ -126,6 +159,21 @@
   }
 }
 
+# ---- Read-only API user for the panel (re-created on every run)
+:if ($apiUser != "") do={
+  :local apiGroup "isp-radius-api"
+  /user remove [find where name=$apiUser]
+  :do { /user group remove [find where name=$apiGroup] } on-error={}
+  /user group add name=$apiGroup policy=api,read,test comment=$tag
+  /user add name=$apiUser group=$apiGroup password=$apiPassword comment=$tag
+  :if ([:len $apiIps] > 0) do={
+    :local userAllow [:toarray ""]
+    :foreach ip in=$apiIps do={ :set userAllow ($userAllow, "$ip/32") }
+    /user set [find where name=$apiUser] address=$userAllow
+  }
+  :put "API user $apiUser ready (api, read, test)"
+}
+
 # ---- Walled garden for expired users (RADIUS puts them in address list "expired")
 /ip firewall address-list remove [find where comment~$tag]
 /ip firewall address-list add list=isp-pay-allow address=$appIp comment=$tag
@@ -146,6 +194,76 @@
   /ip firewall filter add chain=forward src-address-list=expired dst-address-list=isp-pay-allow action=accept comment="$tag: expired pay" place-before=0
   /ip firewall filter add chain=forward src-address-list=expired protocol=tcp dst-port=53 action=accept comment="$tag: expired DNS tcp" place-before=0
   /ip firewall filter add chain=forward src-address-list=expired protocol=udp dst-port=53 action=accept comment="$tag: expired DNS udp" place-before=0
+}
+
+# ---- Report to the panel: version, API service, pools, hotspot profiles, DHCP servers, PPPoE and uplink ports
+:if ($reportUrl != "") do={
+  # Whatever fails here, the setup above is already done.
+  :do {
+  :local esc do={
+    :local s [:tostr $1]
+    :local o ""
+    :if ([:len $s] > 0) do={
+      :for i from=0 to=([:len $s] - 1) do={
+        :local c [:pick $s $i]
+        :if ($c = "\"" || $c = "\\") do={ :set o ($o . "\\" . $c) } else={ :set o ($o . $c) }
+      }
+    }
+    :return $o
+  }
+  :local jPools ""
+  :do { :foreach i in=[/ip pool find] do={
+    :if ($jPools != "") do={ :set jPools ($jPools . ",") }
+    :set jPools ($jPools . "\"" . [$esc [/ip pool get $i name]] . "\"")
+  } } on-error={}
+  :local jHotspot ""
+  :do { :foreach i in=[/ip hotspot profile find] do={
+    :if ($jHotspot != "") do={ :set jHotspot ($jHotspot . ",") }
+    :set jHotspot ($jHotspot . "\"" . [$esc [/ip hotspot profile get $i name]] . "\"")
+  } } on-error={}
+  :local jDhcp ""
+  :do { :foreach i in=[/ip dhcp-server find] do={
+    :if ($jDhcp != "") do={ :set jDhcp ($jDhcp . ",") }
+    :set jDhcp ($jDhcp . "\"" . [$esc [/ip dhcp-server get $i name]] . "\"")
+  } } on-error={}
+  :local jPppoe ""
+  :do { :foreach i in=[/interface pppoe-server server find] do={
+    :if ($jPppoe != "") do={ :set jPppoe ($jPppoe . ",") }
+    :set jPppoe ($jPppoe . "\"" . [$esc [/interface pppoe-server server get $i interface]] . "\"")
+  } } on-error={}
+  :local up1 ""
+  :local up1b 0
+  :local up2 ""
+  :local up2b 0
+  :do {
+    :foreach i in=[/interface find where running=yes dynamic=no] do={
+      :local t [/interface get $i type]
+      :if ($t = "ether" || $t = "vlan" || $t = "bond" || $t = "pppoe-out" || $t = "lte") do={
+        :local b [/interface get $i rx-byte]
+        :local n [/interface get $i name]
+        :if ($b > $up1b) do={ :set up2 $up1; :set up2b $up1b; :set up1 $n; :set up1b $b } else={
+          :if ($b > $up2b) do={ :set up2 $n; :set up2b $b }
+        }
+      }
+    }
+  } on-error={}
+  :local jUp ""
+  :if ($up1 != "") do={ :set jUp ("\"" . [$esc $up1] . "\"") }
+  :if ($up2 != "") do={ :set jUp ($jUp . ",\"" . [$esc $up2] . "\"") }
+  :local api [/ip service find name="api"]
+  :local apiSsl [/ip service find name="api-ssl"]
+  :local apiAddr [:tostr [/ip service get $api address]]
+  :local sslCert [:tostr [/ip service get $apiSsl certificate]]
+  :local json ("{\"identity\":\"" . [$esc [/system identity get name]] . "\",\"version\":\"" . [$esc $ver] . "\",\"board\":\"" . [$esc [/system resource get board-name]] . "\"")
+  :set json ($json . ",\"apiPort\":\"" . [/ip service get $api port] . "\",\"apiDisabled\":\"" . [/ip service get $api disabled] . "\",\"apiOpenToAll\":\"" . ($apiAddr = "") . "\"")
+  :set json ($json . ",\"apiSslPort\":\"" . [/ip service get $apiSsl port] . "\",\"apiSslDisabled\":\"" . [/ip service get $apiSsl disabled] . "\",\"apiSslCertificate\":\"" . ($sslCert != "" && $sslCert != "none") . "\"")
+  :set json ($json . ",\"natted\":\"" . $natted . "\",\"apiEnabledByScript\":\"" . $apiEnabledByScript . "\"")
+  :set json ($json . ",\"pools\":[" . $jPools . "],\"hotspotProfiles\":[" . $jHotspot . "],\"dhcpServers\":[" . $jDhcp . "],\"pppoeInterfaces\":[" . $jPppoe . "],\"uplinks\":[" . $jUp . "]}")
+  :do {
+    /tool fetch url=$reportUrl http-method=post http-header-field="Content-Type: application/json" http-data=$json output=none
+    :put "isp-radius: reported to the panel"
+  } on-error={ :put "isp-radius: could not reach the panel to report (the setup itself is done)" }
+  } on-error={ :put "isp-radius: could not collect the report (the setup itself is done)" }
 }
 
 :put "isp-radius: done. Check: /radius print detail ; /ppp aaa print ; /radius incoming print ; /ip service print detail ; /ip hotspot profile print ; /ip dhcp-server print"
