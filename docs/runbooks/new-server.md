@@ -75,7 +75,10 @@ sudo EDGE=own RADIUS_INSTANCE=production RADIUS_PUBLIC_HOST=151.158.118.179 \
 `isp-mongo` runs `mongod` directly as uid 999: the image's entrypoint (`gosu`) hangs under Ubuntu 26.04's AppArmor
 stacking (`kernel.apparmor_restrict_unprivileged_unconfined=1`, step 0); `app-up.sh` creates the root user itself.
 
-`RADIUS_PUBLIC_HOST` must be given: behind NAT the host's own address is the private one. All five values are
+`RADIUS_PUBLIC_HOST` must be given: behind NAT the host's own address is the private one. When outbound traffic
+leaves from another address (br-prod: 43.227.186.101 until 1:1 NAT), also pass
+`ROUTER_API_SOURCE_IPS=43.227.186.101,151.158.118.179`: the panel shows it as the router API allow-list and
+`setup.rsc` (`apiIps`) adds it on each router. All five values are
 remembered in `/etc/isp-app/settings.env`; later deploys are `git pull && sudo bash deploy/ubuntu/app/app-up.sh`.
 `app-up.sh` also writes the non-secret values to `deploy/ubuntu/{app,monitoring}/.env` so hand-run
 `docker compose` commands resolve the same network and host names.

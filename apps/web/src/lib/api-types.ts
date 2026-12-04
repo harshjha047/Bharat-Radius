@@ -1817,6 +1817,7 @@ export interface paths {
               host: string | null;
               authPort: number;
               acctPort: number;
+              apiSourceIps: string[];
             };
           };
         };
@@ -10504,6 +10505,7 @@ export interface paths {
               tls: boolean;
               username: string | null;
               hasPassword: boolean;
+              sourceIps: string[];
               monitorPorts: {
                 interface: string;
                 label: string | null;
@@ -10572,6 +10574,7 @@ export interface paths {
               tls: boolean;
               username: string | null;
               hasPassword: boolean;
+              sourceIps: string[];
               monitorPorts: {
                 interface: string;
                 label: string | null;

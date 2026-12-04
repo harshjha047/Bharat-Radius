@@ -116,6 +116,7 @@ describe('routers (NAS)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ instance: expect.stringMatching(/^(production|staging)$/) });
     expect(r.body.authPort).toBeGreaterThan(0);
+    expect(r.body.apiSourceIps).toEqual(expect.any(Array));
   });
 
   it('looks up a PIN code for signed-in staff only', async () => {

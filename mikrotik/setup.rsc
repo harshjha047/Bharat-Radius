@@ -24,6 +24,9 @@
 # App server: CoA source and walled-garden page on HTTP port payPort (staging: the RADIUS VPS)
 :local appIp "154.49.142.251"
 :local payPort 8089
+# IPs the panel connects to the router API from (Routers page shows them; br-prod: {"43.227.186.101";"151.158.118.179"}).
+# Added to /ip service api and api-ssl "address" (existing entries kept) and allowed in the firewall. {} = leave the API alone.
+:local apiIps {}
 # true = expired users reach only DNS, the pay page and payment gateways; false = web traffic redirected, rest at slow speed
 :local strictExpired false
 :local payDomains {"api.razorpay.com";"checkout.razorpay.com";"cdn.razorpay.com";"lumberjack.razorpay.com";"api.cashfree.com";"sdk.cashfree.com";"payments.cashfree.com";"bharatradius.com";"new.bharatradius.com"}
@@ -97,6 +100,32 @@
   /ip firewall filter add chain=input protocol=udp dst-port=3799 action=drop comment="$tag: CoA from others"
 }
 
+# ---- Router API: allow the panel's IPs (live graphs, kick, ping)
+:if ([:len $apiIps] > 0) do={
+  :foreach svc in={"api";"api-ssl"} do={
+    :local cur [/ip service get [find name=$svc] address]
+    :if ([:typeof $cur] = "str") do={ :set cur [:toarray $cur] }
+    # empty = open to every address: restricting it is left to the operator
+    :if ([:len $cur] > 0) do={
+      :foreach ip in=$apiIps do={
+        :if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }
+      }
+      /ip service set [find name=$svc] address=$cur
+    }
+    :if (![/ip service get [find name=$svc] disabled]) do={
+      :local port [/ip service get [find name=$svc] port]
+      :foreach ip in=$apiIps do={
+        :if ($hasFilter) do={
+          /ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel" place-before=0
+        } else={
+          /ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel"
+        }
+      }
+      :put "$svc (port $port) open to the panel: $apiIps"
+    }
+  }
+}
+
 # ---- Walled garden for expired users (RADIUS puts them in address list "expired")
 /ip firewall address-list remove [find where comment~$tag]
 /ip firewall address-list add list=isp-pay-allow address=$appIp comment=$tag
@@ -119,5 +148,5 @@
   /ip firewall filter add chain=forward src-address-list=expired protocol=udp dst-port=53 action=accept comment="$tag: expired DNS udp" place-before=0
 }
 
-:put "isp-radius: done. Check: /radius print detail ; /ppp aaa print ; /radius incoming print ; /ip hotspot profile print ; /ip dhcp-server print"
+:put "isp-radius: done. Check: /radius print detail ; /ppp aaa print ; /radius incoming print ; /ip service print detail ; /ip hotspot profile print ; /ip dhcp-server print"
 }

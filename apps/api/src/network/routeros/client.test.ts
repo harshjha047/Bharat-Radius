@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { rttMs } from '../router-live.js';
+import { routerError, rttMs } from '../router-live.js';
 import { RouterOsConnection, RouterOsError, SentenceReader, encodeLength, encodeSentence } from './client.js';
 import { RouterOsPool } from './pool.js';
 
@@ -115,6 +115,26 @@ describe('RouterOS API client', () => {
       RouterOsConnection.open({ host: '127.0.0.1', port: 1, tls: false, username: 'a', password: 'b' }),
     ).rejects.toBeInstanceOf(RouterOsError);
     expect(Date.now() - t0).toBeLessThan(2500);
+  });
+
+  it('router that drops this server before login (API allow-list) → refused, with the IPs to add', async () => {
+    for (const drop of ['reset', 'close'] as const) {
+      const server = net.createServer((sock) => (drop === 'reset' ? sock.resetAndDestroy() : sock.end()));
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      closers.push(() => server.close());
+      const port = (server.address() as net.AddressInfo).port;
+      const err = await RouterOsConnection.open({
+        host: '127.0.0.1',
+        port,
+        tls: false,
+        username: 'api',
+        password: 'secret',
+      }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ kind: 'refused' });
+      const app = routerError(err, ['43.227.186.101', '151.158.118.179']);
+      expect(app.message).toContain('/ip service api');
+      expect(app.message).toContain('43.227.186.101/32, 151.158.118.179/32');
+    }
   });
 
   it('pool reuses one session and shares identical in-flight commands', async () => {
