@@ -2,6 +2,7 @@
 # (BharatRadius needs them too); disable by hand if required:  /ppp aaa set use-radius=no
 # Hotspot profiles and DHCP servers switched to RADIUS are left as they are; revert by hand if required:
 #   /ip hotspot profile set [find name=<p>] use-radius=no ;  /ip dhcp-server set [find name=<d>] use-radius=no
+# Panel IPs added to /ip service api / api-ssl "address" (apiIps) stay; remove them there by hand if required.
 {
 :local tag "isp-radius"
 /radius remove [find where comment~$tag]

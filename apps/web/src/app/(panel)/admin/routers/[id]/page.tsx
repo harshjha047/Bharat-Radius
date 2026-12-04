@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
-import { ErrorState, Field, KeyValue, PageHeader } from '@/components/ui/misc';
+import { CopyButton, ErrorState, Field, KeyValue, PageHeader } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorText, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
@@ -76,7 +76,24 @@ function ApiForm({ id }: { id: string }) {
           ping). Allow only this server on the API port in the router’s firewall.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        {a?.sourceIps.length ? (
+          <div className="flex items-start justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+            <p>
+              This server connects from{' '}
+              {a.sourceIps.map((ip, i) => (
+                <span key={ip}>
+                  {i ? ', ' : null}
+                  <code>{ip}</code>
+                </span>
+              ))}
+              . On the router add {a.sourceIps.length > 1 ? 'them' : 'it'} to IP → Services →{' '}
+              <code>{a.tls ? 'api-ssl' : 'api'}</code> → Available From, keeping the entries already there (
+              <code>setup.rsc</code> does this when <code>apiIps</code> is set).
+            </p>
+            <CopyButton value={a.sourceIps.map((ip) => `${ip}/32`).join(',')} label="Copy IPs" />
+          </div>
+        ) : null}
         {!a ? (
           <Skeleton className="h-40 w-full" />
         ) : (

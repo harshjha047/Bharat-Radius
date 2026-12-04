@@ -18,7 +18,7 @@ export interface RouterOsReply {
 
 export class RouterOsError extends Error {
   constructor(
-    readonly kind: 'offline' | 'login' | 'timeout' | 'trap' | 'closed',
+    readonly kind: 'offline' | 'refused' | 'login' | 'timeout' | 'trap' | 'closed',
     message: string,
   ) {
     super(message);
@@ -90,6 +90,16 @@ const attrs = (words: string[]) => {
 };
 const tagOf = (words: string[]) => words.find((w) => w.startsWith('.tag='))?.slice(5);
 
+/** RouterOS accepts TCP, then drops sources not in /ip service "address" (or a firewall tcp-reset) before any reply. */
+const refused = (tls: boolean) =>
+  new RouterOsError(
+    'refused',
+    `The router dropped the connection before login: its API service allow-list (/ip service ${tls ? 'api-ssl' : 'api'}, "address") or firewall does not allow this server` +
+      (tls
+        ? ', or this port is plain api (untick Use api-ssl)'
+        : ', or this port is api-ssl (tick Use api-ssl)'),
+  );
+
 interface Pending {
   re: Record<string, string>[];
   resolve: (r: RouterOsReply) => void;
@@ -101,6 +111,7 @@ export class RouterOsConnection {
   private readonly reader = new SentenceReader();
   private readonly pending = new Map<string, Pending>();
   private seq = 0;
+  private loggedIn = false;
   closed = false;
   lastUsed = Date.now();
 
@@ -121,6 +132,10 @@ export class RouterOsConnection {
     socket.on('close', () => fail('Router closed the API connection'));
   }
 
+  private refusedBeforeLogin(e: unknown, tls: boolean): unknown {
+    return e instanceof RouterOsError && e.kind === 'closed' && !this.loggedIn ? refused(tls) : e;
+  }
+
   static async open(t: RouterOsTarget, connectTimeoutMs = 2000): Promise<RouterOsConnection> {
     const socket = await new Promise<net.Socket>((resolve, reject) => {
       const s = t.tls
@@ -136,9 +151,13 @@ export class RouterOsConnection {
         s.setKeepAlive(true, 30_000);
         resolve(s);
       });
-      s.once('error', (e) => {
+      s.once('error', (e: NodeJS.ErrnoException) => {
         clearTimeout(timer);
-        reject(new RouterOsError('offline', `Router API unreachable: ${e.message}`));
+        reject(
+          e.code === 'ECONNRESET'
+            ? refused(t.tls)
+            : new RouterOsError('offline', `Router API unreachable: ${e.message}`),
+        );
       });
     });
     const c = new RouterOsConnection(socket);
@@ -146,7 +165,7 @@ export class RouterOsConnection {
       await c.login(t.username, t.password);
     } catch (e) {
       c.close();
-      throw e;
+      throw c.refusedBeforeLogin(e, t.tls);
     }
     return c;
   }
@@ -178,6 +197,7 @@ export class RouterOsConnection {
         throw e;
       }
     }
+    this.loggedIn = true;
   }
 
   private onSentence(words: string[]) {

@@ -359,6 +359,7 @@ const radiusTarget = z.object({
   host: z.string().nullable(),
   authPort: z.number(),
   acctPort: z.number(),
+  apiSourceIps: z.array(z.string()),
 });
 
 @Controller('nas')

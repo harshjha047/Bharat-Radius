@@ -9,6 +9,8 @@
 #     shows it with the host and ports routers must use. Remembered in /etc/isp-app/settings.env, so a plain rerun
 #     never switches instance. production uses MongoDB database "isp", staging "isp_staging".
 #   RADIUS_PUBLIC_HOST: address routers send RADIUS to (default: this host's primary public IPv4).
+#   ROUTER_API_SOURCE_IPS: comma-separated IPs routers see this server connect from (outbound NAT); the panel tells
+#     staff to allow them on the router API port. Default: RADIUS_PUBLIC_HOST. Remembered in settings.env.
 #   PANEL_HOSTS: space-separated host names Caddy serves the panel on (default new.bharatradius.com); the first is
 #     the canonical address (links in SMS, invoices, pay page). Add an ISP's own domain only after its DNS points
 #     here, or Caddy keeps retrying its certificate. Remembered in settings.env like the two above.
@@ -40,7 +42,7 @@ install -d -m 0755 /run/isp-guard
 SETTINGS="$ETC/settings.env"
 if [[ -r $SETTINGS ]]; then
   while IFS='=' read -r k v; do
-    case "$k" in RADIUS_INSTANCE|RADIUS_PUBLIC_HOST|PANEL_HOSTS|EDGE|CANONICAL_ORIGIN|MONGO_IMAGE) [[ -v $k ]] || printf -v "$k" '%s' "$v" ;; esac
+    case "$k" in RADIUS_INSTANCE|RADIUS_PUBLIC_HOST|ROUTER_API_SOURCE_IPS|PANEL_HOSTS|EDGE|CANONICAL_ORIGIN|MONGO_IMAGE) [[ -v $k ]] || printf -v "$k" '%s' "$v" ;; esac
   done <"$SETTINGS"
 fi
 RADIUS_INSTANCE="${RADIUS_INSTANCE:-staging}"
@@ -55,6 +57,8 @@ case "$RADIUS_INSTANCE" in
   *) die "RADIUS_INSTANCE must be staging or production" ;;
 esac
 RADIUS_PUBLIC_HOST="${RADIUS_PUBLIC_HOST:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')}"
+if [[ -z ${ROUTER_API_SOURCE_IPS:-} && $RADIUS_PUBLIC_HOST =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then ROUTER_API_SOURCE_IPS=$RADIUS_PUBLIC_HOST; fi
+ROUTER_API_SOURCE_IPS="${ROUTER_API_SOURCE_IPS:-}"
 command -v docker >/dev/null || die "docker not installed"
 if [[ -z ${EDGE:-} ]]; then EDGE=own; docker network inspect acs_default >/dev/null 2>&1 && EDGE=acs; fi
 case "$EDGE" in
@@ -118,6 +122,7 @@ umask 077
   echo "RADIUS_AUTH_PORT=${R_AUTH}"
   echo "RADIUS_ACCT_PORT=${R_ACCT}"
   [[ -z $RADIUS_PUBLIC_HOST ]] || echo "RADIUS_PUBLIC_HOST=${RADIUS_PUBLIC_HOST}"
+  [[ -z $ROUTER_API_SOURCE_IPS ]] || echo "ROUTER_API_SOURCE_IPS=${ROUTER_API_SOURCE_IPS}"
   cat "$ETC/app_keys.env"
   echo "PUBLIC_BASE_URL=https://${PRIMARY_HOST}"
   [[ -z $EXTRA_ORIGINS ]] || echo "ALLOWED_ORIGINS=${EXTRA_ORIGINS}"
@@ -128,7 +133,8 @@ umask 077
 } >"$ETC/app.env.new"
 mv "$ETC/app.env.new" "$ETC/app.env"
 rm -f "$ETC/staging.env"
-printf '%s=%s\n' RADIUS_INSTANCE "$RADIUS_INSTANCE" RADIUS_PUBLIC_HOST "$RADIUS_PUBLIC_HOST" PANEL_HOSTS "$PANEL_HOSTS" \
+printf '%s=%s\n' RADIUS_INSTANCE "$RADIUS_INSTANCE" RADIUS_PUBLIC_HOST "$RADIUS_PUBLIC_HOST" \
+  ROUTER_API_SOURCE_IPS "$ROUTER_API_SOURCE_IPS" PANEL_HOSTS "$PANEL_HOSTS" \
   EDGE "$EDGE" CANONICAL_ORIGIN "$CANONICAL_ORIGIN" MONGO_IMAGE "$MONGO_IMAGE" >"$SETTINGS"
 umask 022
 log "edge: $EDGE ($EDGE_NETWORK), PostgreSQL as $PG_HOST, app subnet $APP_SUBNET"

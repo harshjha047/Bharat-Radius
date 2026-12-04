@@ -23,6 +23,17 @@ const schema = z
     RADIUS_PUBLIC_HOST: z.string().trim().min(1).optional(),
     RADIUS_AUTH_PORT: z.coerce.number().int().min(1).max(65535).optional(),
     RADIUS_ACCT_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+    /** IPs routers see this server connect from (outbound NAT); routers must allow them on the API port. Comma separated. */
+    ROUTER_API_SOURCE_IPS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.ipv4())),
 
     JWT_SIGNING_KEY: z.string().min(32, 'JWT_SIGNING_KEY must be at least 32 characters'),
     REFRESH_TOKEN_PEPPER: z.string().min(32, 'REFRESH_TOKEN_PEPPER must be at least 32 characters'),
@@ -86,6 +97,7 @@ const schema = z
         host: c.RADIUS_PUBLIC_HOST ?? null,
         authPort: c.RADIUS_AUTH_PORT ?? (staging ? 11812 : 1812),
         acctPort: c.RADIUS_ACCT_PORT ?? (staging ? 11813 : 1813),
+        apiSourceIps: c.ROUTER_API_SOURCE_IPS,
       },
       COOKIE_SECURE: c.COOKIE_SECURE ?? prod,
       OPENAPI_PUBLIC: c.OPENAPI_PUBLIC ?? !prod,

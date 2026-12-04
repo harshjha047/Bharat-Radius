@@ -298,6 +298,12 @@ export default function RoutersPage() {
                         <code>{target.data.host ?? 'this server’s public IP'}</code>, <code>authPort</code> to{' '}
                         <code>{target.data.authPort}</code> and <code>acctPort</code> to{' '}
                         <code>{target.data.acctPort}</code>
+                        {target.data.apiSourceIps.length ? (
+                          <>
+                            , <code>apiIps</code> to{' '}
+                            <code>{`{${target.data.apiSourceIps.map((ip) => `"${ip}"`).join(';')}}`}</code>
+                          </>
+                        ) : null}
                       </>
                     ) : null}
                     .

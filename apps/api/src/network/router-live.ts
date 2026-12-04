@@ -16,6 +16,7 @@ import { FieldCrypto } from '@isp/shared';
 import { ScopedDb, type MongoHandle, type NasDeviceDoc, type SubscriberDoc } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
+import { CONFIG, type Config } from '../config.js';
 import { AppError, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams } from '../http/schemas.js';
@@ -53,6 +54,8 @@ const apiView = z.object({
   tls: z.boolean(),
   username: z.string().nullable(),
   hasPassword: z.boolean(),
+  /** IPs the router sees this server connect from: allow them on the API port. */
+  sourceIps: z.array(z.string()),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
 });
 const infoView = z.object({
@@ -142,10 +145,20 @@ export function rttMs(v: string | undefined): number | null {
   return any ? Math.round(ms * 100) / 100 : null;
 }
 
-function routerError(e: unknown): AppError {
+export function routerError(e: unknown, apiSourceIps: readonly string[] = []): AppError {
   if (e instanceof RouterOsError) {
-    const status = e.kind === 'trap' ? 400 : e.kind === 'login' ? 424 : 504;
-    return new AppError(status, e.kind === 'trap' ? 'VALIDATION_FAILED' : 'ROUTER_UNAVAILABLE', e.message);
+    const status = e.kind === 'trap' ? 400 : e.kind === 'login' || e.kind === 'refused' ? 424 : 504;
+    const fix =
+      e.kind !== 'refused'
+        ? ''
+        : apiSourceIps.length
+          ? `. On the router, add ${apiSourceIps.map((ip) => `${ip}/32`).join(', ')} to that address list (keep the entries already there)`
+          : '. On the router, add this server’s outbound IP to that address list (keep the entries already there)';
+    return new AppError(
+      status,
+      e.kind === 'trap' ? 'VALIDATION_FAILED' : 'ROUTER_UNAVAILABLE',
+      e.message + fix,
+    );
   }
   return e instanceof AppError ? e : new AppError(502, 'ROUTER_UNAVAILABLE', 'Router API failed');
 }
@@ -159,6 +172,7 @@ export class RouterLiveService implements OnModuleDestroy {
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(NasService) private readonly nasDevices: NasService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   onModuleDestroy() {
@@ -193,7 +207,7 @@ export class RouterLiveService implements OnModuleDestroy {
     try {
       return await this.pool.run(`${n._id.toHexString()}:${n.version}`, this.target(n), words, timeoutMs);
     } catch (e) {
-      throw routerError(e);
+      throw routerError(e, this.config.radiusTarget.apiSourceIps);
     }
   }
 
@@ -206,6 +220,7 @@ export class RouterLiveService implements OnModuleDestroy {
       tls: n.api?.tls ?? false,
       username: n.api?.username ?? null,
       hasPassword: !!n.api?.password,
+      sourceIps: this.config.radiusTarget.apiSourceIps,
       monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
     };
   };
@@ -435,7 +450,11 @@ export class RouterLiveService implements OnModuleDestroy {
         note: null,
       };
     } catch (e) {
-      return { ...off(routerError(e).message, n.name), online: true, interface: iface };
+      return {
+        ...off(routerError(e, this.config.radiusTarget.apiSourceIps).message, n.name),
+        online: true,
+        interface: iface,
+      };
     }
   }
 }

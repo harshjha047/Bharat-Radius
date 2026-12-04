@@ -3140,9 +3140,15 @@
                     },
                     "acctPort": {
                       "type": "number"
+                    },
+                    "apiSourceIps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
-                  "required": ["instance", "host", "authPort", "acctPort"],
+                  "required": ["instance", "host", "authPort", "acctPort", "apiSourceIps"],
                   "additionalProperties": false
                 }
               }
@@ -23395,6 +23401,12 @@
                     "hasPassword": {
                       "type": "boolean"
                     },
+                    "sourceIps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "monitorPorts": {
                       "type": "array",
                       "items": {
@@ -23412,7 +23424,16 @@
                       }
                     }
                   },
-                  "required": ["enabled", "host", "port", "tls", "username", "hasPassword", "monitorPorts"],
+                  "required": [
+                    "enabled",
+                    "host",
+                    "port",
+                    "tls",
+                    "username",
+                    "hasPassword",
+                    "sourceIps",
+                    "monitorPorts"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -23556,6 +23577,12 @@
                     "hasPassword": {
                       "type": "boolean"
                     },
+                    "sourceIps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "monitorPorts": {
                       "type": "array",
                       "items": {
@@ -23573,7 +23600,16 @@
                       }
                     }
                   },
-                  "required": ["enabled", "host", "port", "tls", "username", "hasPassword", "monitorPorts"],
+                  "required": [
+                    "enabled",
+                    "host",
+                    "port",
+                    "tls",
+                    "username",
+                    "hasPassword",
+                    "sourceIps",
+                    "monitorPorts"
+                  ],
                   "additionalProperties": false
                 }
               }
