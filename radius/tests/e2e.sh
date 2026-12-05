@@ -211,6 +211,38 @@ check "later Interim reopens a stale-closed session" eq "$(q -c "SELECT (acctsto
 check "sessions land in monthly partitions, not the default" eq "$(q -c "SELECT count(*) FROM radacct_default WHERE tenant_id IN ($TA,$TB)")" "0"
 check "partition maintenance is idempotent" eq "$(q -c "SELECT radius_ensure_partitions(1)")" "0"
 
+echo "[accounting continuity after Accounting-On while sessions stay up (CHR-020)]"
+# Own usernames: a session of the same user started after the close blocks recovery (tested below).
+# Times are set with Acct-Delay-Time (seconds before now): sessions start ~900 s ago, Accounting-On ~300 s ago.
+cont() { acct "$NAS_A" "$SECRET_A" "Acct-Status-Type=$1,User-Name=$2,Acct-Session-Id=$3,NAS-IP-Address=127.0.0.1,Acct-Delay-Time=$4${5:+,$5}" >/dev/null; }
+st() { q -c "SELECT (acctstoptime IS NULL)::text || '/' || coalesce(acctterminatecause, '-') || '/' || acctinputoctets || '/' || acctsessiontime FROM radacct WHERE tenant_id=$TA AND acctsessionid='$1'"; }
+for sid in cont-1 late-1 reuse-1 stop-1 shrink-1 dup-1 old-1; do
+  u=e2e-cont; [[ $sid == dup-1 ]] && u=e2e-dup
+  cont Start "$u" "$sid" 900
+  cont Interim-Update "$u" "$sid" 600 'Acct-Session-Time=300,Acct-Input-Octets=1000'
+done
+acct "$NAS_A" "$SECRET_A" 'Acct-Status-Type=Accounting-On,NAS-IP-Address=127.0.0.1,Acct-Delay-Time=300' >/dev/null
+check "Accounting-On closes the open sessions as NAS-Reboot" eq "$(st cont-1)" "false/NAS-Reboot/1000/600"
+cont Interim-Update e2e-cont cont-1 60 'Acct-Session-Time=840,Acct-Input-Octets=5000'
+check "  same continuous session reports again: reopened with its counters (usage kept)" eq "$(st cont-1)" "true/-/5000/840"
+cont Interim-Update e2e-cont late-1 400 'Acct-Session-Time=500,Acct-Input-Octets=2000'
+check "  Interim generated before the close (delayed packet): stays closed" eq "$(st late-1)" "false/NAS-Reboot/1000/600"
+cont Interim-Update e2e-cont reuse-1 60 'Acct-Session-Time=100,Acct-Input-Octets=2000'
+check "  session ID reused by a new session after a real reboot: stays closed" eq "$(st reuse-1)" "false/NAS-Reboot/1000/600"
+cont Stop e2e-cont stop-1 200 'Acct-Session-Time=700,Acct-Input-Octets=3000,Acct-Terminate-Cause=User-Request'
+cont Interim-Update e2e-cont stop-1 60 'Acct-Session-Time=840,Acct-Input-Octets=4000'
+check "  explicit Stop after the close wins; a later Interim does not reopen" eq "$(st stop-1)" "false/User-Request/3000/700"
+cont Interim-Update e2e-cont shrink-1 60 'Acct-Session-Time=840,Acct-Input-Octets=10'
+check "  counters lower than at the close: stays closed" eq "$(st shrink-1)" "false/NAS-Reboot/1000/600"
+cont Start e2e-dup dup-new 100
+cont Interim-Update e2e-dup dup-1 60 'Acct-Session-Time=840,Acct-Input-Octets=5000'
+check "  a newer session of the user started after the close: no reopen (no duplicate)" eq "$(st dup-1)" "false/NAS-Reboot/1000/600"
+q -c "UPDATE radacct SET acctstoptime = now() - interval '2 days' WHERE tenant_id=$TA AND acctsessionid='old-1'" >/dev/null
+cont Interim-Update e2e-cont old-1 60 'Acct-Session-Time=840,Acct-Input-Octets=5000'
+check "  closed more than a day ago (usage already settled): stays closed" eq "$(q -c "SELECT (acctstoptime IS NULL)::text FROM radacct WHERE tenant_id=$TA AND acctsessionid='old-1'")" "false"
+check "  no duplicate rows for any of these sessions" \
+  eq "$(q -c "SELECT count(*) FROM radacct WHERE tenant_id=$TA AND acctsessionid IN ('cont-1','late-1','reuse-1','stop-1','shrink-1','dup-1','old-1')")" "7"
+
 echo "[unusable packets (F-17)]"
 EVENTS="${EVENTS:-$(dirname "$MAINT")/log-events.sh}"
 sample="$(printf '%s\n' \

@@ -96,29 +96,62 @@
 }
 
 # ---- RADIUS servers (primary first; fallback answers only when primary times out).
-# New entries are added before the previous ones are removed; on any error the new ones go and the old ones stay.
+# An isp-radius entry that already has exactly the wanted settings is kept as it is: a re-run does not recreate or
+# touch working RADIUS entries (CHR-020). Otherwise new entries are added before the previous ones are removed; on any
+# error the new ones go and the old ones stay. This attempt's mark is also on the CoA firewall rule (kept entries keep
+# their earlier mark).
 :local services "ppp"
 :if ([:len $hotspotProfiles] > 0) do={ :set services "$services,hotspot" }
 :if ([:len $dhcpServers] > 0) do={ :set services "$services,dhcp" }
 :local oldRadius [/radius find where comment~$tag]
 :local mark ""
 :if ($attempt != "") do={ :set mark " a=$attempt" }
+:local wantMsgAuth (($major > 7) || ($major = 7 && $minor >= 15))
+# $1 role (primary / fallback), $2 address, $3 secret, $4 auth port, $5 acct port, $6 services, $7 source address,
+# $8 require-message-auth wanted: the one isp-radius entry for the role with exactly these settings, else "".
+:local sameRadius do={
+  :local hit ""
+  :local n 0
+  :foreach r in=[/radius find where comment~"isp-radius $1"] do={
+    :set n ($n + 1)
+    :do {
+      :local src [:tostr [/radius get $r src-address]]
+      :local ok ([:tostr [/radius get $r address]] = $2 && [/radius get $r secret] = $3 && [/radius get $r authentication-port] = $4 && [/radius get $r accounting-port] = $5 && [:tostr [/radius get $r service]] = [:tostr [:toarray $6]] && [/radius get $r timeout] = 1s && ![/radius get $r disabled])
+      :if ($7 = "") do={ :if ($src != "" && $src != "0.0.0.0" && $src != "::") do={ :set ok false } } else={ :if ($src != $7) do={ :set ok false } }
+      :if ($8) do={ :if ([:tostr [/radius get $r require-message-auth]] != "yes-for-request-resp") do={ :set ok false } }
+      :if ($ok) do={ :set hit $r }
+    } on-error={}
+  }
+  :if ($n != 1) do={ :return "" }
+  :return $hit
+}
+:local keepP [$sameRadius "primary" $radiusIp $radiusSecret $authPort $acctPort $services $srcAddress $wantMsgAuth]
+:local keepF ""
+:if ($fallbackIp != "" && $keepP != "") do={ :set keepF [$sameRadius "fallback" $fallbackIp $fallbackSecret $fallbackAuthPort $fallbackAcctPort $services $srcAddress $wantMsgAuth] }
+:local radiusKept false
 :do {
-  :local p [/radius add address=$radiusIp secret=$radiusSecret service=$services authentication-port=$authPort accounting-port=$acctPort timeout=1s comment="$tag primary$mark"]
   :local added [:toarray ""]
-  :set added ($added, $p)
-  :if ($srcAddress != "") do={ /radius set $p src-address=$srcAddress }
-  :if ($fallbackIp != "") do={
+  :if ($keepP = "") do={
+    :local p [/radius add address=$radiusIp secret=$radiusSecret service=$services authentication-port=$authPort accounting-port=$acctPort timeout=1s comment="$tag primary$mark"]
+    :set added ($added, $p)
+    :if ($srcAddress != "") do={ /radius set $p src-address=$srcAddress }
+  } else={
+    :set radiusKept true
+    :put "isp-radius: RADIUS server $radiusIp unchanged (kept)"
+  }
+  :if ($fallbackIp != "" && $keepF = "") do={
     :local f [/radius add address=$fallbackIp secret=$fallbackSecret service=$services authentication-port=$fallbackAuthPort accounting-port=$fallbackAcctPort timeout=1s comment="$tag fallback (BharatRadius)$mark"]
     :set added ($added, $f)
     :if ($srcAddress != "") do={ /radius set $f src-address=$srcAddress }
   }
   # Blast-RADIUS (CVE-2024-3596): RouterOS 7.15+ can require Message-Authenticator; our server always sends it.
-  :if (($major > 7) || ($major = 7 && $minor >= 15)) do={
+  :if ($wantMsgAuth && [:len $added] > 0) do={
     :do { /radius set $added require-message-auth=yes-for-request-resp } on-error={ :put "require-message-auth not supported on this build" }
   }
-  # Also removes CoA-only entries ("isp-radius coa") made by earlier versions (CHR-018).
-  /radius remove $oldRadius
+  # Old entries other than the kept ones go (also CoA-only entries made by earlier versions, CHR-018).
+  :local drop [:toarray ""]
+  :foreach r in=$oldRadius do={ :if ($r != $keepP && $r != $keepF) do={ :set drop ($drop, $r) } }
+  :if ([:len $drop] > 0) do={ /radius remove $drop }
 } on-error={
   :foreach i in=[/radius find where comment~$tag] do={ :if ([:typeof [:find $oldRadius $i]] = "nil") do={ /radius remove $i } }
   :set errors ($errors . "radius,")
@@ -127,7 +160,11 @@
 
 # ---- PPP AAA and accounting every 5 minutes
 :do {
-  /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+  # Set only when different: an unchanged router gets no PPP AAA write on a re-run (CHR-020).
+  :local iu0 [:tostr [/ppp aaa get interim-update]]
+  :if (![/ppp aaa get use-radius] || ![/ppp aaa get accounting] || ($iu0 != "00:05:00" && $iu0 != "5m")) do={
+    /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+  }
   # Read back what was set: a value that did not take is reported, never assumed (CHR-012).
   :local ur [/ppp aaa get use-radius]
   :local ac [/ppp aaa get accounting]
@@ -166,7 +203,9 @@
 }
 
 # ---- CoA / Disconnect: listen on 3799
-:do { /radius incoming set accept=yes port=3799 } on-error={ :set errors ($errors . "coa,") }
+:do {
+  :if (![/radius incoming get accept] || [/radius incoming get port] != 3799) do={ /radius incoming set accept=yes port=3799 }
+} on-error={ :set errors ($errors . "coa,") }
 
 # ---- Router API service: allow the panel's IPs; optionally encrypt (api-ssl) or turn on plain api
 :local apiEnabledByScript false
@@ -376,7 +415,7 @@
 :local newFilter [:toarray ""]
 :do {
   :foreach ip in=$coaIps do={
-    :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept comment="$tag: CoA from app server"])
+    :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept comment="$tag: CoA from app server$mark"])
   }
   # During migration the old RADIUS (fallback) still sends its own kicks and speed changes.
   :if ($fallbackIp != "") do={

@@ -127,6 +127,24 @@ fallback allow, CoA drop, panel API allows; strict expired: DNS, pay, establishe
 rules, moved one by one above the first non-dynamic rule by its ID. Operator rules keep their order below; old
 `isp-radius` rules are removed afterwards; on error the new ones are removed (rollback unchanged).
 
+## Re-runs and accounting continuity (CHR-020)
+
+Lab (7.24.7, after a setup re-run): a session's record was closed as `NAS-Reboot` (Accounting-On/Off) while the
+PPPoE session stayed up and kept sending Interim-Updates, which were then ignored. What sent the Accounting-On/Off is
+not proven.
+
+- Re-runs no longer touch working RADIUS settings: an `isp-radius` entry whose address, secret, ports, services,
+  timeout, source address, enabled state and (7.15+) `require-message-auth` all match is kept as it is (exactly one per
+  role; the fallback only behind a kept primary). Otherwise the add-before-remove path runs as before. `/ppp aaa` and
+  `/radius incoming` are written only when they differ (the readback still runs). The attempt mark is also on the CoA
+  firewall rule, which the panel reads as evidence when the RADIUS entries kept an older mark.
+- RADIUS database (`radius_acct`, `100_functions.sql`): an Interim-Update reopens a `NAS-Reboot`-closed record only
+  when it proves the same continuous session: generated after the close (not delayed), started before it, start
+  time within 60 s of the record's, session time and counters not lower, closed less than a day ago (usage roll-up
+  still has its counters, so nothing is counted twice), and no newer session of the user on that router since the
+  close. An explicit Stop is never reopened. Upgrade: re-run `radius/scripts/install.sh` (it re-applies
+  `100_functions.sql`; no schema change). Wrongly closed records recover on their next Interim-Update.
+
 ## RouterOS 6.49 PPP AAA reset (CHR-012)
 
 On clean RouterOS 6.49.22 / 6.49.23 CHRs, `/ppp aaa` returned to `use-radius=no interim-update=0s` after the import,

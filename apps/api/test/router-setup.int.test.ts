@@ -946,3 +946,56 @@ describe('CHR-018: a CoA source other than RADIUS_PUBLIC_HOST', () => {
     }
   });
 });
+
+describe('CHR-020: re-run with unchanged RADIUS entries', () => {
+  it('the attempt mark on the CoA firewall rule is evidence when the RADIUS entries were kept with an older mark', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Rerun', ip: '127.0.0.8' });
+    const id: string = n.body.id;
+    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, { allowPlainApi: true });
+    const attempt = attemptOf(issued.body.script)!;
+    const f = await fakeRouterOs({
+      host: '127.0.0.8',
+      password: pwOf(issued.body.script)!,
+      // kept from an earlier attempt: the re-run did not touch it
+      radiusComments: ['isp-radius primary a=earlier1'],
+      firewallComments: ['isp-radius: CoA from others', `isp-radius: CoA from app server a=${attempt}`],
+    });
+    try {
+      // no report (callback not trusted): the server's own check finds the mark on the firewall rule
+      await only(id);
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      expect((await doc(id))?.setup).toMatchObject({ ranAttemptId: attempt, ranEvidence: 'router-mark' });
+      await answerProbe(id, 'nak');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('confirmed');
+      expect(f.calls.map((c) => c[0])).toContain('/ip/firewall/filter/print');
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('an older mark alone (RADIUS or firewall) never confirms the new attempt', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Rerun2', ip: '127.0.0.9' });
+    const id: string = n.body.id;
+    const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, { allowPlainApi: true });
+    const f = await fakeRouterOs({
+      host: '127.0.0.9',
+      password: pwOf(issued.body.script)!,
+      radiusComments: ['isp-radius primary a=earlier1'],
+      firewallComments: ['isp-radius: CoA from app server a=earlier1'],
+    });
+    try {
+      await only(id);
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      const d = await doc(id);
+      expect(d?.setup?.ranAttemptId).toBeUndefined();
+      expect(d?.setup?.autoVerify).toMatchObject({ state: 'scheduled' });
+      expect(d?.setup?.completedAt).toBeUndefined();
+    } finally {
+      await f.close();
+    }
+  });
+});

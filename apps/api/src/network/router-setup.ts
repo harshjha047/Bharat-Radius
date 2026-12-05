@@ -734,9 +734,18 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const markIn = (rows: Record<string, string>[] | null) =>
       rows && attemptId ? rows.some((r) => (r.comment ?? '').includes(` a=${attemptId}`)) : null;
     // Read-only: the RADIUS entries (this attempt's mark) and what RADIUS service needs (CHR-012).
-    const READS = [['/radius/print'], ['/ppp/aaa/print'], ['/radius/incoming/print']];
+    // The mark is on the RADIUS entries the attempt added, and on its CoA firewall rule (a re-run keeps unchanged
+    // RADIUS entries with their earlier mark, CHR-020).
+    const READS = [
+      ['/radius/print'],
+      ['/ppp/aaa/print'],
+      ['/radius/incoming/print'],
+      ['/ip/firewall/filter/print', '=.proplist=comment'],
+    ];
     const readBack = (reads: (Record<string, string>[] | null)[]) => {
-      ran = markIn(reads[0] ?? null);
+      const rad = markIn(reads[0] ?? null);
+      const fw = markIn(reads[3] ?? null);
+      ran = rad === null && fw === null ? null : rad === true || fw === true;
       const host = this.config.radiusTarget.host;
       if (!host) return;
       const r = configCheck(
@@ -1482,8 +1491,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             state: active ? 'pending' : 'warn',
             label,
             detail: active
-              ? 'This attempt’s RADIUS entries are on the router; the panel is reading the rest back.'
-              : `This attempt’s RADIUS entries are on the router, but its settings were not confirmed: ${av?.message ?? 'Re-test'}.`,
+              ? 'This attempt’s mark is on the router; the panel is reading the rest back.'
+              : `This attempt’s mark is on the router, but its settings were not confirmed: ${av?.message ?? 'Re-test'}.`,
           };
         case 'downloaded':
           return {

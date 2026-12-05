@@ -263,7 +263,21 @@ BEGIN
            acctstoptime = NULL,
            acctterminatecause = NULL
      WHERE acctuniqueid = p_uid
-       AND (acctstoptime IS NULL OR acctterminatecause = 'Stale-Session');
+       AND (acctstoptime IS NULL OR acctterminatecause = 'Stale-Session'
+            -- Closed by Accounting-On/Off while the router kept the session (CHR-020): reopened only when this
+            -- Interim proves it is the same, continuous session and nothing newer replaced it.
+            OR (acctterminatecause = 'NAS-Reboot'
+                AND acctstoptime > now() - interval '1 day'          -- usage_seen still holds its counters
+                AND v_ts > acctstoptime                               -- generated after the close, not delayed
+                AND v_ts - make_interval(secs => v_sess) < acctstoptime  -- started before the close (not a new
+                AND abs(extract(epoch FROM v_ts - make_interval(secs => v_sess) - acctstarttime)) <= 60  -- session
+                AND v_sess + 60 >= acctsessiontime                    -- reusing the ID after a real reboot)
+                AND v_in >= acctinputoctets AND v_out >= acctoutputoctets  -- counters only grow in a session
+                AND NOT EXISTS (                                      -- no newer session took its place
+                  SELECT 1 FROM radacct b
+                   WHERE b.tenant_id = radacct.tenant_id AND b.nasipaddress = radacct.nasipaddress
+                     AND b.username = radacct.username AND b.acctuniqueid <> radacct.acctuniqueid
+                     AND b.acctstarttime >= radacct.acctstoptime)));
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     IF v_rows > 0 OR EXISTS (SELECT 1 FROM radacct WHERE acctuniqueid = p_uid) THEN
       RETURN 1;

@@ -13,6 +13,8 @@ export function fakeRouterOs(
     coaAccept?: boolean;
     /** Other /radius rows (default: none). */
     radiusRows?: Record<string, string>[];
+    /** /ip firewall filter comments (default: none). */
+    firewallComments?: string[];
   } = {},
 ) {
   const password = opts.password ?? 'secret';
@@ -98,6 +100,10 @@ export function fakeRouterOs(
             break;
           case '/radius/incoming/print':
             send(['!re', `=accept=${opts.coaAccept === false ? 'false' : 'true'}`, '=port=3799', tag]);
+            send(['!done', tag]);
+            break;
+          case '/ip/firewall/filter/print':
+            for (const c of opts.firewallComments ?? []) send(['!re', `=comment=${c}`, tag]);
             send(['!done', tag]);
             break;
           case '/ppp/active/print':

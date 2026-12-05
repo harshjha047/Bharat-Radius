@@ -91,7 +91,7 @@ describe('router setup script', () => {
     // Each section: capture old ids, add, then remove the old ones; on error remove only the new ones.
     const order = (a: string, b: string) => expect(s.indexOf(a)).toBeLessThan(s.indexOf(b));
     order(':local oldRadius [/radius find where comment~$tag]', '/radius add');
-    order('/radius add address=$radiusIp', '/radius remove $oldRadius');
+    order('/radius add address=$radiusIp', '/radius remove $drop');
     order(':local oldFilter [/ip firewall filter find where comment~$tag]', '/ip firewall filter add');
     order('/ip firewall filter add', '/ip firewall filter remove $oldFilter');
     order(':local oldNat', '/ip firewall nat add');
@@ -108,7 +108,7 @@ describe('router setup script', () => {
     const s = renderSetupScript({ ...MANUAL_DEFAULTS, coaIps: ['198.51.100.1'] });
     expect(s).toContain(':local coaIps {"198.51.100.1"}');
     expect(s).toContain(':foreach ip in=$coaIps do={');
-    expect(s).toContain('src-address=$ip action=accept comment="$tag: CoA from app server"');
+    expect(s).toContain('src-address=$ip action=accept comment="$tag: CoA from app server$mark"');
     expect(s).toContain(':if ([:len $coaIps] = 0) do={ :set coaIps [:toarray $radiusIp] }');
   });
 
@@ -534,7 +534,7 @@ describe('CHR-018: CoA only from the RADIUS server', () => {
   it('re-runs remove CoA-only entries of earlier versions (they carry the isp-radius comment), add-before-remove', () => {
     const x = s();
     expect(x).toContain(':local oldRadius [/radius find where comment~$tag]');
-    expect(x.indexOf('  /radius remove $oldRadius\n} on-error')).toBeGreaterThan(
+    expect(x.indexOf(':if ([:len $drop] > 0) do={ /radius remove $drop }')).toBeGreaterThan(
       x.indexOf(':local p [/radius add address=$radiusIp'),
     );
     // a leftover (e.g. the RADIUS section failed and kept the old entries) is reported, critical
@@ -578,7 +578,7 @@ describe('CHR-019: firewall rule order', () => {
     for (const line of block.split('\n')) {
       const m = /\/ip firewall filter add .*comment="\$tag: ([^"]+)"/.exec(line);
       if (!m) continue;
-      const c = m[1]!;
+      const c = m[1]!.replace('$mark', '');
       const times = c === 'CoA from app server' ? coaIps.length : c.startsWith('$svc') ? 2 : 1;
       if (c.includes('fallback') && !fallback) continue;
       if (c.startsWith('expired') && !strict) continue;
@@ -661,5 +661,76 @@ describe('CHR-019: firewall rule order', () => {
     expect(script()).toContain(
       ':foreach i in=[/ip firewall filter find where comment~$tag] do={ :if ([:typeof [:find $oldFilter $i]] = "nil") do={ /ip firewall filter remove $i } }',
     );
+  });
+});
+
+describe('CHR-020: re-runs keep working RADIUS settings', () => {
+  const x = () =>
+    tls({ reportUrl: 'https://x/r', fallbackIp: '198.51.100.20', fallbackSecret: 'Old-Secret-1' });
+
+  it('a matching isp-radius entry is kept: every setting compared, exactly one per role, read errors = not matching', () => {
+    const s = x();
+    const fn = s.slice(s.indexOf(':local sameRadius do={'), s.indexOf(':local keepP'));
+    for (const c of [
+      '[/radius find where comment~"isp-radius $1"]',
+      '[:tostr [/radius get $r address]] = $2',
+      '[/radius get $r secret] = $3',
+      '[/radius get $r authentication-port] = $4',
+      '[/radius get $r accounting-port] = $5',
+      '[:tostr [/radius get $r service]] = [:tostr [:toarray $6]]',
+      '[/radius get $r timeout] = 1s',
+      '![/radius get $r disabled]',
+      ':if ($src != $7) do={ :set ok false }',
+      ':if ([:tostr [/radius get $r require-message-auth]] != "yes-for-request-resp") do={ :set ok false }',
+      '} on-error={}',
+      ':if ($n != 1) do={ :return "" }',
+    ])
+      expect(fn, c).toContain(c);
+    // the secret is compared, never printed
+    expect(fn).not.toContain(':put');
+  });
+
+  it('kept entries get no add, no set and no remove; others go only after the new ones are in', () => {
+    const s = x();
+    expect(s).toContain(
+      ':local keepP [$sameRadius "primary" $radiusIp $radiusSecret $authPort $acctPort $services $srcAddress $wantMsgAuth]',
+    );
+    // the fallback is kept only behind a kept primary (the order of the entries matters)
+    expect(s).toContain(':if ($fallbackIp != "" && $keepP != "") do={ :set keepF [$sameRadius "fallback"');
+    expect(s).toContain(':if ($keepP = "") do={\n    :local p [/radius add address=$radiusIp');
+    expect(s).toContain(
+      ':if ($fallbackIp != "" && $keepF = "") do={\n    :local f [/radius add address=$fallbackIp',
+    );
+    // require-message-auth only on new entries
+    expect(s).toContain(':if ($wantMsgAuth && [:len $added] > 0) do={');
+    expect(s).toContain(
+      ':foreach r in=$oldRadius do={ :if ($r != $keepP && $r != $keepF) do={ :set drop ($drop, $r) } }',
+    );
+    const i = (t: string) => s.indexOf(t);
+    expect(i(':if ([:len $drop] > 0) do={ /radius remove $drop }')).toBeGreaterThan(
+      i(':local f [/radius add address=$fallbackIp'),
+    );
+    // rollback removes only new entries (kept ones are in oldRadius)
+    expect(s).toContain(
+      ':foreach i in=[/radius find where comment~$tag] do={ :if ([:typeof [:find $oldRadius $i]] = "nil") do={ /radius remove $i } }',
+    );
+  });
+
+  it('PPP AAA and RADIUS incoming are written only when they differ; the readback still runs', () => {
+    const s = x();
+    expect(s).toContain(
+      ':if (![/ppp aaa get use-radius] || ![/ppp aaa get accounting] || ($iu0 != "00:05:00" && $iu0 != "5m")) do={\n    /ppp aaa set use-radius=yes accounting=yes interim-update=5m\n  }',
+    );
+    expect(s.indexOf(':local ur [/ppp aaa get use-radius]')).toBeGreaterThan(
+      s.indexOf('/ppp aaa set use-radius=yes'),
+    );
+    expect(s).toContain(
+      ':if (![/radius incoming get accept] || [/radius incoming get port] != 3799) do={ /radius incoming set accept=yes port=3799 }',
+    );
+    expect(s.match(/\/ppp aaa set /g)).toHaveLength(1);
+  });
+
+  it('this attempt’s mark is also on the CoA firewall rule (evidence when RADIUS entries are kept)', () => {
+    expect(x()).toContain('comment="$tag: CoA from app server$mark"');
   });
 });
