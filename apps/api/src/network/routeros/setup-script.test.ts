@@ -509,3 +509,85 @@ describe('CHR-016: configured /ip service lookup with live API connections', () 
     expect(setup()).toContain(':if ($exp = "unknown" || $exp = "") do={');
   });
 });
+
+describe('CHR-018: CoA senders other than the RADIUS server', () => {
+  const s = () =>
+    tls({
+      reportUrl: 'https://x/r',
+      radiusIp: '192.168.1.44',
+      coaIps: ['192.168.1.44', '192.168.77.1', '192.168.77.1', '198.51.100.20'],
+      fallbackIp: '198.51.100.20',
+      fallbackSecret: 'Old-Secret-1',
+    });
+
+  it('deduplicates: the primary and fallback addresses already have an entry', () => {
+    expect(s()).toContain(
+      ':if ($ip != $radiusIp && $ip != $fallbackIp && [:typeof [:find $coaSenders $ip]] = "nil") do={ :set coaSenders ($coaSenders, $ip) }',
+    );
+  });
+
+  it('registers each sender with this router’s secret and no service (never an authentication or accounting server)', () => {
+    const x = s();
+    expect(x).toContain(
+      ':local c [/radius add address=$ip secret=$radiusSecret service="" timeout=1s comment="$tag coa$mark"]',
+    );
+    // no other entry for a CoA sender, and never a fallback to service=ppp for it
+    expect(x.match(/\/radius add /g)).toHaveLength(3);
+    const coa = code(
+      x.slice(
+        x.indexOf('# CoA senders: an entry without services'),
+        x.indexOf(':if ($coaFail) do={\n    :foreach r'),
+      ),
+    );
+    expect(coa.length).toBeGreaterThan(200);
+    expect(coa).not.toMatch(/service=\$services|service=ppp/);
+  });
+
+  it('add-before-remove: senders are added inside the RADIUS section, before the old entries go', () => {
+    const x = s();
+    const i = (t: string) => x.indexOf(t);
+    expect(i(':local c [/radius add address=$ip')).toBeGreaterThan(
+      i(':local p [/radius add address=$radiusIp'),
+    );
+    expect(i(':local c [/radius add address=$ip')).toBeLessThan(i('    /radius remove $oldRadius'));
+    // the whole section's rollback removes new isp-radius entries, CoA ones included
+    expect(x).toContain(
+      ':foreach i in=[/radius find where comment~$tag] do={ :if ([:typeof [:find $oldRadius $i]] = "nil") do={ /radius remove $i } }',
+    );
+  });
+
+  it('a CoA failure keeps the previous CoA entries and the new authentication servers, and is critical', () => {
+    const x = s();
+    expect(x).toContain(':foreach c in=$coaAdded do={ :do { /radius remove $c } on-error={} }');
+    expect(x).toContain(
+      ':foreach r in=$oldRadius do={ :if ([:typeof [:find $oldCoa $r]] = "nil") do={ /radius remove $r } }',
+    );
+    expect(x).toContain(':set errors ($errors . "coa-sender,")');
+  });
+
+  it('an operator’s entry for the address is left alone and reported; a fallback with another secret is refused', () => {
+    const x = s();
+    expect(x).toContain(':foreach r in=[/radius find where address=[:toip $ip]] do={');
+    expect(x).toContain(
+      ':if ([:typeof [:find [:tostr [/radius get $r comment]] $tag]] = "nil") do={ :set op true }',
+    );
+    expect(x).toContain(':if ($coaOperator) do={ :set errors ($errors . "coa-operator,") }');
+    expect(x).toContain(
+      ':foreach ip in=$coaIps do={ :if ($fallbackIp != "" && $ip = $fallbackIp && $fallbackSecret != $radiusSecret) do={ :set coaOverlap true } }',
+    );
+  });
+
+  it('final readback checks every sender; the remove script removes only owned entries', () => {
+    expect(s()).toContain(':set errors ($errors . "final-coa-sender,")');
+    const rm = renderRemoveScript();
+    expect(rm).toContain('/radius remove [find where comment~$tag]');
+    expect(code(rm).match(/\/radius remove/g)).toHaveLength(1);
+  });
+
+  it('no secret in any message', () => {
+    for (const l of s()
+      .split('\n')
+      .filter((l) => l.includes(':put')))
+      expect(l).not.toMatch(/\$(radiusSecret|fallbackSecret)\b/);
+  });
+});

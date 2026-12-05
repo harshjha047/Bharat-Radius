@@ -195,7 +195,9 @@ export function renderSetupScript(p: SetupParams): string {
 # App server: walled-garden page on HTTP port payPort (staging: the RADIUS VPS)
 :local appIp ${rosString(p.appIp)}
 :local payPort ${p.payPort}
-# Addresses CoA / Disconnect come from: every outbound address of the app server ([:toarray ""] = appIp only)
+# Addresses CoA / Disconnect come from: every outbound address of the app server ([:toarray ""] = appIp only).
+# RouterOS authenticates CoA by the sender's /radius entry, so each one that is not radiusIp / fallbackIp gets an entry
+# with this router's secret and no service: never asked to authenticate or account, only trusted for CoA (CHR-018).
 :local coaIps ${rosList(p.coaIps)}
 # IPs the panel connects to the router API from (Routers page shows them; br-prod: {"43.227.186.101";"151.158.118.179"}).
 # Added to a non-empty /ip service api / api-ssl "address" (an empty one stays open to all), allowed in the firewall, and
@@ -230,6 +232,15 @@ export function renderSetupScript(p: SetupParams): string {
   :if ([:typeof [:toip $ip]] != "ip") do={ :put "isp-radius: $ip is not an IPv4 address; nothing changed"; :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
 }
 :if ([:len $coaIps] = 0) do={ :set coaIps [:toarray $appIp] }
+# CoA senders that need their own entry (deduplicated; radiusIp and fallbackIp already have one)
+:local coaSenders [:toarray ""]
+:foreach ip in=$coaIps do={
+  :if ($ip != $radiusIp && $ip != $fallbackIp && [:typeof [:find $coaSenders $ip]] = "nil") do={ :set coaSenders ($coaSenders, $ip) }
+}
+# The fallback server's entry carries the fallback secret: CoA from that address signed with this router's secret
+# would be refused. Not supported; nothing is changed for it (the panel refuses such a link before this).
+:local coaOverlap false
+:foreach ip in=$coaIps do={ :if ($fallbackIp != "" && $ip = $fallbackIp && $fallbackSecret != $radiusSecret) do={ :set coaOverlap true } }
 :if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :put "isp-radius: apiTls needs certMarker and certSuffix; nothing changed"; :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
 
 :local errors ""
@@ -262,8 +273,11 @@ ${SVC_ID_FN}
 :if ([:len $hotspotProfiles] > 0) do={ :set services "$services,hotspot" }
 :if ([:len $dhcpServers] > 0) do={ :set services "$services,dhcp" }
 :local oldRadius [/radius find where comment~$tag]
+:local oldCoa [/radius find where comment~"$tag coa"]
 :local mark ""
 :if ($attempt != "") do={ :set mark " a=$attempt" }
+:local coaFail false
+:local coaOperator false
 :do {
   :local p [/radius add address=$radiusIp secret=$radiusSecret service=$services authentication-port=$authPort accounting-port=$acctPort timeout=1s comment="$tag primary$mark"]
   :local added [:toarray ""]
@@ -278,11 +292,48 @@ ${SVC_ID_FN}
   :if (($major > 7) || ($major = 7 && $minor >= 15)) do={
     :do { /radius set $added require-message-auth=yes-for-request-resp } on-error={ :put "require-message-auth not supported on this build" }
   }
-  /radius remove $oldRadius
+  # CoA senders: an entry without services (CHR-018). Its own failure keeps the previous CoA entries and is
+  # reported; it never takes the authentication servers above with it, and never falls back to service=ppp
+  # (that would make the CoA sender an authentication / accounting server).
+  :local coaAdded [:toarray ""]
+  :do {
+    :foreach ip in=$coaSenders do={
+      # An operator's own entry for this address decides how its CoA is authenticated: left alone.
+      :local op false
+      :foreach r in=[/radius find where address=[:toip $ip]] do={
+        :if ([:typeof [:find [:tostr [/radius get $r comment]] $tag]] = "nil") do={ :set op true }
+      }
+      :if ($op) do={
+        :set coaOperator true
+        :put "isp-radius: $ip already has a RADIUS entry not made by this setup: its secret authenticates CoA from $ip (left as is)"
+      } else={
+        :local c [/radius add address=$ip secret=$radiusSecret service="" timeout=1s comment="$tag coa$mark"]
+        :set coaAdded ($coaAdded, $c)
+        :if ($srcAddress != "") do={ /radius set $c src-address=$srcAddress }
+      }
+    }
+  } on-error={
+    :foreach c in=$coaAdded do={ :do { /radius remove $c } on-error={} }
+    :set coaFail true
+  }
+  :if ($coaFail) do={
+    :foreach r in=$oldRadius do={ :if ([:typeof [:find $oldCoa $r]] = "nil") do={ /radius remove $r } }
+  } else={
+    /radius remove $oldRadius
+  }
 } on-error={
   ${undoNew('/radius', 'oldRadius')}
   :set errors ($errors . "radius,")
   :put "isp-radius: RADIUS servers FAILED - the previous entries are kept"
+}
+:if ($coaFail) do={
+  :set errors ($errors . "coa-sender,")
+  :put "isp-radius: CoA sender entries FAILED (RouterOS refused a RADIUS entry without services?) - the previous ones are kept; CoA from the app server may be refused"
+}
+:if ($coaOperator) do={ :set errors ($errors . "coa-operator,") }
+:if ($coaOverlap) do={
+  :set errors ($errors . "coa-overlap,")
+  :put "isp-radius: a CoA source is the fallback RADIUS server with a different secret: its CoA will be refused (not supported)"
 }
 
 # ---- PPP AAA and accounting every 5 minutes
@@ -623,6 +674,12 @@ ${inUseFn('    ')}
   :if (![/radius incoming get accept]) do={
     :set errors ($errors . "final-coa,")
     :put "isp-radius: final check: RADIUS incoming (CoA) is not accepting"
+  }
+  :foreach ip in=$coaSenders do={
+    :if ([:len [/radius find where address=[:toip $ip]]] = 0) do={
+      :set errors ($errors . "final-coa-sender,")
+      :put "isp-radius: final check: no RADIUS entry for CoA sender $ip"
+    }
   }
 } on-error={ :set errors ($errors . "final-check,") }
 

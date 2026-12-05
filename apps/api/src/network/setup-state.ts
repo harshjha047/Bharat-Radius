@@ -28,11 +28,26 @@ export const CRITICAL_SECTIONS: ReadonlySet<string> = new Set([
   'ppp-aaa',
   'ppp-aaa-mismatch',
   'coa',
+  'coa-sender',
+  'coa-overlap',
   'final-ppp',
   'final-radius',
   'final-coa',
+  'final-coa-sender',
   'final-check',
 ]);
+
+/**
+ * CoA senders that need their own /radius entry on the router (CHR-018): every CoA source that is not the primary
+ * or fallback RADIUS address, once. Mirrors the script's coaSenders.
+ */
+export function coaSenderList(
+  coaIps: readonly string[],
+  radiusIp: string,
+  fallbackIp: string | null,
+): string[] {
+  return [...new Set(coaIps)].filter((ip) => ip !== radiusIp && ip !== (fallbackIp ?? ''));
+}
 export const criticalErrors = (errors: readonly string[] | undefined) =>
   (errors ?? []).filter((e) => CRITICAL_SECTIONS.has(e));
 
@@ -89,7 +104,7 @@ export interface ConfigReads {
  */
 export function configCheck(
   r: ConfigReads,
-  want: { radiusIp: string },
+  want: { radiusIp: string; coaSenders?: readonly string[] },
 ): { mismatches: string[]; unreadable: string[] } {
   const mismatches: string[] = [];
   const unreadable: string[] = [];
@@ -100,6 +115,17 @@ export function configCheck(
     )
   )
     mismatches.push('radius-entry');
+  // CoA senders (CHR-018): our entry, enabled, with no service (else RouterOS would also send it authentication /
+  // accounting). An operator's own entry for the address is theirs: its secret cannot be read, so it is not judged.
+  if (r.radius)
+    for (const ip of want.coaSenders ?? []) {
+      const at = r.radius.filter((x) => x.address === ip);
+      const ours = at.filter((x) => (x.comment ?? '').includes('isp-radius'));
+      if (!at.length) mismatches.push(`coa-sender-missing=${ip}`);
+      else if (ours.length && !ours.some((x) => x.disabled !== 'true'))
+        mismatches.push(`coa-sender-disabled=${ip}`);
+      else if (ours.some((x) => (x.service ?? '').trim() !== '')) mismatches.push(`coa-sender-service=${ip}`);
+    }
   const p = r.pppAaa?.[0];
   if (!p) unreadable.push('ppp-aaa');
   else {

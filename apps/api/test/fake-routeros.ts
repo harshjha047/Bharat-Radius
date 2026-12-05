@@ -11,9 +11,18 @@ export function fakeRouterOs(
     pppAaa?: Record<string, string>;
     /** /radius incoming accept (default true). */
     coaAccept?: boolean;
+    /**
+     * Other /radius rows (default: this setup's CoA sender entries for the harness's ROUTER_API_SOURCE_IPS, no
+     * service, as the script makes them).
+     */
+    radiusRows?: Record<string, string>[];
   } = {},
 ) {
   const password = opts.password ?? 'secret';
+  let rows = opts.radiusRows ?? [
+    { address: '192.0.2.10', comment: 'isp-radius coa', service: '', disabled: 'false' },
+    { address: '192.0.2.11', comment: 'isp-radius coa', service: '', disabled: 'false' },
+  ];
   let ppp = opts.pppAaa ?? { 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' };
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();
@@ -85,7 +94,8 @@ export function fakeRouterOs(
             break;
           case '/radius/print':
             for (const c of opts.radiusComments ?? [])
-              send(['!re', '=address=198.51.100.5', `=comment=${c}`, '=disabled=false', tag]);
+              send(['!re', '=address=198.51.100.5', `=comment=${c}`, '=service=ppp', '=disabled=false', tag]);
+            for (const r of rows) send(['!re', ...Object.entries(r).map(([k, v]) => `=${k}=${v}`), tag]);
             send(['!done', tag]);
             break;
           case '/ppp/aaa/print':
@@ -109,6 +119,7 @@ export function fakeRouterOs(
     port: number;
     calls: string[][];
     setPppAaa: (v: Record<string, string>) => void;
+    setRadiusRows: (v: Record<string, string>[]) => void;
     close: () => Promise<void>;
   }>((resolve) =>
     server.listen(0, opts.host ?? '127.0.0.1', () =>
@@ -117,6 +128,9 @@ export function fakeRouterOs(
         calls,
         setPppAaa: (v) => {
           ppp = v;
+        },
+        setRadiusRows: (v) => {
+          rows = v;
         },
         // The panel keeps API sessions open (pooled): drop them, else close() waits for them.
         close: () =>

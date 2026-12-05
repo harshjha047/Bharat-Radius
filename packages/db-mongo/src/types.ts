@@ -213,6 +213,8 @@ export interface NasSetup {
    * report without critical errors when there is no API login). Kept when a new link is issued.
    */
   completedAt?: Date;
+  /** CoA senders the attempt's script registers (CoA sources other than the RADIUS addresses; CHR-018). */
+  coaSenders?: string[];
   /** The panel's readback of the RADIUS-critical config over the API, for one attempt (CHR-012). */
   configCheck?: { attemptId: string; at: Date; ok: boolean; mismatches: string[] };
   /** This attempt's id; the script writes it into the RADIUS entry comments (" a=<id>"). */

@@ -55,6 +55,7 @@ import {
   ATTEMPT_MS,
   attemptState,
   completedAt,
+  coaSenderList,
   configCheck,
   confirmedThis,
   connectionSecurity,
@@ -325,6 +326,28 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     return [...new Set([...(app ? [app] : []), ...this.config.radiusTarget.apiSourceIps])];
   }
 
+  /**
+   * CoA senders this router must register (CHR-018). A CoA source that is the fallback RADIUS server with another
+   * secret cannot work (RouterOS checks CoA against that address's entry): refused here, with what to change.
+   */
+  private coaSendersFor(n: NasDeviceDoc, o: NasSetupOptions): string[] {
+    const host = this.config.radiusTarget.host ?? '';
+    const sources = this.coaSources();
+    const fb = o.fallback;
+    if (fb && sources.includes(fb.ip)) {
+      const same =
+        this.crypto.decrypt(fb.secret, fallbackAad(n._id)) ===
+        this.crypto.decrypt(n.radiusSecret, secretAad(n._id));
+      if (!same)
+        throw new AppError(
+          409,
+          'CONFLICT',
+          `CoA is sent from ${fb.ip}, which is also the fallback RADIUS server with a different secret. The router checks CoA from an address against that address's RADIUS entry, so it would refuse it. Send CoA from another address (ROUTER_COA_SOURCE_IPS) or remove the fallback.`,
+        );
+    }
+    return coaSenderList(sources, host, fb?.ip ?? null);
+  }
+
   private options(n: NasDeviceDoc, b: z.output<typeof issueBody>): NasSetupOptions {
     const prev = n.setup?.options;
     let fallback = prev?.fallback;
@@ -439,6 +462,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       );
     const token = randomBytes(32).toString('base64url');
     const options = this.options(n, b);
+    const coaSenders = this.coaSendersFor(n, options);
     const apiPassword = options.createApiUser ? this.apiPassword(n) : null;
     const now = new Date();
     const prevDone = completedAt(n.setup);
@@ -454,6 +478,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       'setup.issuedBy': ctx.userId.toHexString(),
       'setup.expiresAt': new Date(now.getTime() + LINK_TTL_MS),
       'setup.options': options,
+      'setup.coaSenders': coaSenders,
       // Checks this attempt from the server until it is confirmed (covers the file upload and routers that cannot
       // report over verified HTTPS); a report replaces it. A new attempt also cuts off the previous one's job.
       'setup.autoVerify': {
@@ -729,7 +754,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       if (!host) return;
       const r = configCheck(
         { radius: reads[0] ?? null, pppAaa: reads[1] ?? null, incoming: reads[2] ?? null },
-        { radiusIp: host },
+        {
+          radiusIp: host,
+          coaSenders:
+            n.setup?.coaSenders ??
+            coaSenderList(this.coaSources(), host, n.setup?.options.fallback?.ip ?? null),
+        },
       );
       config = { ok: !r.mismatches.length && !r.unreadable.length, ...r };
     };
@@ -869,7 +899,11 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     if (cfg?.mismatches.length)
       return {
         outcome: 'failed',
-        message: `The router does not have the settings the setup made: ${cfg.mismatches.join(', ')}. Something on the router changed them; check, then run the setup again.`,
+        message: `The router does not have the settings the setup made: ${cfg.mismatches.join(', ')}. ${
+          cfg.mismatches.some((m) => m.startsWith('ppp-'))
+            ? 'PPP AAA did not keep its values (seen after import on RouterOS 6.49.22 / 6.49.23; cause unknown): set it on the router with /ppp aaa set use-radius=yes accounting=yes interim-update=5m, then Re-test.'
+            : 'Something on the router changed them; check, then run the setup again.'
+        }`,
         retry: false,
       };
     if (cfg?.unreadable.length)
@@ -1293,7 +1327,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         detail:
           probe === 'error' && probeNewer
             ? `The test could not be sent: ${p?.message ?? 'error'}`
-            : `No reply on UDP ${n.coaPort}. The router must accept CoA from ${sources} (run the setup again), and this server’s outbound IP must be one of them (ROUTER_COA_SOURCE_IPS).`,
+            : `No reply on UDP ${n.coaPort}. The router answers CoA only from addresses it has a RADIUS entry for, with this router's secret: the setup registers ${sources} (run it again), and this server's outbound IP must be one of them (ROUTER_COA_SOURCE_IPS).`,
       };
     else if (probe === 'stale')
       step = {
@@ -1479,6 +1513,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     if (d?.api.openToAll && !d.api.disabled && !s?.options.restrictApiService)
       warnings.push(
         'The router’s api service is open to every address (Available From is empty); the setup did not change that. Only the panel’s own login is limited to the panel’s IPs, and the firewall rules the setup adds only let the panel in (nothing is blocked). To limit the service, tick “Limit the router API to the panel” and run the setup again.',
+      );
+    if (s?.reportedAt && s.errors?.includes('coa-operator'))
+      warnings.push(
+        `A CoA source (${(s.coaSenders ?? this.coaSources()).join(', ')}) already has a RADIUS entry on the router that this setup did not make; that entry's secret decides whether the router accepts CoA from it, and it may also be used for authentication. If speed changes or kicks time out, give it this router's secret or remove it and run the setup again.`,
       );
     const e = this.egress.peek();
     if (e?.ip && !this.coaSources().includes(e.ip))

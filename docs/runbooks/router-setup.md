@@ -96,6 +96,40 @@ replaced on purpose). No pin without such a report (file uploads on routers that
 not verified. The CA is self-signed on the router and its key never leaves it; the panel trusts only the pinned leaf,
 not the CA.
 
+## CoA senders other than the RADIUS server (CHR-018)
+
+RouterOS answers CoA / Disconnect only from addresses it has a `/radius` entry for, and checks the request with that
+entry's secret (lab: CoA from the workers' 192.168.77.1 to a router registered with RADIUS 192.168.1.44 timed out
+until the sender had an entry with the NAS secret). The setup therefore registers every CoA source
+(`ROUTER_COA_SOURCE_IPS`, default `ROUTER_APP_IP` + `ROUTER_API_SOURCE_IPS`) that is not the primary or fallback
+RADIUS address:
+
+- `/radius add address=<sender> secret=<this router's secret> service="" comment="isp-radius coa a=<attempt>"`. No
+  service: RouterOS never sends it authentication or accounting, so the CoA sender cannot become a fallback
+  authentication server. RouterOS documents no CoA-only switch; whether an entry without services is accepted and
+  used for CoA is **to be confirmed on 6.49 and 7.x** (CHR checklist). If RouterOS refuses it, the script does not
+  fall back to `service=ppp` (that would make the sender an authentication / accounting server, used when the
+  servers before it time out): it keeps the previous CoA entries and reports `coa-sender` (critical).
+- Senders are deduplicated; the primary and fallback addresses already have an entry. A sender that is the fallback
+  server with a different secret cannot work (RouterOS checks its CoA with the fallback secret): the panel refuses
+  the link (409) and the script reports `coa-overlap`.
+- An operator's own entry for a sender address is left alone (`coa-operator`, a warning): its secret decides.
+- Added inside the RADIUS section (add-before-remove, same rollback); only `isp-radius` entries are ever removed; the
+  remove script removes them with the others. Secrets are never printed, audited or shown.
+- The final in-script check and the panel's readback require each sender's entry (ours: enabled, no service).
+
+A successful test CoA (authenticated ACK/NAK) proves path and secret only; each speed change or kick reports its own
+result.
+
+## RouterOS 6.49 PPP AAA reset (CHR-012)
+
+On clean RouterOS 6.49.22 / 6.49.23 CHRs, `/ppp aaa` returned to `use-radius=no interim-update=0s` after the import,
+also with the application stopped. The cause is unknown (not attributed to RouterOS or to the script). The script
+reads PPP AAA back right after setting it and again before the report; the panel reads it over the API before
+confirming. A reverted value is a failed attempt (with the command to set it by hand), never a confirmed one. If it
+reverts after confirmation, nothing re-checks it on its own: Re-test does. Release implication: v6 routers are not
+supported for unattended onboarding until this is explained; v6 needs a manual PPP AAA check after setup.
+
 ## /ip service lookups (CHR-016)
 
 RouterOS v7 lists live API connections (e.g. the panel's live graphs) as dynamic `/ip service` entries with the
