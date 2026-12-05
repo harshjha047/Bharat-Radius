@@ -511,28 +511,23 @@ ${inUseFn('    ')}
 
 # ---- Firewall: CoA only from the app server, API from the panel, strict walled garden.
 # Previous isp-radius rules stay until the new ones are in; on any error the new ones are removed instead.
+# New rules are added in their final top-down order, then (when the router already has rules) moved one by one above
+# the first existing rule by its ID: each lands just above that rule, so their order is kept, and the operator's rules
+# keep theirs below. Numeric place-before=0 refers to console numbering that does not follow the adds (CHR-019).
 :local oldFilter [/ip firewall filter find where comment~$tag]
 :local svcMissing false
-:local hasFilter ([:len [/ip firewall filter find]] > [:len $oldFilter])
+:local anchor ""
+:do { :local f [/ip firewall filter find where dynamic=no]; :if ([:len $f] > 0) do={ :set anchor [:pick $f 0] } } on-error={}
+:local newFilter [:toarray ""]
 :do {
-  :if ($hasFilter) do={
-    /ip firewall filter add chain=input protocol=udp dst-port=3799 action=drop comment="$tag: CoA from others" place-before=0
-    :foreach ip in=$coaIps do={
-      /ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept comment="$tag: CoA from app server" place-before=0
-    }
-    :if ($fallbackIp != "") do={
-      /ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$fallbackIp action=accept comment="$tag: CoA from fallback (migration)" place-before=0
-    }
-  } else={
-    :foreach ip in=$coaIps do={
-      /ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept comment="$tag: CoA from app server"
-    }
-    # During migration the old RADIUS (fallback) still sends its own kicks and speed changes.
-    :if ($fallbackIp != "") do={
-      /ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$fallbackIp action=accept comment="$tag: CoA from fallback (migration)"
-    }
-    /ip firewall filter add chain=input protocol=udp dst-port=3799 action=drop comment="$tag: CoA from others"
+  :foreach ip in=$coaIps do={
+    :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept comment="$tag: CoA from app server"])
   }
+  # During migration the old RADIUS (fallback) still sends its own kicks and speed changes.
+  :if ($fallbackIp != "") do={
+    :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$fallbackIp action=accept comment="$tag: CoA from fallback (migration)"])
+  }
+  :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 action=drop comment="$tag: CoA from others"])
   :foreach svc in={"api";"api-ssl"} do={
     :local id [$svcId $svc $major]
     # not exactly one configured service: no allow rule for it (the CoA rules still go in)
@@ -540,21 +535,20 @@ ${inUseFn('    ')}
     :if ([:len $id] = 1 && ![/ip service get $id disabled]) do={
       :local port [/ip service get $id port]
       :foreach ip in=$apiIps do={
-        :if ($hasFilter) do={
-          /ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel" place-before=0
-        } else={
-          /ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel"
-        }
+        :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel"])
       }
     }
   }
   :if ($strictExpired) do={
-    # Added bottom-up with place-before=0 so the final order is: DNS, pay, established, reject.
-    /ip firewall filter add chain=forward src-address-list=expired action=reject reject-with=icmp-admin-prohibited comment="$tag: expired block" place-before=0
-    /ip firewall filter add chain=forward src-address-list=expired connection-state=established,related action=accept comment="$tag: expired est" place-before=0
-    /ip firewall filter add chain=forward src-address-list=expired dst-address-list=isp-pay-allow action=accept comment="$tag: expired pay" place-before=0
-    /ip firewall filter add chain=forward src-address-list=expired protocol=tcp dst-port=53 action=accept comment="$tag: expired DNS tcp" place-before=0
-    /ip firewall filter add chain=forward src-address-list=expired protocol=udp dst-port=53 action=accept comment="$tag: expired DNS udp" place-before=0
+    # Final order: DNS, pay, established, reject.
+    :set newFilter ($newFilter, [/ip firewall filter add chain=forward src-address-list=expired protocol=udp dst-port=53 action=accept comment="$tag: expired DNS udp"])
+    :set newFilter ($newFilter, [/ip firewall filter add chain=forward src-address-list=expired protocol=tcp dst-port=53 action=accept comment="$tag: expired DNS tcp"])
+    :set newFilter ($newFilter, [/ip firewall filter add chain=forward src-address-list=expired dst-address-list=isp-pay-allow action=accept comment="$tag: expired pay"])
+    :set newFilter ($newFilter, [/ip firewall filter add chain=forward src-address-list=expired connection-state=established,related action=accept comment="$tag: expired est"])
+    :set newFilter ($newFilter, [/ip firewall filter add chain=forward src-address-list=expired action=reject reject-with=icmp-admin-prohibited comment="$tag: expired block"])
+  }
+  :if ($anchor != "") do={
+    :foreach r in=$newFilter do={ /ip firewall filter move numbers=$r destination=$anchor }
   }
   /ip firewall filter remove $oldFilter
 } on-error={

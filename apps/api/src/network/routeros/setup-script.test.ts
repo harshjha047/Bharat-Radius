@@ -546,7 +546,120 @@ describe('CHR-018: CoA only from the RADIUS server', () => {
   it('the firewall still lets CoA in only from the RADIUS address (and the migration fallback)', () => {
     const x = s();
     expect(x).toContain(
-      ':foreach ip in=$coaIps do={\n      /ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept',
+      ':foreach ip in=$coaIps do={\n    :set newFilter ($newFilter, [/ip firewall filter add chain=input protocol=udp dst-port=3799 src-address=$ip action=accept',
+    );
+  });
+});
+
+describe('CHR-019: firewall rule order', () => {
+  type Rule = { id: string; comment: string; dynamic?: boolean };
+  /**
+   * Model of the generated firewall section on a RouterOS filter list: `add` appends, `move numbers=X destination=Y`
+   * puts X just above Y, `remove $oldFilter` drops the previous managed rules. The adds (one per line, loops taken
+   * once with the sample addresses), the anchor rule and the move loop are read from the script text.
+   */
+  const run = (script: string, initial: Rule[], coaIps: string[], fallback: boolean, strict: boolean) => {
+    const block = script.slice(
+      script.indexOf(':local oldFilter'),
+      script.indexOf('/ip firewall filter remove $oldFilter'),
+    );
+    expect(block).toContain(
+      ':local f [/ip firewall filter find where dynamic=no]; :if ([:len $f] > 0) do={ :set anchor [:pick $f 0] }',
+    );
+    expect(block).toContain(
+      ':foreach r in=$newFilter do={ /ip firewall filter move numbers=$r destination=$anchor }',
+    );
+    expect(code(block)).not.toMatch(/place-before/);
+    const list = [...initial];
+    const old = list.filter((r) => r.comment.startsWith('isp-radius')).map((r) => r.id);
+    const anchor = list.find((r) => !r.dynamic)?.id ?? '';
+    const added: Rule[] = [];
+    let n = 0;
+    for (const line of block.split('\n')) {
+      const m = /\/ip firewall filter add .*comment="\$tag: ([^"]+)"/.exec(line);
+      if (!m) continue;
+      const c = m[1]!;
+      const times = c === 'CoA from app server' ? coaIps.length : c.startsWith('$svc') ? 2 : 1;
+      if (c.includes('fallback') && !fallback) continue;
+      if (c.startsWith('expired') && !strict) continue;
+      for (let i = 0; i < times; i++) added.push({ id: `*n${n++}`, comment: `isp-radius: ${c}` });
+    }
+    list.push(...added);
+    if (anchor)
+      for (const r of added) {
+        list.splice(list.indexOf(r), 1);
+        list.splice(
+          list.findIndex((x) => x.id === anchor),
+          0,
+          r,
+        );
+      }
+    return list.filter((r) => !old.includes(r.id)).map((r) => r.comment);
+  };
+  const script = () =>
+    renderSetupScript({
+      ...MANUAL_DEFAULTS,
+      coaIps: ['192.168.1.44'],
+      radiusIp: '192.168.1.44',
+      strictExpired: true,
+    });
+  const managed = (l: string[]) => l.filter((c) => c.startsWith('isp-radius'));
+  const expectOrder = (l: string[]) => {
+    const i = (c: string) => l.indexOf(`isp-radius: ${c}`);
+    expect(i('CoA from app server')).toBeGreaterThanOrEqual(0);
+    expect(i('CoA from app server')).toBeLessThan(i('CoA from others'));
+    expect(i('CoA from fallback (migration)')).toBeLessThan(i('CoA from others'));
+    expect(i('expired DNS udp')).toBeLessThan(i('expired DNS tcp'));
+    expect(i('expired DNS tcp')).toBeLessThan(i('expired pay'));
+    expect(i('expired pay')).toBeLessThan(i('expired est'));
+    expect(i('expired est')).toBeLessThan(i('expired block'));
+  };
+
+  it('empty filter list: rules appended in their final order', () => {
+    const l = run(script(), [], ['192.168.1.44'], true, true);
+    expectOrder(l);
+    expect(l).toHaveLength(managed(l).length);
+  });
+
+  it('managed rules only (re-run): new rules in order, old ones gone', () => {
+    const before: Rule[] = [
+      { id: '*1', comment: 'isp-radius: CoA from others' },
+      { id: '*2', comment: 'isp-radius: CoA from app server' },
+      { id: '*3', comment: 'isp-radius: expired block' },
+    ];
+    const l = run(script(), before, ['192.168.1.44'], false, true);
+    expectOrder(l);
+    expect(l.filter((c) => c === 'isp-radius: CoA from others')).toHaveLength(1);
+  });
+
+  it('operator rules (and a dynamic rule): managed rules on top in order, operator rules keep their order', () => {
+    const before: Rule[] = [
+      { id: '*0', comment: 'special dummy rule to show fasttrack counters', dynamic: true },
+      { id: '*a', comment: 'op: accept established' },
+      { id: '*b', comment: 'op: drop invalid' },
+      { id: '*c', comment: 'isp-radius: CoA from others' },
+      { id: '*d', comment: 'op: drop all input' },
+    ];
+    const l = run(script(), before, ['192.168.1.44'], true, true);
+    expectOrder(l);
+    // the lab's failure: drop above allow
+    expect(l.indexOf('isp-radius: CoA from app server')).toBeLessThan(
+      l.indexOf('isp-radius: CoA from others'),
+    );
+    // every managed rule above the first operator rule; operator order unchanged; dynamic rule untouched at the top
+    expect(l[0]).toBe('special dummy rule to show fasttrack counters');
+    const firstOp = l.indexOf('op: accept established');
+    expect(Math.max(...managed(l).map((c) => l.indexOf(c)))).toBeLessThan(firstOp);
+    expect(l.filter((c) => c.startsWith('op:'))).toEqual([
+      'op: accept established',
+      'op: drop invalid',
+      'op: drop all input',
+    ]);
+  });
+
+  it('rollback stays: on any error the new rules go and the old ones stay', () => {
+    expect(script()).toContain(
+      ':foreach i in=[/ip firewall filter find where comment~$tag] do={ :if ([:typeof [:find $oldFilter $i]] = "nil") do={ /ip firewall filter remove $i } }',
     );
   });
 });

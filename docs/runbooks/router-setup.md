@@ -119,6 +119,14 @@ Disconnect from the FreeRADIUS host got an authenticated NAK with no extra entry
   a timeout fails the attempt with the single-source guidance. Re-test sends a new one and an automatic check
   finishes the confirmation. The answer proves path and secret, not that an operation worked.
 
+## Firewall rule order (CHR-019)
+
+Repeated `place-before=0` used console numbering that does not follow the adds: the CoA drop rule ended above the
+CoA allow rule (lab: drop 3 packets, allow 0). New rules are now added in their final top-down order (CoA allow,
+fallback allow, CoA drop, panel API allows; strict expired: DNS, pay, established, reject) and, when the router has
+rules, moved one by one above the first non-dynamic rule by its ID. Operator rules keep their order below; old
+`isp-radius` rules are removed afterwards; on error the new ones are removed (rollback unchanged).
+
 ## RouterOS 6.49 PPP AAA reset (CHR-012)
 
 On clean RouterOS 6.49.22 / 6.49.23 CHRs, `/ppp aaa` returned to `use-radius=no interim-update=0s` after the import,
