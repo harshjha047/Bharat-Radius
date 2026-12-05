@@ -135,7 +135,7 @@ step('add a router; the one-line setup opens with the filled-in command', async 
   await command.waitFor();
   assert.match(
     await command.inputValue(),
-    /^\/tool fetch url="http:\/\/localhost:3000\/api\/v1\/nas-setup\/[\w-]{43}"/,
+    /^\{ \/tool fetch url="http:\/\/localhost:3000\/api\/v1\/nas-setup\/[\w-]{43}"/,
   );
   await page.keyboard.press('Escape');
   await page.getByRole('cell', { name: 'E2E POP-1', exact: true }).waitFor();

@@ -15,6 +15,9 @@ const ALWAYS: [string, number, Family][] = [
   ['::', 128, 'ipv6'],
   ['fe80::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
+  // NAT64 prefixes embed an IPv4 address the gateway connects to: treated like the IPv4 policy cannot see.
+  ['64:ff9b::', 96, 'ipv6'],
+  ['64:ff9b:1::', 48, 'ipv6'],
 ];
 const LOOPBACK: [string, number, Family][] = [
   ['127.0.0.0', 8, 'ipv4'],
@@ -62,8 +65,35 @@ function ownSubnets(): [string, number, Family][] {
   return out;
 }
 
-/** "::ffff:127.0.0.1" → "127.0.0.1". */
-const plain = (ip: string) => /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)?.[1] ?? ip;
+/** IPv6 text → its 8 groups; null when it is not IPv6. Accepts "::" and an embedded dotted quad. */
+function groups6(ip: string): number[] | null {
+  if (isIP(ip) !== 6) return null;
+  let s = ip.replace(/%.*$/, '');
+  const quad = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  if (quad) {
+    const [a, b, c, d] = quad.slice(1).map(Number) as [number, number, number, number];
+    s = `${s.slice(0, quad.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = s.split('::') as [string, string | undefined];
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const all = tail === undefined ? h : [...h, ...Array<string>(8 - h.length - t.length).fill('0'), ...t];
+  return all.length === 8 ? all.map((g) => parseInt(g, 16)) : null;
+}
+
+/**
+ * One spelling per address before any check: every IPv4-mapped form ("::ffff:127.0.0.1", "::ffff:7f00:1",
+ * "0:0:0:0:0:ffff:…") → "127.0.0.1"; deprecated IPv4-compatible "::a.b.c.d" (other than :: and ::1) → "0.0.0.0"
+ * (blocked). Nothing becomes more reachable: only the IPv4 rules now see the IPv4 address (CHR round 3 recheck).
+ */
+function plain(ip: string): string {
+  const g = groups6(ip);
+  if (!g || g.slice(0, 5).some((x) => x !== 0)) return ip;
+  const v4 = `${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`;
+  if (g[5] === 0xffff) return v4;
+  if (g[5] === 0 && (g[6] !== 0 || g[7]! > 1)) return '0.0.0.0';
+  return ip;
+}
 
 export class DestinationError extends Error {}
 

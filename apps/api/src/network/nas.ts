@@ -103,12 +103,16 @@ const nasView = z.object({
   apiEnabled: z.boolean(),
   /** Last API call: ok, or the error kind (offline, refused, login …). */
   apiHealth: z.object({ ok: z.boolean(), at: z.string(), kind: z.string().nullable() }).nullable(),
-  /** none: never set up from the panel · pending: link issued, no report yet · done: the script reported back. */
+  /** none: never set up from the panel · pending: link issued, attempt open · done: a setup was confirmed on the router. */
   setupState: z.enum(['none', 'pending', 'done', 'expired']),
   /** Last time the router was set up from the panel (kept when a new link is issued). */
   setupCompletedAt: z.string().nullable(),
-  /** Latest attempt by evidence: issued (link unused) · downloaded · ran (its mark on the router, no report) · reported · expired. */
-  setupAttempt: z.enum(['none', 'issued', 'downloaded', 'ran', 'reported', 'expired']),
+  /**
+   * Latest attempt by evidence: issued (link unused) · downloaded · ran (its mark on the router, no report) · reported
+   * (not yet confirmed) · confirmed (config read back, or a clean report without API) · failed (critical section or
+   * readback mismatch) · expired.
+   */
+  setupAttempt: z.enum(['none', 'issued', 'downloaded', 'ran', 'reported', 'confirmed', 'failed', 'expired']),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
   routerOsBuild: z.string().nullable(),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
@@ -264,9 +268,18 @@ export class NasService {
     }
     if (q.needsSetup !== undefined) {
       (f.$and ??= []).push(
+        // Done = a confirmed setup (completedAt); a report counts on its own only for records from before attempts.
         q.needsSetup
-          ? { 'setup.completedAt': { $exists: false }, 'setup.reportedAt': { $exists: false } }
-          : { $or: [{ 'setup.completedAt': { $exists: true } }, { 'setup.reportedAt': { $exists: true } }] },
+          ? {
+              'setup.completedAt': { $exists: false },
+              $or: [{ 'setup.reportedAt': { $exists: false } }, { 'setup.attemptId': { $exists: true } }],
+            }
+          : {
+              $or: [
+                { 'setup.completedAt': { $exists: true } },
+                { 'setup.reportedAt': { $exists: true }, 'setup.attemptId': { $exists: false } },
+              ],
+            },
       );
     }
     if (q.resellerId && !b) {

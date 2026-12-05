@@ -2,8 +2,19 @@ import net from 'node:net';
 import { SentenceReader, encodeSentence } from '../src/network/routeros/client.js';
 
 /** RouterOS API stand-in for integration tests (password "secret" unless given; /radius comments for setup marks). */
-export function fakeRouterOs(opts: { password?: string; radiusComments?: string[]; host?: string } = {}) {
+export function fakeRouterOs(
+  opts: {
+    password?: string;
+    radiusComments?: string[];
+    host?: string;
+    /** /ppp aaa as the router prints it (default: what the setup sets). */
+    pppAaa?: Record<string, string>;
+    /** /radius incoming accept (default true). */
+    coaAccept?: boolean;
+  } = {},
+) {
   const password = opts.password ?? 'secret';
+  let ppp = opts.pppAaa ?? { 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' };
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();
   const server = net.createServer((sock) => {
@@ -74,7 +85,15 @@ export function fakeRouterOs(opts: { password?: string; radiusComments?: string[
             break;
           case '/radius/print':
             for (const c of opts.radiusComments ?? [])
-              send(['!re', '=address=198.51.100.5', `=comment=${c}`, tag]);
+              send(['!re', '=address=198.51.100.5', `=comment=${c}`, '=disabled=false', tag]);
+            send(['!done', tag]);
+            break;
+          case '/ppp/aaa/print':
+            send(['!re', ...Object.entries(ppp).map(([k, v]) => `=${k}=${v}`), tag]);
+            send(['!done', tag]);
+            break;
+          case '/radius/incoming/print':
+            send(['!re', `=accept=${opts.coaAccept === false ? 'false' : 'true'}`, '=port=3799', tag]);
             send(['!done', tag]);
             break;
           case '/ppp/active/print':
@@ -86,11 +105,19 @@ export function fakeRouterOs(opts: { password?: string; radiusComments?: string[
       }
     });
   });
-  return new Promise<{ port: number; calls: string[][]; close: () => Promise<void> }>((resolve) =>
+  return new Promise<{
+    port: number;
+    calls: string[][];
+    setPppAaa: (v: Record<string, string>) => void;
+    close: () => Promise<void>;
+  }>((resolve) =>
     server.listen(0, opts.host ?? '127.0.0.1', () =>
       resolve({
         port: (server.address() as net.AddressInfo).port,
         calls,
+        setPppAaa: (v) => {
+          ppp = v;
+        },
         // The panel keeps API sessions open (pooled): drop them, else close() waits for them.
         close: () =>
           new Promise((r) => {

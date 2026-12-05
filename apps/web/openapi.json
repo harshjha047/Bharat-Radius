@@ -3377,7 +3377,16 @@
                           },
                           "setupAttempt": {
                             "type": "string",
-                            "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                            "enum": [
+                              "none",
+                              "issued",
+                              "downloaded",
+                              "ran",
+                              "reported",
+                              "confirmed",
+                              "failed",
+                              "expired"
+                            ]
                           },
                           "routerOsBuild": {
                             "type": ["string", "null"]
@@ -3674,7 +3683,16 @@
                     },
                     "setupAttempt": {
                       "type": "string",
-                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -3913,7 +3931,16 @@
                     },
                     "setupAttempt": {
                       "type": "string",
-                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -4226,7 +4253,16 @@
                     },
                     "setupAttempt": {
                       "type": "string",
-                      "enum": ["none", "issued", "downloaded", "ran", "reported", "expired"]
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -25675,6 +25711,9 @@
                   "allowPlainApi": {
                     "type": "boolean"
                   },
+                  "restrictApiService": {
+                    "type": "boolean"
+                  },
                   "fallback": {
                     "anyOf": [
                       {
@@ -25840,7 +25879,7 @@
                           },
                           "state": {
                             "type": "string",
-                            "enum": ["ok", "pending", "warn", "fail", "skip"]
+                            "enum": ["ok", "pending", "waiting", "warn", "fail", "skip"]
                           },
                           "label": {
                             "type": "string"
@@ -25862,6 +25901,9 @@
                     "done": {
                       "type": "boolean"
                     },
+                    "configured": {
+                      "type": "boolean"
+                    },
                     "waiting": {
                       "type": "boolean"
                     },
@@ -25875,7 +25917,15 @@
                           "properties": {
                             "state": {
                               "type": "string",
-                              "enum": ["issued", "downloaded", "ran", "reported", "expired"]
+                              "enum": [
+                                "issued",
+                                "downloaded",
+                                "ran",
+                                "reported",
+                                "confirmed",
+                                "failed",
+                                "expired"
+                              ]
                             },
                             "link": {
                               "type": "string",
@@ -25901,6 +25951,32 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "configCheck": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "ok": {
+                                      "type": "boolean"
+                                    },
+                                    "mismatches": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": ["at", "ok", "mismatches"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "verification": {
                               "anyOf": [
@@ -25939,6 +26015,7 @@
                             "fetchedAt",
                             "reportedAt",
                             "errors",
+                            "configCheck",
                             "verification"
                           ],
                           "additionalProperties": false
@@ -25997,6 +26074,12 @@
                             "seenFrom": {
                               "type": "string"
                             },
+                            "httpPeer": {
+                              "type": ["string", "null"]
+                            },
+                            "proxyUntrusted": {
+                              "type": "boolean"
+                            },
                             "pools": {
                               "type": "array",
                               "items": {
@@ -26037,6 +26120,8 @@
                             "version",
                             "board",
                             "seenFrom",
+                            "httpPeer",
+                            "proxyUntrusted",
                             "pools",
                             "hotspotProfiles",
                             "dhcpServers",
@@ -26078,6 +26163,9 @@
                         "allowPlainApi": {
                           "type": "boolean"
                         },
+                        "restrictApiService": {
+                          "type": "boolean"
+                        },
                         "fallbackIp": {
                           "type": ["string", "null"]
                         }
@@ -26089,6 +26177,7 @@
                         "createApiUser",
                         "apiTls",
                         "allowPlainApi",
+                        "restrictApiService",
                         "fallbackIp"
                       ],
                       "additionalProperties": false
@@ -26098,6 +26187,7 @@
                     "steps",
                     "warnings",
                     "done",
+                    "configured",
                     "waiting",
                     "completedAt",
                     "attempt",
@@ -26216,12 +26306,44 @@
                     "ran": {
                       "type": ["boolean", "null"]
                     },
+                    "config": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "mismatches": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "unreadable": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["ok", "mismatches", "unreadable"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    },
                     "coaProbe": {
                       "type": "string",
                       "const": "queued"
                     }
                   },
-                  "required": ["api", "apiSkipped", "ran", "coaProbe"],
+                  "required": ["api", "apiSkipped", "ran", "config", "confirmed", "coaProbe"],
                   "additionalProperties": false
                 }
               }

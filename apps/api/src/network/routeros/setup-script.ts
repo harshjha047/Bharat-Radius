@@ -33,6 +33,8 @@ export interface SetupParams {
   certSuffix: string;
   /** This attempt's id, written into the RADIUS entry comments: proof on the router that this attempt ran. */
   attemptId: string;
+  /** Limit api / api-ssl services open to every address to apiIps (admin opt-in; cuts off other API clients). */
+  restrictApiService: boolean;
   /** Turn on a disabled plain (unencrypted) api service for apiIps. Explicit opt-in. */
   enablePlainApi: boolean;
   /** RouterOS user the panel logs in with ("" = do not create one). */
@@ -86,6 +88,7 @@ export const MANUAL_DEFAULTS: SetupParams = {
   certSuffix: '',
   attemptId: '',
   enablePlainApi: false,
+  restrictApiService: false,
   apiUser: '',
   apiPassword: '',
   strictExpired: false,
@@ -111,6 +114,35 @@ const CTRL =
 /** Removes entries tagged in this run (not in the `old` id list): a failed section leaves the previous config. */
 const undoNew = (path: string, old: string) =>
   `:foreach i in=[${path} find where comment~$tag] do={ :if ([:typeof [:find $${old} $i]] = "nil") do={ ${path} remove $i } }`;
+
+/**
+ * "Is this certificate used by a service?" ($1 name, $2 RouterOS major). SSTP and OpenVPN menus differ between v6
+ * and v7 (v7 ovpn-server has several servers; v6 rejects `find` there, v7 rejects `get certificate` without an id), so
+ * their reads are compiled at run time with :parse; a parse or read failure counts as "in use" (keep) (CHR-007).
+ */
+const inUseFn = (ind: string) =>
+  [
+    '# used by any service; when a menu cannot be read the answer is "used" (keep the certificate)',
+    ':local inUse do={',
+    '  :local n $1',
+    '  :local used false',
+    '  :local sstp ":return ([:tostr [/interface sstp-server server get certificate]] = \\$n)"',
+    '  :local ovpn ":return ([:tostr [/interface ovpn-server server get certificate]] = \\$n)"',
+    '  :if ($2 >= 7) do={ :set ovpn ":local u false; :foreach i in=[/interface ovpn-server server find] do={ :if ([:tostr [/interface ovpn-server server get \\$i certificate]] = \\$n) do={ :set u true } }; :return \\$u" }',
+    '  :do {',
+    '    :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }',
+    '    :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }',
+    '    :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }',
+    '    :foreach code in=($sstp, $ovpn) do={',
+    '      :local f [:parse $code]',
+    '      :if ([$f n=$n]) do={ :set used true }',
+    '    }',
+    '  } on-error={ :set used true }',
+    '  :return $used',
+    '}',
+  ]
+    .map((l) => `${ind}${l}`)
+    .join('\n');
 
 /** JSON array of names into local `v`, from `find` over `path`, reading property `prop` of each. */
 const jsonNames = (v: string, path: string, prop: string, where = '') =>
@@ -163,6 +195,8 @@ export function renderSetupScript(p: SetupParams): string {
 :local attempt ${rosString(p.attemptId)}
 # true = turn on a disabled plain (unencrypted) api service, reachable from apiIps only
 :local enablePlainApi ${p.enablePlainApi}
+# true = limit api / api-ssl services that are open to every address to apiIps (cuts off other API tools; admin opt-in)
+:local restrictApi ${p.restrictApiService}
 # Read-only RouterOS user for the panel's live graphs (policies api, read, test; "" = do not create one)
 :local apiUser ${rosString(p.apiUser)}
 :local apiPassword ${rosString(p.apiPassword)}
@@ -174,14 +208,14 @@ export function renderSetupScript(p: SetupParams): string {
 
 :local tag "isp-radius"
 # ---- Check every address before changing anything (an :error here stops the import with the router untouched)
-:if ([:typeof [:toip $radiusIp]] != "ip") do={ :error "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed" }
-:if ([:typeof [:toip $appIp]] != "ip") do={ :error "isp-radius: appIp $appIp is not an IPv4 address; nothing changed" }
-:if ($fallbackIp != "" && [:typeof [:toip $fallbackIp]] != "ip") do={ :error "isp-radius: fallbackIp is not an IPv4 address; nothing changed" }
+:if ([:typeof [:toip $radiusIp]] != "ip") do={ :put "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed"; :error "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed" }
+:if ([:typeof [:toip $appIp]] != "ip") do={ :put "isp-radius: appIp $appIp is not an IPv4 address; nothing changed"; :error "isp-radius: appIp $appIp is not an IPv4 address; nothing changed" }
+:if ($fallbackIp != "" && [:typeof [:toip $fallbackIp]] != "ip") do={ :put "isp-radius: fallbackIp is not an IPv4 address; nothing changed"; :error "isp-radius: fallbackIp is not an IPv4 address; nothing changed" }
 :foreach ip in=($apiIps, $coaIps) do={
-  :if ([:typeof [:toip $ip]] != "ip") do={ :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
+  :if ([:typeof [:toip $ip]] != "ip") do={ :put "isp-radius: $ip is not an IPv4 address; nothing changed"; :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
 }
 :if ([:len $coaIps] = 0) do={ :set coaIps [:toarray $appIp] }
-:if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
+:if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :put "isp-radius: apiTls needs certMarker and certSuffix; nothing changed"; :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
 
 :local errors ""
 :local ver [/system resource get version]
@@ -236,7 +270,17 @@ export function renderSetupScript(p: SetupParams): string {
 }
 
 # ---- PPP AAA and accounting every 5 minutes
-:do { /ppp aaa set use-radius=yes accounting=yes interim-update=5m } on-error={ :set errors ($errors . "ppp-aaa,") }
+:do {
+  /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+  # Read back what was set: a value that did not take is reported, never assumed (CHR-012).
+  :local ur [/ppp aaa get use-radius]
+  :local ac [/ppp aaa get accounting]
+  :local iu [:tostr [/ppp aaa get interim-update]]
+  :if (!$ur || !$ac || ($iu != "00:05:00" && $iu != "5m")) do={
+    :set errors ($errors . "ppp-aaa-mismatch,")
+    :put "isp-radius: PPP AAA did not take: use-radius=$ur accounting=$ac interim-update=$iu"
+  }
+} on-error={ :set errors ($errors . "ppp-aaa,"); :put "isp-radius: PPP AAA FAILED" }
 
 # ---- Hotspot: login page checks RADIUS; accounting every 5 minutes. Login method (http-chap/pap) is left as is.
 :foreach h in=$hotspotProfiles do={
@@ -281,34 +325,23 @@ export function renderSetupScript(p: SetupParams): string {
     :local caCn "isp-radius-ca.$certMarker"
     :local srvPre "isp-radius-api-$certMarker-"
     :local caPre "isp-radius-ca-$certMarker-"
-    # usable: private key, fingerprint, not expired, and the key usage asked for ($2)
+    # usable: private key, fingerprint, not expired, key usage $2. Anything unreadable = not usable (CHR-008).
     :local certOk do={
       :local id $1
       :local ok false
       :do {
-        :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0) do={
-          :local exp false
-          :do { :set exp [/certificate get $id expired] } on-error={}
-          :local ku ""
-          :do { :set ku [:tostr [/certificate get $id key-usage]] } on-error={ :set ku $2 }
-          :if (!$exp && [:typeof [:find $ku $2]] != "nil") do={ :set ok true }
+        :local exp "unknown"
+        :do { :set exp [:tostr [/certificate get $id expired]] } on-error={}
+        :if ($exp = "unknown") do={
+          :do { :local ea [/certificate get $id expires-after]; :if ([:typeof $ea] = "time" && $ea > 0s) do={ :set exp "false" } } on-error={}
+        }
+        :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0 && $exp = "false") do={
+          :if ([:typeof [:find [:tostr [/certificate get $id key-usage]] $2]] != "nil") do={ :set ok true }
         }
       } on-error={}
       :return $ok
     }
-    # used by any service; when a menu cannot be read the answer is "used" (keep the certificate)
-    :local inUse do={
-      :local n $1
-      :local used false
-      :do {
-        :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
-        :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
-        :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
-        :if ([:tostr [/interface sstp-server server get certificate]] = $n) do={ :set used true }
-        :if ([:tostr [/interface ovpn-server server get certificate]] = $n) do={ :set used true }
-      } on-error={ :set used true }
-      :return $used
-    }
+${inUseFn('    ')}
     # first free name: <prefix><suffix>, -b, -c (a re-imported file reuses the suffix)
     :local freeName do={
       :local out ""
@@ -329,6 +362,25 @@ export function renderSetupScript(p: SetupParams): string {
           :if ([/certificate get $c common-name] = $srvCn && [:pick $cur 0 [:len $srvPre]] = $srvPre) do={
             :set mine true
             :set usable [$certOk $c "tls-server"]
+            # issued by our CA (by name, else by issuer CN), which is itself still usable; unreadable = not usable
+            :local caOk false
+            :do {
+              :local iss [:tostr [/certificate get $c ca]]
+              :if ([:pick $iss 0 [:len $caPre]] = $caPre) do={
+                :local ic [/certificate find where name=$iss]
+                :if ([:len $ic] = 1) do={ :set caOk [$certOk $ic "key-cert-sign"] }
+              }
+            } on-error={}
+            :if (!$caOk) do={
+              :do {
+                :if ([:typeof [:find [:tostr [/certificate get $c issuer]] $caCn]] != "nil") do={
+                  :foreach ic in=[/certificate find where common-name=$caCn] do={
+                    :if ([:pick [/certificate get $ic name] 0 [:len $caPre]] = $caPre && [$certOk $ic "key-cert-sign"]) do={ :set caOk true }
+                  }
+                }
+              } on-error={}
+            }
+            :if (!$caOk) do={ :set usable false }
           }
         }
       }
@@ -383,7 +435,7 @@ export function renderSetupScript(p: SetupParams): string {
           :foreach c in=[/certificate find where common-name=$srvCn] do={
             :local nm [/certificate get $c name]
             :if ([:pick $nm 0 [:len $srvPre]] = $srvPre && $nm != $keep) do={
-              :if (![$inUse $nm]) do={ /certificate remove $c }
+              :if (![$inUse $nm $major]) do={ /certificate remove $c }
             }
           }
         } on-error={ :put "isp-radius: old api-ssl certificates kept (cleanup failed)" }
@@ -414,7 +466,11 @@ export function renderSetupScript(p: SetupParams): string {
     :foreach svc in={"api";"api-ssl"} do={
       :local cur [/ip service get [find name=$svc] address]
       :if ([:typeof $cur] = "str") do={ :set cur [:toarray $cur] }
-      # empty = open to every address: restricting it is left to the operator
+      # empty = open to every address: limited to the panel only when the admin asked (it cuts off other API tools)
+      :if ([:len $cur] = 0 && $restrictApi) do={
+        /ip service set [find name=$svc] address=$apiAllow
+        :put "$svc limited to the panel's IPs (admin choice)"
+      }
       :if ([:len $cur] > 0) do={
         :foreach ip in=$apiIps do={
           :if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }
@@ -526,6 +582,22 @@ export function renderSetupScript(p: SetupParams): string {
   :set errors ($errors . "nat,")
 }
 
+# ---- Final readback of what RADIUS service needs (CHR-012)
+:do {
+  :if (![/ppp aaa get use-radius] || ![/ppp aaa get accounting]) do={
+    :set errors ($errors . "final-ppp,")
+    :put "isp-radius: final check: PPP AAA is not using RADIUS"
+  }
+  :if ([:len [/radius find where comment~$tag address=[:toip $radiusIp]]] = 0) do={
+    :set errors ($errors . "final-radius,")
+    :put "isp-radius: final check: no isp-radius RADIUS entry for $radiusIp"
+  }
+  :if (![/radius incoming get accept]) do={
+    :set errors ($errors . "final-coa,")
+    :put "isp-radius: final check: RADIUS incoming (CoA) is not accepting"
+  }
+} on-error={ :set errors ($errors . "final-check,") }
+
 :if ($errors != "") do={ :put "isp-radius: finished WITH ERRORS in: $errors (previous config kept there; fix and re-run)" }
 
 # ---- Report to the panel: version, API service, pools, hotspot profiles, DHCP servers, PPPoE and uplink ports
@@ -588,9 +660,11 @@ ${jsonNames('jPppoe', '/interface pppoe-server server', 'interface')}
   :set json ($json . ",\\"natted\\":\\"" . $natted . "\\",\\"apiEnabledByScript\\":\\"" . $apiEnabledByScript . "\\",\\"errors\\":\\"" . $errors . "\\"")
   :set json ($json . ",\\"pools\\":[" . $jPools . "],\\"hotspotProfiles\\":[" . $jHotspot . "],\\"dhcpServers\\":[" . $jDhcp . "],\\"pppoeInterfaces\\":[" . $jPppoe . "],\\"uplinks\\":[" . $jUp . "]}")
   :do {
-    /tool fetch url=$reportUrl http-method=post http-header-field="Content-Type: application/json" http-data=$json output=none
+    # The panel's certificate is checked; without a trusted CA the report fails and the panel checks the router
+    # over the API instead (CHR-013).
+    /tool fetch url=$reportUrl check-certificate=yes-without-crl http-method=post http-header-field="Content-Type: application/json" http-data=$json output=none
     :put "isp-radius: reported to the panel"
-  } on-error={ :put "isp-radius: could not report to the panel (the setup above is done; Re-test in the panel)" }
+  } on-error={ :put "isp-radius: could not report to the panel (certificate not trusted, or no route). The setup above is done; the panel checks the router itself." }
   } on-error={ :put "isp-radius: could not collect the report (the setup above is done)" }
 }
 
@@ -608,6 +682,7 @@ export function renderRemoveScript(): string {
 # Panel IPs added to /ip service api / api-ssl "address" (apiIps) stay; remove them there by hand if required.
 {
 :local tag "isp-radius"
+:local major [:tonum [:pick [/system resource get version] 0 1]]
 /radius remove [find where comment~$tag]
 /ip firewall filter remove [find where comment~$tag]
 /ip firewall nat remove [find where comment~$tag]
@@ -617,18 +692,7 @@ export function renderRemoveScript(): string {
 :do { /user group remove [find where name="${API_USER}"] } on-error={}
 # Our api-ssl certificates (name isp-radius-{api,ca}-<marker>-..., common-name isp-radius-{api,ca}.<marker>) go only when
 # no service uses them; a CA only when nothing it issued is left. Any other certificate is never touched.
-:local inUse do={
-  :local n $1
-  :local used false
-  :do {
-    :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
-    :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
-    :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
-    :if ([:tostr [/interface sstp-server server get certificate]] = $n) do={ :set used true }
-    :if ([:tostr [/interface ovpn-server server get certificate]] = $n) do={ :set used true }
-  } on-error={ :set used true }
-  :return $used
-}
+${inUseFn('')}
 :local ours do={
   :local pre ("isp-radius-" . $3 . ".")
   :if ([:pick $2 0 [:len $pre]] != $pre) do={ :return false }
@@ -641,12 +705,12 @@ export function renderRemoveScript(): string {
   :foreach c in=[/certificate find where common-name~"isp-radius-api"] do={
     :local nm [/certificate get $c name]
     :if ([$ours $nm [/certificate get $c common-name] "api"]) do={
-      :if ([$inUse $nm]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }
+      :if ([$inUse $nm $major]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }
     }
   }
   :foreach c in=[/certificate find where common-name~"isp-radius-ca"] do={
     :local nm [/certificate get $c name]
-    :if ([$ours $nm [/certificate get $c common-name] "ca"] && ![$inUse $nm]) do={
+    :if ([$ours $nm [/certificate get $c common-name] "ca"] && ![$inUse $nm $major]) do={
       :local issued false
       :do {
         :foreach x in=[/certificate find] do={ :if ($x != $c && [:tostr [/certificate get $x ca]] = $nm) do={ :set issued true } }
@@ -665,16 +729,26 @@ export function renderRemoveScript(): string {
 }
 
 /**
+ * Imports the setup file and deletes it, whether the import worked or not. RouterOS 7.13+ prints the reason of a
+ * failed import via :onerror (compiled at run time, so v6 and older v7 parse the line); elsewhere the import runs in
+ * :do. Messages carry only RouterOS' error text, never the file's contents (CHR-006).
+ */
+function importAndRemove(): string {
+  const f = SETUP_FILE;
+  return `:local ok false; :if ([:pick [/system resource get version] 0 1] = "7") do={ :do { [[:parse ":onerror e in={ /import file-name=${f} } do={ :put (\\"isp-radius: setup FAILED: \\" . \\$e) }"]]; :set ok true } on-error={} }; :if (!$ok) do={ :do { /import file-name=${f} } on-error={ :put "isp-radius: setup FAILED. RouterOS v6 does not show the reason here: use Get the file, run /import file-name=${f} on its own, then /file remove ${f}" } }; /file remove ${f}`;
+}
+
+/**
  * What the panel shows: verified HTTPS fetch (the file holds the RADIUS secret), import, and delete even when the
  * import fails. A router without the panel's CA in its trust store refuses the fetch: use the file upload instead.
  */
 export function oneLineCommand(url: string): string {
-  return `/tool fetch url="${url}" check-certificate=yes-without-crl dst-path=${SETUP_FILE}; :delay 2s; :do { /import file-name=${SETUP_FILE} } on-error={ :put "isp-radius: setup failed, see above" }; /file remove ${SETUP_FILE}`;
+  return `{ /tool fetch url="${url}" check-certificate=yes-without-crl dst-path=${SETUP_FILE}; :delay 2s; ${importAndRemove()} }`;
 }
 
 /** Manual upload: import, and delete the file whether the import worked or not. */
 export function importCommand(): string {
-  return `:do { /import file-name=${SETUP_FILE} } on-error={ :put "isp-radius: setup failed, see above" }; /file remove ${SETUP_FILE}`;
+  return `{ ${importAndRemove()} }`;
 }
 
 /** Removes leftover setup files (e.g. after a power cut during the import): they hold the RADIUS secret. */

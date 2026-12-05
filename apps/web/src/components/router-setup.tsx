@@ -4,6 +4,7 @@ import {
   CircleCheck,
   CircleMinus,
   CircleX,
+  Clock,
   Download,
   LoaderCircle,
   SquareTerminal,
@@ -19,7 +20,7 @@ import { api, errorText, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
-type StepState = 'ok' | 'pending' | 'warn' | 'fail' | 'skip';
+type StepState = 'ok' | 'pending' | 'waiting' | 'warn' | 'fail' | 'skip';
 
 export function StepIcon({ state, className }: { state: StepState; className?: string }) {
   const c = cn('size-4 shrink-0', className);
@@ -31,7 +32,10 @@ export function StepIcon({ state, className }: { state: StepState; className?: s
     case 'warn':
       return <TriangleAlert className={cn(c, 'text-warning-text')} aria-label="Warning" />;
     case 'pending':
-      return <LoaderCircle className={cn(c, 'animate-spin text-primary')} aria-label="Waiting" />;
+      return <LoaderCircle className={cn(c, 'animate-spin text-primary')} aria-label="Checking" />;
+    case 'waiting':
+      // Passive: nothing runs until outside traffic arrives (no spinner, no polling).
+      return <Clock className={cn(c, 'text-muted-foreground')} aria-label="Waiting for traffic" />;
     default:
       return <CircleMinus className={cn(c, 'text-muted-foreground')} aria-label="Not set up" />;
   }
@@ -125,20 +129,25 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
                 <span className="block text-xs text-muted-foreground">
                   {st.key === 'radius' && st.state === 'ok' && st.detail.startsWith('Last packet ')
                     ? `Last packet ${new Date(st.detail.slice(12)).toLocaleString()}`
-                    : st.key === 'script' && st.state === 'ok' && reported
-                      ? `Reported back ${new Date(reported).toLocaleString()}`
-                      : st.detail}
+                    : st.detail}
                 </span>
               ) : null}
             </span>
           </li>
         ))}
       </ol>
+      {s.configured && !s.done ? (
+        <p className="text-sm text-success-text">
+          The router is set up. Radius readiness shows once the first customer connects.
+        </p>
+      ) : null}
       {s.attempt?.verification && s.attempt.verification.state !== 'done' ? (
         <p className="text-xs text-muted-foreground">
           {s.attempt.verification.state === 'failed'
             ? `Automatic check stopped after ${s.attempt.verification.tries} tries: ${s.attempt.verification.message ?? ''}`
-            : `Checking the router automatically${s.attempt.verification.tries ? ` (try ${s.attempt.verification.tries + 1})` : ''}…`}
+            : s.attempt.state === 'issued' || s.attempt.state === 'downloaded'
+              ? 'The panel checks the router every few minutes until this setup shows up there (also after a file upload).'
+              : `Checking the router automatically${s.attempt.verification.tries ? ` (try ${s.attempt.verification.tries + 1})` : ''}…`}
         </p>
       ) : null}
       {s.warnings.length ? (
@@ -270,6 +279,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
     createApiUser: boolean;
     apiTls: boolean;
     allowPlainApi: boolean;
+    restrictApiService: boolean;
     fallbackIp: string;
     fallbackSecret: string;
   } | null>(null);
@@ -282,6 +292,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         createApiUser: saved?.createApiUser ?? true,
         apiTls: saved?.apiTls ?? true,
         allowPlainApi: saved?.allowPlainApi ?? false,
+        restrictApiService: saved?.restrictApiService ?? false,
         fallbackIp: saved?.fallbackIp ?? '',
         fallbackSecret: '',
       },
@@ -302,6 +313,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             createApiUser: o.createApiUser,
             apiTls: o.apiTls,
             allowPlainApi: o.allowPlainApi,
+            restrictApiService: o.restrictApiService,
             // Every fallback change is sent; the server keeps the saved secret only for the same IP (F11).
             ...(o.fallbackIp
               ? {
@@ -445,6 +457,21 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
                   Only for routers that cannot run api-ssl. The panel still prefers api-ssl when it works.
                 </p>
               ) : null}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.restrictApiService}
+                  onChange={(e) => set({ restrictApiService: e.target.checked })}
+                />
+                Limit the router API to the panel (api / api-ssl open to every address get the panel’s IPs
+                only)
+              </label>
+              {o.restrictApiService ? (
+                <p className="text-xs text-warning-text">
+                  Other API tools stop working from other addresses. Services that already have an address
+                  list keep it (the panel’s IPs are added). Winbox and SSH are not changed.
+                </p>
+              ) : null}
             </div>
           ) : null}
           <label className="flex items-center gap-2">
@@ -533,7 +560,7 @@ export function SetupBadge({
     status: string;
     radiusId: number | null;
     setupCompletedAt: string | null;
-    setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+    setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
     lastSeenAt: string | null;
     apiHealth: { ok: boolean } | null;
   };
@@ -558,9 +585,15 @@ export function SetupBadge({
         Needs setup
       </Badge>
     );
-  const attempt: Record<string, [string, 'info' | 'warning', string] | null> = {
+  const attempt: Record<string, [string, 'info' | 'warning' | 'danger', string] | null> = {
     none: null,
-    reported: null,
+    confirmed: null,
+    reported: ['Confirming', 'info', 'Reported back; the panel is reading its settings back from the router'],
+    failed: [
+      'Setup failed',
+      'danger',
+      'A critical part (RADIUS, PPP AAA, CoA) is not as the setup configures it',
+    ],
     issued: ['Link issued', 'info', 'Not used yet'],
     downloaded: ['Waiting for router', 'info', 'Downloaded; waiting for its report'],
     ran: ['Ran, no report', 'warning', 'Its RADIUS entries are on the router; the report never arrived'],

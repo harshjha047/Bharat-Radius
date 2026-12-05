@@ -1909,7 +1909,8 @@ export interface paths {
                 setupState: 'none' | 'pending' | 'done' | 'expired';
                 setupCompletedAt: string | null;
                 /** @enum {string} */
-                setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+                setupAttempt:
+                  'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
                 routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
@@ -2009,7 +2010,8 @@ export interface paths {
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
               /** @enum {string} */
-              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+              setupAttempt:
+                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2102,7 +2104,8 @@ export interface paths {
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
               /** @enum {string} */
-              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+              setupAttempt:
+                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2250,7 +2253,8 @@ export interface paths {
               setupState: 'none' | 'pending' | 'done' | 'expired';
               setupCompletedAt: string | null;
               /** @enum {string} */
-              setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+              setupAttempt:
+                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -11609,6 +11613,7 @@ export interface paths {
             createApiUser?: boolean;
             apiTls?: boolean;
             allowPlainApi?: boolean;
+            restrictApiService?: boolean;
             fallback?: {
               /** Format: ipv4 */
               ip: string;
@@ -11694,17 +11699,18 @@ export interface paths {
                 /** @enum {string} */
                 key: 'registered' | 'script' | 'radius' | 'api' | 'coa';
                 /** @enum {string} */
-                state: 'ok' | 'pending' | 'warn' | 'fail' | 'skip';
+                state: 'ok' | 'pending' | 'waiting' | 'warn' | 'fail' | 'skip';
                 label: string;
                 detail: string | null;
               }[];
               warnings: string[];
               done: boolean;
+              configured: boolean;
               waiting: boolean;
               completedAt: string | null;
               attempt: {
                 /** @enum {string} */
-                state: 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired';
+                state: 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
                 /** @enum {string} */
                 link: 'unused' | 'used' | 'expired';
                 issuedAt: string;
@@ -11713,6 +11719,11 @@ export interface paths {
                 fetchedAt: string | null;
                 reportedAt: string | null;
                 errors: string[];
+                configCheck: {
+                  at: string;
+                  ok: boolean;
+                  mismatches: string[];
+                } | null;
                 verification: {
                   /** @enum {string} */
                   state: 'scheduled' | 'running' | 'done' | 'failed';
@@ -11735,6 +11746,8 @@ export interface paths {
                 version: string | null;
                 board: string | null;
                 seenFrom: string;
+                httpPeer: string | null;
+                proxyUntrusted: boolean;
                 pools: string[];
                 hotspotProfiles: string[];
                 dhcpServers: string[];
@@ -11749,6 +11762,7 @@ export interface paths {
                 createApiUser: boolean;
                 apiTls: boolean;
                 allowPlainApi: boolean;
+                restrictApiService: boolean;
                 fallbackIp: string | null;
               };
             };
@@ -11817,6 +11831,12 @@ export interface paths {
               } | null;
               apiSkipped: string | null;
               ran: boolean | null;
+              config: {
+                ok: boolean;
+                mismatches: string[];
+                unreadable: string[];
+              } | null;
+              confirmed: boolean;
               /** @constant */
               coaProbe: 'queued';
             };

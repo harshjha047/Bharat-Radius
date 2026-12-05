@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import type { ChangeStream, Db } from 'mongodb';
 import type { Logger } from 'pino';
 import type { OutboxDoc, OutboxEntity } from '@isp/db-mongo';
-import { strongest, type CoaAction, type CoaSender } from './coa.js';
+import { probeOf, strongest, type CoaAction, type CoaSender } from './coa.js';
 import type { RadiusSync } from './radius-sync.js';
 
 const LEASE_ID = 'outbox-worker';
@@ -88,14 +88,19 @@ export class OutboxWorker {
   }
 
   /** Writes the entity to PostgreSQL, then sends the strongest CoA any of the settled rows asked for. */
-  private async run(row: OutboxDoc, coa: CoaAction | undefined, coaProbe = false): Promise<string> {
+  private async run(
+    row: OutboxDoc,
+    coa: CoaAction | undefined,
+    coaProbe: { requestedAt: Date | null } | null = null,
+  ): Promise<string> {
     switch (row.entity) {
       case 'tenant':
         return this.sync.tenant(row.entityId);
       case 'nas': {
         const r = await this.sync.nas(row.entityId);
         // Setup verification: a test CoA from here, the same path and source address as real CoA.
-        if (coaProbe && this.coa && r === 'synced') await this.coa.probeNas(row.entityId);
+        if (coaProbe && this.coa && r === 'synced')
+          await this.coa.probeNas(row.entityId, coaProbe.requestedAt);
         return r;
       }
       case 'plan': {
@@ -120,14 +125,14 @@ export class OutboxWorker {
     const siblings = await this.outbox
       .find(
         { entity: row.entity, entityId: row.entityId, status: 'pending', _id: { $ne: row._id } },
-        { projection: { _id: 1, coa: 1, coaProbe: 1 } },
+        { projection: { _id: 1, coa: 1, coaProbe: 1, coaProbeRequestedAt: 1 } },
       )
       .toArray();
     try {
       const result = await this.run(
         row,
         strongest([row.coa, ...siblings.map((x) => x.coa)]),
-        !!row.coaProbe || siblings.some((x) => x.coaProbe),
+        probeOf([row, ...siblings]),
       );
       const done = {
         $set: { status: 'done' as const, doneAt: new Date() },

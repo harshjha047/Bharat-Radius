@@ -29,10 +29,10 @@ import { idParams } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { NasService } from './nas.js';
-import { RouterOsError, type RouterOsTarget } from './routeros/client.js';
+import { normalizeFingerprint, RouterOsError, type RouterOsTarget } from './routeros/client.js';
 import { RouterOsPool } from './routeros/pool.js';
 import { DestinationError, DestinationPolicy, type DestinationRule } from './routeros/destination.js';
-import { candidates, diagnose, probe, stepOf } from './routeros/probe.js';
+import { candidates, diagnose, probe, stepOf, withPin } from './routeros/probe.js';
 import { API_USER } from './routeros/setup-script.js';
 
 /** RouterOS interface names: letters, digits and . _ - / @ < > : space (e.g. "ether1", "<pppoe-raj>", "vlan 100"). */
@@ -264,6 +264,16 @@ export class RouterLiveService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * The api-ssl certificate the setup created, from the router's certificate-checked report (CHR-008): connections
+   * to that port must present it. None for certificates the setup did not create or reports without a fingerprint.
+   */
+  pinFor(n: NasDeviceDoc): { port: number; fingerprint: string } | null {
+    const s = n.discovered?.apiSsl;
+    const fp = s?.fingerprint ? normalizeFingerprint(s.fingerprint) : '';
+    return s?.managed && /^[0-9a-f]{64}$/.test(fp) ? { port: s.port, fingerprint: fp } : null;
+  }
+
   private async target(n: NasDeviceDoc): Promise<RouterOsTarget> {
     if (!n.api?.enabled) {
       throw new AppError(
@@ -278,6 +288,7 @@ export class RouterLiveService implements OnModuleDestroy {
       tls: n.api.tls,
       username: n.api.username,
       password: this.crypto.decrypt(n.api.password, aad(n._id)),
+      ...withPin([{ port: n.api.port, tls: n.api.tls }], this.pinFor(n))[0],
     };
   }
 
@@ -329,7 +340,7 @@ export class RouterLiveService implements OnModuleDestroy {
     host?: string,
   ) {
     const ip = await this.destination(n, host ?? n.api?.host ?? n.ip);
-    const r = await probe(ip, username, password, candidates(preferred));
+    const r = await probe(ip, username, password, withPin(candidates(preferred), this.pinFor(n)));
     r.ok?.conn.close();
     const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
     return {
@@ -339,31 +350,34 @@ export class RouterLiveService implements OnModuleDestroy {
       step: diag?.step ?? null,
       kind: diag?.kind ?? null,
       message: r.ok
-        ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl, encrypted; router identity not verified' : 'api, unencrypted'})`
+        ? `Connected on port ${r.ok.port} (${r.ok.tls ? (r.ok.pin ? 'api-ssl, encrypted; certificate matches the one the setup created' : 'api-ssl, encrypted; router identity not verified') : 'api, unencrypted'})`
         : diag!.message,
       attempts: r.attempts,
     };
   }
 
   /**
-   * Like check, then runs `words` on the connection that logged in (one session, closed after). Used to read the
-   * setup attempt's mark back from the router.
+   * Like check, then runs each command on the connection that logged in (one session, closed after); a command the
+   * router refuses gives null. Used to read the setup attempt's mark and RADIUS-critical config back.
    */
   async checkAndRead(
     n: NasDeviceDoc,
     username: string,
     password: string,
     preferred: { port: number; tls: boolean },
-    words: string[],
+    commands: string[][],
   ) {
     const ip = await this.destination(n);
-    const r = await probe(ip, username, password, candidates(preferred));
-    let rows: Record<string, string>[] | null = null;
+    const r = await probe(ip, username, password, withPin(candidates(preferred), this.pinFor(n)));
+    const reads: (Record<string, string>[] | null)[] = [];
     if (r.ok) {
-      rows = await r.ok.conn.run(words, 10_000).then(
-        (x) => x.re,
-        () => null,
-      );
+      for (const words of commands)
+        reads.push(
+          await r.ok.conn.run(words, 10_000).then(
+            (x) => x.re,
+            () => null,
+          ),
+        );
       r.ok.conn.close();
     }
     const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
@@ -371,12 +385,13 @@ export class RouterLiveService implements OnModuleDestroy {
       ok: !!r.ok,
       port: r.ok?.port ?? null,
       tls: r.ok?.tls ?? null,
+      pinned: !!r.ok && r.ok.tls && !!r.ok.pin,
       step: diag?.step ?? null,
       kind: diag?.kind ?? null,
       message: r.ok
-        ? `Connected on port ${r.ok.port} (${r.ok.tls ? 'api-ssl, encrypted; router identity not verified' : 'api, unencrypted'})`
+        ? `Connected on port ${r.ok.port} (${r.ok.tls ? (r.ok.pin ? 'api-ssl, encrypted; certificate matches the one the setup created' : 'api-ssl, encrypted; router identity not verified') : 'api, unencrypted'})`
         : diag!.message,
-      rows,
+      reads,
     };
   }
 

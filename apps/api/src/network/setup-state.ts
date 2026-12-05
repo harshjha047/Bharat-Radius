@@ -15,26 +15,104 @@ export function setupState(
 ): 'none' | 'pending' | 'done' | 'expired' {
   if (!s) return 'none';
   if (s.tokenHash && s.issuedAt.getTime() + ATTEMPT_MS > now) return 'pending';
-  if (s.completedAt ?? s.reportedAt) return 'done';
+  if (completedAt(s)) return 'done';
   return 'expired';
 }
 
 /**
+ * Script sections whose failure leaves the router without working RADIUS service (CHR-012): a report naming one never
+ * confirms the attempt.
+ */
+export const CRITICAL_SECTIONS: ReadonlySet<string> = new Set([
+  'radius',
+  'ppp-aaa',
+  'ppp-aaa-mismatch',
+  'coa',
+  'final-ppp',
+  'final-radius',
+  'final-coa',
+  'final-check',
+]);
+export const criticalErrors = (errors: readonly string[] | undefined) =>
+  (errors ?? []).filter((e) => CRITICAL_SECTIONS.has(e));
+
+/** This attempt was confirmed (completedAt is per router and kept across attempts: only a newer one counts). */
+export const confirmedThis = (s: NasSetup | undefined) =>
+  !!s?.completedAt && s.completedAt.getTime() >= s.issuedAt.getTime();
+
+/**
  * The latest attempt, by evidence only (CHR-005): issued (link not used) · downloaded (fetched: not proof it ran) ·
- * ran (this attempt's mark read back from the router; no report, other sections unconfirmed) · reported · expired.
+ * ran (this attempt's mark read back from the router; no report) · reported (not yet confirmed) · confirmed (its
+ * config read back over the API, or a clean report when there is no API login) · failed (a critical section failed,
+ * or the readback does not match) · expired.
  */
 export function attemptState(
   s: NasSetup | undefined,
   now = Date.now(),
-): 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'expired' {
+): 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired' {
   if (!s?.attemptId && !s?.issuedAt) return 'none';
+  const check = s.attemptId && s.configCheck?.attemptId === s.attemptId ? s.configCheck : null;
+  if ((check && !check.ok) || (s.reportedAt && criticalErrors(s.errors).length)) return 'failed';
+  if (confirmedThis(s) && (s.reportedAt || (s.attemptId && s.ranAttemptId === s.attemptId)))
+    return 'confirmed';
   if (s.reportedAt) return 'reported';
   if (s.attemptId && s.ranAttemptId === s.attemptId) return 'ran';
   if (!s.tokenHash || s.issuedAt.getTime() + ATTEMPT_MS <= now) return 'expired';
   return s.fetchedAt ? 'downloaded' : 'issued';
 }
 
-export const completedAt = (s: NasSetup | undefined) => s?.completedAt ?? s?.reportedAt ?? null;
+/** Records written before attempts existed counted a report as completion; attempt-based ones need confirmation. */
+export const completedAt = (s: NasSetup | undefined) =>
+  s?.completedAt ?? (s && !s.attemptId ? s.reportedAt : undefined) ?? null;
+
+/** RouterOS durations as the API prints them ("5m", "1h30s", "00:05:00") in seconds; null when unreadable. */
+export function durationSeconds(v: string | undefined): number | null {
+  if (!v) return null;
+  const hms = /^(?:(\d+)d)?\s*(\d+):(\d{2}):(\d{2})$/.exec(v.trim());
+  if (hms) return Number(hms[1] ?? 0) * 86_400 + Number(hms[2]) * 3600 + Number(hms[3]) * 60 + Number(hms[4]);
+  const m = /^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(v.trim());
+  if (!m || !m.slice(1).some(Boolean)) return null;
+  const [w, d, h, mi, se] = m.slice(1).map((x) => Number(x ?? 0)) as [number, number, number, number, number];
+  return (((w * 7 + d) * 24 + h) * 60 + mi) * 60 + se;
+}
+
+export interface ConfigReads {
+  radius: Record<string, string>[] | null;
+  pppAaa: Record<string, string>[] | null;
+  incoming: Record<string, string>[] | null;
+}
+
+/**
+ * Compares what the router actually has with what the setup sets for RADIUS service (CHR-012). `mismatches` are
+ * values read and wrong; `unreadable` are menus that could not be read (never counted as matching). Whether this
+ * attempt ran (its mark) is evidence, decided apart: before it runs, the old config is not this attempt's result.
+ */
+export function configCheck(
+  r: ConfigReads,
+  want: { radiusIp: string },
+): { mismatches: string[]; unreadable: string[] } {
+  const mismatches: string[] = [];
+  const unreadable: string[] = [];
+  if (!r.radius) unreadable.push('radius');
+  else if (
+    !r.radius.some(
+      (x) => (x.comment ?? '').includes('isp-radius') && x.address === want.radiusIp && x.disabled !== 'true',
+    )
+  )
+    mismatches.push('radius-entry');
+  const p = r.pppAaa?.[0];
+  if (!p) unreadable.push('ppp-aaa');
+  else {
+    if (p['use-radius'] !== 'true') mismatches.push(`ppp-use-radius=${p['use-radius'] ?? '?'}`);
+    if (p.accounting !== 'true') mismatches.push(`ppp-accounting=${p.accounting ?? '?'}`);
+    if (durationSeconds(p['interim-update']) !== 300)
+      mismatches.push(`ppp-interim-update=${p['interim-update'] ?? '?'}`);
+  }
+  const i = r.incoming?.[0];
+  if (!i) unreadable.push('radius-incoming');
+  else if (i.accept !== 'true') mismatches.push(`radius-incoming-accept=${i.accept ?? '?'}`);
+  return { mismatches: mismatches.map((x) => x.slice(0, 60)), unreadable };
+}
 
 /** Loopback is the router itself; a private address needs a route from the router (VPN, LAN) (CHR-005). */
 export function linkWarnings(base: string): string[] {

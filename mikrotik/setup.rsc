@@ -41,6 +41,8 @@
 :local attempt ""
 # true = turn on a disabled plain (unencrypted) api service, reachable from apiIps only
 :local enablePlainApi false
+# true = limit api / api-ssl services that are open to every address to apiIps (cuts off other API tools; admin opt-in)
+:local restrictApi false
 # Read-only RouterOS user for the panel's live graphs (policies api, read, test; "" = do not create one)
 :local apiUser ""
 :local apiPassword ""
@@ -52,14 +54,14 @@
 
 :local tag "isp-radius"
 # ---- Check every address before changing anything (an :error here stops the import with the router untouched)
-:if ([:typeof [:toip $radiusIp]] != "ip") do={ :error "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed" }
-:if ([:typeof [:toip $appIp]] != "ip") do={ :error "isp-radius: appIp $appIp is not an IPv4 address; nothing changed" }
-:if ($fallbackIp != "" && [:typeof [:toip $fallbackIp]] != "ip") do={ :error "isp-radius: fallbackIp is not an IPv4 address; nothing changed" }
+:if ([:typeof [:toip $radiusIp]] != "ip") do={ :put "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed"; :error "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed" }
+:if ([:typeof [:toip $appIp]] != "ip") do={ :put "isp-radius: appIp $appIp is not an IPv4 address; nothing changed"; :error "isp-radius: appIp $appIp is not an IPv4 address; nothing changed" }
+:if ($fallbackIp != "" && [:typeof [:toip $fallbackIp]] != "ip") do={ :put "isp-radius: fallbackIp is not an IPv4 address; nothing changed"; :error "isp-radius: fallbackIp is not an IPv4 address; nothing changed" }
 :foreach ip in=($apiIps, $coaIps) do={
-  :if ([:typeof [:toip $ip]] != "ip") do={ :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
+  :if ([:typeof [:toip $ip]] != "ip") do={ :put "isp-radius: $ip is not an IPv4 address; nothing changed"; :error "isp-radius: $ip is not an IPv4 address; nothing changed" }
 }
 :if ([:len $coaIps] = 0) do={ :set coaIps [:toarray $appIp] }
-:if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
+:if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :put "isp-radius: apiTls needs certMarker and certSuffix; nothing changed"; :error "isp-radius: apiTls needs certMarker and certSuffix; nothing changed" }
 
 :local errors ""
 :local ver [/system resource get version]
@@ -114,7 +116,17 @@
 }
 
 # ---- PPP AAA and accounting every 5 minutes
-:do { /ppp aaa set use-radius=yes accounting=yes interim-update=5m } on-error={ :set errors ($errors . "ppp-aaa,") }
+:do {
+  /ppp aaa set use-radius=yes accounting=yes interim-update=5m
+  # Read back what was set: a value that did not take is reported, never assumed (CHR-012).
+  :local ur [/ppp aaa get use-radius]
+  :local ac [/ppp aaa get accounting]
+  :local iu [:tostr [/ppp aaa get interim-update]]
+  :if (!$ur || !$ac || ($iu != "00:05:00" && $iu != "5m")) do={
+    :set errors ($errors . "ppp-aaa-mismatch,")
+    :put "isp-radius: PPP AAA did not take: use-radius=$ur accounting=$ac interim-update=$iu"
+  }
+} on-error={ :set errors ($errors . "ppp-aaa,"); :put "isp-radius: PPP AAA FAILED" }
 
 # ---- Hotspot: login page checks RADIUS; accounting every 5 minutes. Login method (http-chap/pap) is left as is.
 :foreach h in=$hotspotProfiles do={
@@ -159,17 +171,18 @@
     :local caCn "isp-radius-ca.$certMarker"
     :local srvPre "isp-radius-api-$certMarker-"
     :local caPre "isp-radius-ca-$certMarker-"
-    # usable: private key, fingerprint, not expired, and the key usage asked for ($2)
+    # usable: private key, fingerprint, not expired, key usage $2. Anything unreadable = not usable (CHR-008).
     :local certOk do={
       :local id $1
       :local ok false
       :do {
-        :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0) do={
-          :local exp false
-          :do { :set exp [/certificate get $id expired] } on-error={}
-          :local ku ""
-          :do { :set ku [:tostr [/certificate get $id key-usage]] } on-error={ :set ku $2 }
-          :if (!$exp && [:typeof [:find $ku $2]] != "nil") do={ :set ok true }
+        :local exp "unknown"
+        :do { :set exp [:tostr [/certificate get $id expired]] } on-error={}
+        :if ($exp = "unknown") do={
+          :do { :local ea [/certificate get $id expires-after]; :if ([:typeof $ea] = "time" && $ea > 0s) do={ :set exp "false" } } on-error={}
+        }
+        :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0 && $exp = "false") do={
+          :if ([:typeof [:find [:tostr [/certificate get $id key-usage]] $2]] != "nil") do={ :set ok true }
         }
       } on-error={}
       :return $ok
@@ -178,12 +191,17 @@
     :local inUse do={
       :local n $1
       :local used false
+      :local sstp ":return ([:tostr [/interface sstp-server server get certificate]] = \$n)"
+      :local ovpn ":return ([:tostr [/interface ovpn-server server get certificate]] = \$n)"
+      :if ($2 >= 7) do={ :set ovpn ":local u false; :foreach i in=[/interface ovpn-server server find] do={ :if ([:tostr [/interface ovpn-server server get \$i certificate]] = \$n) do={ :set u true } }; :return \$u" }
       :do {
         :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
         :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
         :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
-        :if ([:tostr [/interface sstp-server server get certificate]] = $n) do={ :set used true }
-        :if ([:tostr [/interface ovpn-server server get certificate]] = $n) do={ :set used true }
+        :foreach code in=($sstp, $ovpn) do={
+          :local f [:parse $code]
+          :if ([$f n=$n]) do={ :set used true }
+        }
       } on-error={ :set used true }
       :return $used
     }
@@ -207,6 +225,25 @@
           :if ([/certificate get $c common-name] = $srvCn && [:pick $cur 0 [:len $srvPre]] = $srvPre) do={
             :set mine true
             :set usable [$certOk $c "tls-server"]
+            # issued by our CA (by name, else by issuer CN), which is itself still usable; unreadable = not usable
+            :local caOk false
+            :do {
+              :local iss [:tostr [/certificate get $c ca]]
+              :if ([:pick $iss 0 [:len $caPre]] = $caPre) do={
+                :local ic [/certificate find where name=$iss]
+                :if ([:len $ic] = 1) do={ :set caOk [$certOk $ic "key-cert-sign"] }
+              }
+            } on-error={}
+            :if (!$caOk) do={
+              :do {
+                :if ([:typeof [:find [:tostr [/certificate get $c issuer]] $caCn]] != "nil") do={
+                  :foreach ic in=[/certificate find where common-name=$caCn] do={
+                    :if ([:pick [/certificate get $ic name] 0 [:len $caPre]] = $caPre && [$certOk $ic "key-cert-sign"]) do={ :set caOk true }
+                  }
+                }
+              } on-error={}
+            }
+            :if (!$caOk) do={ :set usable false }
           }
         }
       }
@@ -261,7 +298,7 @@
           :foreach c in=[/certificate find where common-name=$srvCn] do={
             :local nm [/certificate get $c name]
             :if ([:pick $nm 0 [:len $srvPre]] = $srvPre && $nm != $keep) do={
-              :if (![$inUse $nm]) do={ /certificate remove $c }
+              :if (![$inUse $nm $major]) do={ /certificate remove $c }
             }
           }
         } on-error={ :put "isp-radius: old api-ssl certificates kept (cleanup failed)" }
@@ -292,7 +329,11 @@
     :foreach svc in={"api";"api-ssl"} do={
       :local cur [/ip service get [find name=$svc] address]
       :if ([:typeof $cur] = "str") do={ :set cur [:toarray $cur] }
-      # empty = open to every address: restricting it is left to the operator
+      # empty = open to every address: limited to the panel only when the admin asked (it cuts off other API tools)
+      :if ([:len $cur] = 0 && $restrictApi) do={
+        /ip service set [find name=$svc] address=$apiAllow
+        :put "$svc limited to the panel's IPs (admin choice)"
+      }
       :if ([:len $cur] > 0) do={
         :foreach ip in=$apiIps do={
           :if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }
@@ -404,6 +445,22 @@
   :set errors ($errors . "nat,")
 }
 
+# ---- Final readback of what RADIUS service needs (CHR-012)
+:do {
+  :if (![/ppp aaa get use-radius] || ![/ppp aaa get accounting]) do={
+    :set errors ($errors . "final-ppp,")
+    :put "isp-radius: final check: PPP AAA is not using RADIUS"
+  }
+  :if ([:len [/radius find where comment~$tag address=[:toip $radiusIp]]] = 0) do={
+    :set errors ($errors . "final-radius,")
+    :put "isp-radius: final check: no isp-radius RADIUS entry for $radiusIp"
+  }
+  :if (![/radius incoming get accept]) do={
+    :set errors ($errors . "final-coa,")
+    :put "isp-radius: final check: RADIUS incoming (CoA) is not accepting"
+  }
+} on-error={ :set errors ($errors . "final-check,") }
+
 :if ($errors != "") do={ :put "isp-radius: finished WITH ERRORS in: $errors (previous config kept there; fix and re-run)" }
 
 # ---- Report to the panel: version, API service, pools, hotspot profiles, DHCP servers, PPPoE and uplink ports
@@ -482,9 +539,11 @@
   :set json ($json . ",\"natted\":\"" . $natted . "\",\"apiEnabledByScript\":\"" . $apiEnabledByScript . "\",\"errors\":\"" . $errors . "\"")
   :set json ($json . ",\"pools\":[" . $jPools . "],\"hotspotProfiles\":[" . $jHotspot . "],\"dhcpServers\":[" . $jDhcp . "],\"pppoeInterfaces\":[" . $jPppoe . "],\"uplinks\":[" . $jUp . "]}")
   :do {
-    /tool fetch url=$reportUrl http-method=post http-header-field="Content-Type: application/json" http-data=$json output=none
+    # The panel's certificate is checked; without a trusted CA the report fails and the panel checks the router
+    # over the API instead (CHR-013).
+    /tool fetch url=$reportUrl check-certificate=yes-without-crl http-method=post http-header-field="Content-Type: application/json" http-data=$json output=none
     :put "isp-radius: reported to the panel"
-  } on-error={ :put "isp-radius: could not report to the panel (the setup above is done; Re-test in the panel)" }
+  } on-error={ :put "isp-radius: could not report to the panel (certificate not trusted, or no route). The setup above is done; the panel checks the router itself." }
   } on-error={ :put "isp-radius: could not collect the report (the setup above is done)" }
 }
 

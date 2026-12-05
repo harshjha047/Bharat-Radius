@@ -183,6 +183,8 @@ export interface NasSetupOptions {
   apiTls: boolean;
   /** Admin opted in to the unencrypted api (turned on for the panel IPs if off). */
   allowPlainApi: boolean;
+  /** Admin opted in to limiting api / api-ssl services open to every address to the panel's IPs. */
+  restrictApiService?: boolean;
   fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
 }
 
@@ -199,8 +201,13 @@ export interface NasSetup {
   reportedAt?: Date;
   /** Script sections that failed in this attempt's report (their previous config was kept). */
   errors?: string[];
-  /** Last report of any attempt: the router has been set up from the panel. Kept when a new link is issued. */
+  /**
+   * Last attempt confirmed on the router (report or this attempt's mark, plus the panel's own config readback; or a
+   * report without critical errors when there is no API login). Kept when a new link is issued.
+   */
   completedAt?: Date;
+  /** The panel's readback of the RADIUS-critical config over the API, for one attempt (CHR-012). */
+  configCheck?: { attemptId: string; at: Date; ok: boolean; mismatches: string[] };
   /** This attempt's id; the script writes it into the RADIUS entry comments (" a=<id>"). */
   attemptId?: string;
   /** Random per-router marker in our certificates' names / common-names (ownership proof). Kept across attempts. */
@@ -233,8 +240,12 @@ export interface NasSetupAutoVerify {
 
 export interface NasDiscovered {
   at: Date;
-  /** Address the report came from (the router's public / NAT address). */
+  /** Client address of the report: the forwarded address when the proxy is trusted (TRUST_PROXY), else the peer. */
   seenFrom: string;
+  /** TCP peer of the report (a reverse proxy when there is one). Never a reason to change the router's NAS IP. */
+  httpPeer?: string;
+  /** The report carried X-Forwarded-For from a peer not in TRUST_PROXY: the router's own address is unknown. */
+  proxyUntrusted?: boolean;
   identity?: string;
   version?: string;
   board?: string;
@@ -251,7 +262,7 @@ export interface NasDiscovered {
     certificate: boolean;
     /** The assigned certificate is ours (marker match). */
     managed?: boolean;
-    /** Its fingerprint as RouterOS reports it (recorded only; not used to verify the router). */
+    /** Its SHA-256 fingerprint from the (certificate-checked) report: pinned for api-ssl connections when managed. */
     fingerprint?: string;
   };
   /** The registered IP is not an address on the router (it is behind NAT); src-address was left to routing. */
@@ -312,6 +323,8 @@ export interface OutboxDoc {
   coa?: { action: 'update' | 'disconnect'; reason: CoaReason };
   /** entity 'nas': after the sync, send the router a test Disconnect-Request (setup verification). */
   coaProbe?: true;
+  /** The nas_devices.coaProbe.requestedAt this row was queued for: older results never overwrite a newer request. */
+  coaProbeRequestedAt?: Date;
   status: 'pending' | 'processing' | 'done';
   attempts: number;
   nextAttemptAt: Date;

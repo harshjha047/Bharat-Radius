@@ -29,6 +29,20 @@ const SESSION_SQL = `
 
 export type CoaAction = NonNullable<OutboxDoc['coa']>;
 
+/**
+ * Test CoA asked by any of the settled rows, for the newest request among them (rows queued before the stale guard
+ * carry no time: null, no guard).
+ */
+export function probeOf(rows: Pick<OutboxDoc, 'coaProbe' | 'coaProbeRequestedAt'>[]): {
+  requestedAt: Date | null;
+} | null {
+  const asked = rows.filter((r) => r.coaProbe);
+  if (!asked.length) return null;
+  const times = asked.map((r) => r.coaProbeRequestedAt?.getTime() ?? 0);
+  const latest = Math.max(...times);
+  return { requestedAt: latest > 0 ? new Date(latest) : null };
+}
+
 /** Disconnect beats rate change; the first reason of the strongest action wins. */
 export function strongest(list: (OutboxDoc['coa'] | undefined)[]): CoaAction | undefined {
   const all = list.filter((c): c is CoaAction => !!c);
@@ -51,7 +65,11 @@ export class CoaSender {
    * Router setup check: a Disconnect-Request for a session that does not exist. An ACK or NAK is an authenticated
    * reply (path, firewall and secret work); no customer is affected. Result on nas_devices.coaProbe; never throws.
    */
-  async probeNas(id: ObjectId): Promise<void> {
+  async probeNas(id: ObjectId, requestedAt: Date | null = null): Promise<void> {
+    const devices = this.db.collection<NasDeviceDoc>('nas_devices');
+    // Superseded by a newer request (new attempt, Re-test): its own row sends the test.
+    if (requestedAt && !(await devices.countDocuments({ _id: id, 'coaProbe.requestedAt': requestedAt })))
+      return;
     let set: Record<string, unknown>;
     try {
       const { rows } = await this.pool.query<{ host: string; secret: string; coa_port: number }>(
@@ -82,9 +100,12 @@ export class CoaSender {
         .filter((k) => !(k in set))
         .map((k) => [k, '' as const]),
     );
-    await this.db
-      .collection<NasDeviceDoc>('nas_devices')
-      .updateOne({ _id: id }, { $set: { ...set, 'coaProbe.at': new Date() }, $unset: unset })
+    await devices
+      // Only the request this test was sent for: a newer request (new attempt, Re-test) is never overwritten (CHR-005).
+      .updateOne(
+        { _id: id, ...(requestedAt ? { 'coaProbe.requestedAt': requestedAt } : {}) },
+        { $set: { ...set, 'coaProbe.at': new Date() }, $unset: unset },
+      )
       .catch((err: unknown) => this.log.warn({ err }, 'coa probe result not saved'));
   }
 

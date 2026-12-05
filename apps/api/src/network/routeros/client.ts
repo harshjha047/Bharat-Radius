@@ -9,7 +9,15 @@ export interface RouterOsTarget {
   tls: boolean;
   username: string;
   password: string;
+  /**
+   * TLS only: SHA-256 fingerprint (hex) of the api-ssl certificate the setup created, from the router's
+   * certificate-checked report. Another certificate fails with kind 'tls' before the login is sent (CHR-008).
+   */
+  pin?: string;
 }
+
+/** "AB:CD:…" or "abcd…" → "abcd…". */
+export const normalizeFingerprint = (f: string) => f.replace(/[:\s]/g, '').toLowerCase();
 
 export interface RouterOsReply {
   re: Record<string, string>[];
@@ -177,6 +185,19 @@ export class RouterOsConnection {
       }, connectTimeoutMs);
       s.once(t.tls ? 'secureConnect' : 'connect', () => {
         clearTimeout(timer);
+        if (t.tls && t.pin) {
+          const got = (s as tls.TLSSocket).getPeerCertificate().fingerprint256;
+          if (!got || normalizeFingerprint(got) !== normalizeFingerprint(t.pin)) {
+            s.destroy();
+            reject(
+              new RouterOsError(
+                'tls',
+                'The router’s api-ssl certificate is not the one the setup created (fingerprint changed). If it was replaced on purpose, run the setup again.',
+              ),
+            );
+            return;
+          }
+        }
         s.setNoDelay(true);
         s.setKeepAlive(true, 30_000);
         resolve(s);

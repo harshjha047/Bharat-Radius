@@ -390,6 +390,40 @@ describe('outbox → RADIUS', () => {
           .collection('coa_log')
           .countDocuments({ nasIp: '127.0.0.3', username: 'isp-radius-coa-check' }),
       ).toBe(0);
+
+      // Stale guard: a result for an older request never overwrites a newer one (new attempt / Re-test, CHR-005).
+      const newer = new Date(Date.now() + 1000);
+      await col.updateOne({ _id: n }, { $set: { coaProbe: { requestedAt: newer, attemptId: 'b2' } } });
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coaProbe: true,
+        coaProbeRequestedAt: new Date(newer.getTime() - 60_000),
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      await worker.drain();
+      expect((await col.findOne({ _id: n }))?.coaProbe).toEqual({ requestedAt: newer, attemptId: 'b2' });
+      expect(nasDev.received).toHaveLength(1);
+      // the matching request gets its result
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coaProbe: true,
+        coaProbeRequestedAt: newer,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      await worker.drain();
+      expect((await col.findOne({ _id: n }))?.coaProbe).toMatchObject({ requestedAt: newer, result: 'nak' });
     } finally {
       await nasDev.close();
     }

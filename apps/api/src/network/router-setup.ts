@@ -51,21 +51,39 @@ import {
   importCommand,
   LEFTOVER_CLEANUP,
 } from './routeros/setup-script.js';
-import { ATTEMPT_MS, attemptState, completedAt, linkWarnings, setupState } from './setup-state.js';
+import {
+  ATTEMPT_MS,
+  attemptState,
+  completedAt,
+  configCheck,
+  confirmedThis,
+  criticalErrors,
+  linkWarnings,
+  setupState,
+} from './setup-state.js';
 
 /** The fetch link works once, for 15 minutes; the attempt (report) lasts ATTEMPT_MS. */
 const LINK_TTL_MS = 15 * 60_000;
 const VERIFY_EVERY_MS = 60_000;
 /** A test CoA the workers have not answered by then is reported as not run. */
 const COA_PROBE_STALE_MS = 2 * 60_000;
-/** Automatic verification: tries and the wait before each retry (bounded; CHR-005). */
-const AUTO_TRIES = 5;
+/**
+ * Automatic verification: tries and the wait before each retry (bounded; CHR-005). no-report starts when the link is
+ * issued (one-line install or file upload) and ends ~1.5 h later, inside the attempt's ATTEMPT_MS.
+ */
+const AUTO_TRIES = { report: 5, 'no-report': 8 } as const;
 const AUTO_BACKOFF_MS = {
   report: [15_000, 30_000, 60_000, 120_000],
-  'no-report': [60_000, 120_000, 300_000, 600_000],
+  'no-report': [120_000, 300_000, 600_000, 900_000, 900_000, 1_200_000, 1_200_000],
 };
-/** First check after a download with no report. */
+/** First check of an attempt that has not reported. */
 const NO_REPORT_DELAY_MS = 3 * 60_000;
+/** For tests: the automatic verification schedule. */
+export const AUTO_VERIFY = {
+  tries: AUTO_TRIES,
+  backoffMs: AUTO_BACKOFF_MS,
+  firstDelayMs: NO_REPORT_DELAY_MS,
+};
 /** A running job not finished by then (crashed instance) may be claimed again. */
 const AUTO_RECLAIM_MS = 5 * 60_000;
 const AUTO_TICK_MS = 10_000;
@@ -83,6 +101,11 @@ const issueBody = z.object({
   apiTls: z.boolean().optional(),
   /** Admin decision: allow the unencrypted api (turned on for the panel IPs if off). Default: no. */
   allowPlainApi: z.boolean().optional(),
+  /**
+   * Admin decision: limit api / api-ssl services that are open to every address to the panel's IPs. Other API tools
+   * (Winbox is not affected) then stop working from elsewhere. Default: no (only the panel's own login is limited).
+   */
+  restrictApiService: z.boolean().optional(),
   /** Old RADIUS as fallback during migration; null removes it. The secret may be left out only to keep the saved one for the same IP. */
   fallback: z
     .object({
@@ -111,7 +134,8 @@ const issueView = z.object({
   warnings: z.array(z.string()),
 });
 
-const stepState = z.enum(['ok', 'pending', 'warn', 'fail', 'skip']);
+/** pending = the panel is actively checking · waiting = nothing to do until outside traffic arrives (no polling). */
+const stepState = z.enum(['ok', 'pending', 'waiting', 'warn', 'fail', 'skip']);
 const statusView = z.object({
   steps: z.array(
     z.object({
@@ -124,6 +148,8 @@ const statusView = z.object({
   warnings: z.array(z.string()),
   /** Radius hears the router, nothing failed and no attempt is still running. */
   done: z.boolean(),
+  /** Management onboarding: this attempt's configuration is confirmed on the router (RADIUS traffic may still be awaited). */
+  configured: z.boolean(),
   /** Something is still expected to change (attempt running, test CoA queued): keep polling. */
   waiting: z.boolean(),
   /** Last time the router was set up from the panel (kept across new links). */
@@ -131,7 +157,7 @@ const statusView = z.object({
   /** The current / last setup attempt. */
   attempt: z
     .object({
-      state: z.enum(['issued', 'downloaded', 'ran', 'reported', 'expired']),
+      state: z.enum(['issued', 'downloaded', 'ran', 'reported', 'confirmed', 'failed', 'expired']),
       link: z.enum(['unused', 'used', 'expired']),
       issuedAt: z.string(),
       linkExpiresAt: z.string(),
@@ -139,6 +165,8 @@ const statusView = z.object({
       fetchedAt: z.string().nullable(),
       reportedAt: z.string().nullable(),
       errors: z.array(z.string()),
+      /** The panel's readback of RADIUS-critical settings for this attempt (null = not read yet). */
+      configCheck: z.object({ at: z.string(), ok: z.boolean(), mismatches: z.array(z.string()) }).nullable(),
       /** Automatic verification of this attempt (API login, its mark on the router, test CoA). */
       verification: z
         .object({
@@ -164,6 +192,8 @@ const statusView = z.object({
       version: z.string().nullable(),
       board: z.string().nullable(),
       seenFrom: z.string(),
+      httpPeer: z.string().nullable(),
+      proxyUntrusted: z.boolean(),
       pools: z.array(z.string()),
       hotspotProfiles: z.array(z.string()),
       dhcpServers: z.array(z.string()),
@@ -179,6 +209,7 @@ const statusView = z.object({
     createApiUser: z.boolean(),
     apiTls: z.boolean(),
     allowPlainApi: z.boolean(),
+    restrictApiService: z.boolean(),
     fallbackIp: z.string().nullable(),
   }),
 });
@@ -199,6 +230,12 @@ const verifyView = z.object({
   apiSkipped: z.string().nullable(),
   /** This attempt's mark was found on the router (proof it ran); null = not checked. */
   ran: z.boolean().nullable(),
+  /** RADIUS-critical settings read back from the router; null = not read (no API login or no connection). */
+  config: z
+    .object({ ok: z.boolean(), mismatches: z.array(z.string()), unreadable: z.array(z.string()) })
+    .nullable(),
+  /** This attempt is confirmed on the router (after this check or earlier). */
+  confirmed: z.boolean(),
   coaProbe: z.literal('queued'),
 });
 
@@ -244,7 +281,8 @@ const transport = (a: { port: number; tls: boolean } | undefined | null) =>
   a ? { port: a.port, tls: a.tls } : null;
 
 type Step = z.output<typeof statusView>['steps'][number];
-type CheckResult = z.output<typeof verifyView>;
+type CheckResult = Omit<z.output<typeof verifyView>, 'confirmed'>;
+type Settled = { outcome: 'confirmed' | 'failed' | 'unconfirmed'; message: string; retry: boolean };
 
 @Injectable()
 export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
@@ -314,6 +352,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       createApiUser: b.createApiUser ?? prev?.createApiUser ?? true,
       apiTls: b.apiTls ?? prev?.apiTls ?? true,
       allowPlainApi: b.allowPlainApi ?? prev?.allowPlainApi ?? legacyPlain,
+      restrictApiService: b.restrictApiService ?? prev?.restrictApiService ?? false,
       ...(fallback ? { fallback } : {}),
     };
   }
@@ -363,6 +402,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       certSuffix: n.setup!.certSuffix ?? '',
       attemptId: n.setup!.attemptId ?? '',
       enablePlainApi: o.allowPlainApi ?? false,
+      restrictApiService: o.restrictApiService ?? false,
       apiUser: apiPassword ? API_USER : '',
       apiPassword: apiPassword ?? '',
       strictExpired: o.strictExpired,
@@ -413,6 +453,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       'setup.issuedBy': ctx.userId.toHexString(),
       'setup.expiresAt': new Date(now.getTime() + LINK_TTL_MS),
       'setup.options': options,
+      // Checks this attempt from the server until it is confirmed (covers the file upload and routers that cannot
+      // report over verified HTTPS); a report replaces it. A new attempt also cuts off the previous one's job.
+      'setup.autoVerify': {
+        attemptId,
+        reason: 'no-report' as const,
+        state: 'scheduled' as const,
+        tries: 0,
+        nextAt: new Date(now.getTime() + NO_REPORT_DELAY_MS),
+      },
       ...(prevDone ? { 'setup.completedAt': prevDone } : {}),
       ...(apiPassword
         ? {
@@ -444,8 +493,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           'setup.fetchedFrom': '',
           'setup.reportedAt': '',
           'setup.errors': '',
-          // A new attempt: the previous one's verification can no longer write (stale-callback guard).
-          'setup.autoVerify': '',
+          'setup.configCheck': '',
           ...(apiPassword ? {} : { 'setup.pendingApi': '' }),
         },
       },
@@ -461,6 +509,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           createApiUser: options.createApiUser,
           apiTls: options.apiTls,
           allowPlainApi: options.allowPlainApi,
+          restrictApiService: options.restrictApiService ?? false,
           fallbackIp: options.fallback?.ip ?? null,
         },
         // The response carries these in the script; the values themselves are never logged (F10).
@@ -496,28 +545,11 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         status: 'active',
       },
       {
-        $set: {
-          'setup.fetchedAt': now,
-          'setup.fetchedFrom': req.ip,
-          // If no report comes, check this attempt from the server a few times (bounded).
-          'setup.autoVerify': {
-            reason: 'no-report',
-            state: 'scheduled',
-            tries: 0,
-            nextAt: new Date(now.getTime() + NO_REPORT_DELAY_MS),
-          },
-        },
+        $set: { 'setup.fetchedAt': now, 'setup.fetchedFrom': req.ip },
       },
       { returnDocument: 'after' },
     );
     if (!n?.setup) throw gone();
-    if (n.setup.attemptId)
-      await this.nas
-        .raw()
-        .updateOne(
-          { _id: n._id, 'setup.attemptId': n.setup.attemptId },
-          { $set: { 'setup.autoVerify.attemptId': n.setup.attemptId } },
-        );
     const apiPassword = n.setup.pendingApi
       ? this.crypto.decrypt(n.setup.pendingApi.password, apiAad(n._id))
       : null;
@@ -549,9 +581,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       .split(',')
       .map((x) => x.trim())
       .filter((x) => SECTIONS.test(x));
+    // The TCP peer is the reverse proxy when there is one; req.ip is the forwarded client only when that proxy is in
+    // TRUST_PROXY. Neither is the RADIUS source: nothing here suggests changing the NAS address (CHR-009).
+    const httpPeer = req.socket.remoteAddress ?? req.ip;
+    const proxyUntrusted = req.headers['x-forwarded-for'] !== undefined && req.ip === httpPeer;
     const discovered: NasDiscovered = {
       at: now,
       seenFrom: req.ip,
+      httpPeer,
+      ...(proxyUntrusted ? { proxyUntrusted: true } : {}),
       ...(b.identity ? { identity: b.identity } : {}),
       ...(b.version ? { version: b.version } : {}),
       ...(b.board ? { board: b.board } : {}),
@@ -573,10 +611,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       errors,
     };
     const attemptId = n.setup.attemptId;
+    // The report is evidence that this attempt ran, not that it worked: confirmation needs the config read back (or,
+    // without an API login, a report with no critical errors). See settle() (CHR-012).
     const set: Record<string, unknown> = {
       discovered,
       'setup.reportedAt': now,
-      'setup.completedAt': now,
+      ...(attemptId ? {} : { 'setup.completedAt': now }),
       'setup.errors': errors,
       ...(attemptId
         ? {
@@ -628,7 +668,9 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       },
       after: {
         from: req.ip,
+        httpPeer,
         attemptId: attemptId ?? null,
+        critical: criticalErrors(errors),
         version: b.version ?? null,
         board: b.board ?? null,
         natted: b.natted,
@@ -674,17 +716,28 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     let api: CheckResult['api'] = null;
     let apiSkipped: string | null = null;
     let ran: boolean | null = null;
+    let config: CheckResult['config'] = null;
     let transient = false;
     const markIn = (rows: Record<string, string>[] | null) =>
       rows && attemptId ? rows.some((r) => (r.comment ?? '').includes(` a=${attemptId}`)) : null;
+    // Read-only: the RADIUS entries (this attempt's mark) and what RADIUS service needs (CHR-012).
+    const READS = [['/radius/print'], ['/ppp/aaa/print'], ['/radius/incoming/print']];
+    const readBack = (reads: (Record<string, string>[] | null)[]) => {
+      ran = markIn(reads[0] ?? null);
+      const host = this.config.radiusTarget.host;
+      if (!host) return;
+      const r = configCheck(
+        { radius: reads[0] ?? null, pppAaa: reads[1] ?? null, incoming: reads[2] ?? null },
+        { radiusIp: host },
+      );
+      config = { ok: !r.mismatches.length && !r.unreadable.length, ...r };
+    };
 
     const usePending = !!pending && managedOrNone;
     if (usePending) {
       const pw = this.crypto.decrypt(pending.password, apiAad(n._id));
-      const c = await this.live.checkAndRead(n, pending.username, pw, this.pendingTransport(n), [
-        '/radius/print',
-      ]);
-      ran = markIn(c.rows);
+      const c = await this.live.checkAndRead(n, pending.username, pw, this.pendingTransport(n), READS);
+      if (c.ok) readBack(c.reads);
       api = { ok: c.ok, message: c.message, step: c.step, saved: false, promoted: false };
       if (c.ok) {
         const next = {
@@ -720,8 +773,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       );
     } else if (n.api?.password && n.api.enabled) {
       const pw = this.crypto.decrypt(n.api.password, apiAad(n._id));
-      const c = await this.live.checkAndRead(n, n.api.username, pw, transport(n.api)!, ['/radius/print']);
-      ran = markIn(c.rows);
+      const c = await this.live.checkAndRead(n, n.api.username, pw, transport(n.api)!, READS);
+      if (c.ok) readBack(c.reads);
       api = { ok: c.ok, message: c.message, step: c.step, saved: false, promoted: false };
       if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls)) {
         const u = await this.nas
@@ -765,14 +818,101 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) } } },
             { session },
           );
-        await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, { coaProbe: true });
+        await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, {
+          coaProbe: true,
+          coaProbeRequestedAt: now,
+        });
       });
     }
-    return { api, apiSkipped, ran, coaProbe: 'queued', transient };
+    return { api, apiSkipped, ran, config, coaProbe: 'queued', transient };
+  }
+
+  /**
+   * Decides this attempt from evidence (CHR-005/012): confirmed only with attempt-specific evidence (its report or its
+   * mark) and the RADIUS-critical config read back matching; without an API login, a report with no critical
+   * errors. A critical section in the report or a readback mismatch fails it. Writes only for the same attempt.
+   */
+  private async settle(
+    n: NasDeviceDoc,
+    r: CheckResult & { transient: boolean },
+    note: (before: Record<string, unknown> | null, after: Record<string, unknown>) => Promise<void> | void,
+  ): Promise<Settled> {
+    const s = n.setup!;
+    const attemptId = s.attemptId;
+    if (!attemptId) return { outcome: 'unconfirmed', message: 'No setup attempt.', retry: false };
+    const now = new Date();
+    const reported = !!s.reportedAt && s.ranAttemptId === attemptId && s.ranEvidence === 'report';
+    const evidence = reported || r.ran === true || s.ranAttemptId === attemptId;
+    const critical = reported ? criticalErrors(s.errors) : [];
+    // Before this attempt ran, what the router has is the previous setup's result: nothing to judge yet.
+    const cfg = evidence ? r.config : null;
+    if (cfg && !cfg.unreadable.length) {
+      const check = { attemptId, at: now, ok: cfg.ok, mismatches: cfg.mismatches };
+      await this.nas
+        .raw()
+        .updateOne({ _id: n._id, 'setup.attemptId': attemptId }, { $set: { 'setup.configCheck': check } });
+      if (!cfg.ok) await note(null, { configCheck: { ok: false, mismatches: cfg.mismatches } });
+    }
+    if (critical.length)
+      return {
+        outcome: 'failed',
+        message: `The setup failed on the router in: ${critical.join(', ')}. RADIUS service there is not as configured; fix it and run the setup again.`,
+        retry: false,
+      };
+    if (cfg?.mismatches.length)
+      return {
+        outcome: 'failed',
+        message: `The router does not have the settings the setup made: ${cfg.mismatches.join(', ')}. Something on the router changed them; check, then run the setup again.`,
+        retry: false,
+      };
+    if (cfg?.unreadable.length)
+      return {
+        outcome: 'unconfirmed',
+        message: `Could not read ${cfg.unreadable.join(', ')} from the router.`,
+        retry: true,
+      };
+    const confirm = async (how: string) => {
+      const u = await this.nas
+        .raw()
+        .updateOne(
+          { _id: n._id, 'setup.attemptId': attemptId },
+          { $set: { 'setup.completedAt': now, updatedAt: now } },
+        );
+      if (u.modifiedCount === 1) await note(null, { confirmed: how });
+    };
+    if (cfg && evidence) {
+      await confirm('config read back');
+      return {
+        outcome: 'confirmed',
+        message: 'Confirmed: RADIUS entry, PPP AAA and CoA settings read back from the router.',
+        retry: false,
+      };
+    }
+    if (r.config && !evidence)
+      return {
+        outcome: 'unconfirmed',
+        message: 'No report and no mark of this attempt on the router yet.',
+        retry: true,
+      };
+    if (!r.api && reported) {
+      await confirm('report (no API login)');
+      return {
+        outcome: 'confirmed',
+        message: 'Confirmed by the router’s report only (no API login to read the settings back).',
+        retry: false,
+      };
+    }
+    if (!r.api)
+      return {
+        outcome: 'unconfirmed',
+        message: `No report yet, and the panel cannot check the router: ${r.apiSkipped ?? 'no API login'}`,
+        retry: !reported,
+      };
+    return { outcome: 'unconfirmed', message: r.api.message, retry: r.transient || !evidence };
   }
 
   /** Re-test (POST, nas.write, audited, once a minute per router): troubleshooting, not an onboarding step. */
-  async verify(ctx: AuthContext, id: ObjectId): Promise<CheckResult> {
+  async verify(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof verifyView>> {
     const n0 = await this.nas.doc(ctx, id, 'manage');
     const now = new Date();
     const n = await this.nas.raw().findOneAndUpdate(
@@ -796,21 +936,29 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         undefined,
         { 'retry-after': '60' },
       );
-    const r = await this.check(n, {
-      enqueueCoa: true,
-      note: (before, after) => {
-        noteChange({ ...(before ? { before } : {}), after, entityId: n._id });
-      },
-    });
+    const note = (before: Record<string, unknown> | null, after: Record<string, unknown>) => {
+      noteChange({ ...(before ? { before } : {}), after, entityId: n._id });
+    };
+    const r = await this.check(n, { enqueueCoa: true, note });
+    const settled = n.setup?.attemptId ? await this.settle(n, r, note) : null;
     noteChange({
       after: {
         coaProbe: 'queued',
         ran: r.ran,
         api: r.api ? { ok: r.api.ok, saved: r.api.saved } : r.apiSkipped,
+        config: r.config ? { ok: r.config.ok, mismatches: r.config.mismatches } : null,
+        outcome: settled?.outcome ?? null,
       },
       entityId: n._id,
     });
-    return { api: r.api, apiSkipped: r.apiSkipped, ran: r.ran, coaProbe: r.coaProbe };
+    return {
+      api: r.api,
+      apiSkipped: r.apiSkipped,
+      ran: r.ran,
+      config: r.config,
+      confirmed: settled?.outcome === 'confirmed' || confirmedThis(n.setup),
+      coaProbe: r.coaProbe,
+    };
   }
 
   private ticking = false;
@@ -883,35 +1031,35 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         after: { attemptId, ...after },
       });
     let r: (CheckResult & { transient: boolean }) | null = null;
-    let message: string;
+    let settled: Settled;
     try {
       // One test CoA per attempt; Re-test can send more.
       r = await this.check(n, { enqueueCoa: n.coaProbe?.attemptId !== attemptId, note: record });
-      message = r.api ? r.api.message : (r.apiSkipped ?? '');
+      settled = await this.settle(n, r, record);
     } catch (e) {
-      message = e instanceof Error ? e.message : String(e);
+      settled = { outcome: 'unconfirmed', message: e instanceof Error ? e.message : String(e), retry: true };
     }
-    const apiOk = !r?.api || r.api.ok;
-    const ranKnown = job.reason === 'report' || r?.ran === true;
-    const finished = apiOk && ranKnown;
     const userFailed = n.setup?.errors?.includes('api-user') ?? false;
     const retry =
-      !finished && job.tries < AUTO_TRIES && !userFailed && (r === null || r.transient || !ranKnown);
+      settled.outcome === 'unconfirmed' && settled.retry && job.tries < AUTO_TRIES[job.reason] && !userFailed;
     const backoff = AUTO_BACKOFF_MS[job.reason];
-    const next = finished
-      ? { state: 'done', message }
-      : retry
-        ? {
-            state: 'scheduled',
-            message,
-            nextAt: new Date(Date.now() + backoff[Math.min(job.tries - 1, backoff.length - 1)]!),
-          }
-        : {
-            state: 'failed',
-            message: userFailed
-              ? 'The API user section failed on the router; fix it and run the setup again.'
-              : message,
-          };
+    const message = settled.message;
+    const next =
+      settled.outcome === 'confirmed'
+        ? { state: 'done', message }
+        : retry
+          ? {
+              state: 'scheduled',
+              message,
+              nextAt: new Date(Date.now() + backoff[Math.min(job.tries - 1, backoff.length - 1)]!),
+            }
+          : {
+              state: 'failed',
+              message:
+                userFailed && settled.outcome === 'unconfirmed'
+                  ? 'The API user section failed on the router; fix it and run the setup again.'
+                  : message,
+            };
     const now = new Date();
     // Only this claim of this attempt may write: a newer attempt or a reclaim wins (stale guard).
     await this.nas.raw().updateOne(
@@ -927,7 +1075,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       },
     );
     if (next.state !== 'scheduled')
-      await record(null, { result: next.state, api: r?.api?.ok ?? null, ran: r?.ran ?? null });
+      await record(null, {
+        result: next.state,
+        outcome: settled.outcome,
+        api: r?.api?.ok ?? null,
+        ran: r?.ran ?? null,
+        config: r?.config ? { ok: r.config.ok, mismatches: r.config.mismatches } : null,
+      });
   }
 
   private async radiusStep(n: NasDeviceDoc): Promise<{ step: Step; warnings: string[] }> {
@@ -950,7 +1104,9 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       const since = completedAt(n.setup);
       badSecret = !!bad && (!since || bad > since) && (!lastAuth || bad > lastAuth);
       suspect = !!h?.suspectSecret;
-      const from = n.discovered?.seenFrom;
+      // A different HTTP client address alone proves nothing (proxy, other WAN): only RADIUS packets from that
+      // address, unknown to Radius, point at the wrong NAS IP. An untrusted proxy's address is never a candidate.
+      const from = n.discovered?.proxyUntrusted ? undefined : n.discovered?.seenFrom;
       if (!last && from && from !== n.ip) {
         const r = await this.sessions
           .db()
@@ -991,13 +1147,14 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         step: { key: 'radius', state: 'ok', label, detail: `Last packet ${last.toISOString()}` },
         warnings,
       };
+    // Passive: nothing to check or do until a customer connects (CHR-010).
     return {
       step: {
         key: 'radius',
-        state: completedAt(n.setup) ? 'pending' : 'skip',
+        state: completedAt(n.setup) ? 'waiting' : 'skip',
         label,
         detail: completedAt(n.setup)
-          ? 'Waiting for the first login or accounting packet (a customer connecting).'
+          ? 'Waiting for the first customer login or accounting packet. No action needed; this updates when traffic arrives.'
           : null,
       },
       warnings,
@@ -1021,7 +1178,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       };
     if (!n.api.enabled) return { key: 'api', state: 'skip', label, detail: 'Live graphs are turned off.' };
     const h = n.apiHealth;
-    const how = n.api.tls ? 'api-ssl (encrypted, router identity not verified)' : 'api (unencrypted)';
+    const pinned = n.api.tls && this.live.pinFor(n)?.port === n.api.port;
+    const how = n.api.tls
+      ? pinned
+        ? 'api-ssl (encrypted, certificate pinned from the setup)'
+        : 'api-ssl (encrypted, router identity not verified)'
+      : 'api (unencrypted)';
+    // A result from before this attempt says nothing about it (CHR-005).
+    const old =
+      n.setup?.issuedAt && h && h.at < n.setup.issuedAt ? ' (checked before the current setup attempt)' : '';
     if (!h)
       return {
         key: 'api',
@@ -1029,13 +1194,21 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         label,
         detail: `Not tested yet. Saved: ${how} on port ${n.api.port}.`,
       };
-    if (h.ok) return { key: 'api', state: 'ok', label, detail: `Connected via ${how} on port ${n.api.port}` };
-    return { key: 'api', state: 'fail', label, detail: h.message ?? 'The router API did not answer' };
+    if (h.ok)
+      return { key: 'api', state: 'ok', label, detail: `Connected via ${how} on port ${n.api.port}${old}` };
+    return {
+      key: 'api',
+      state: 'fail',
+      label,
+      detail: `${h.message ?? 'The router API did not answer'}${old}`,
+    };
   }
 
   /** Real CoA results (coa_log) and the last test CoA; connectivity is reported apart from outcome (F2). */
   private async coaStep(n: NasDeviceDoc): Promise<{ step: Step; coa: z.output<typeof statusView>['coa'] }> {
     const label = 'Router answers disconnect / speed-change requests';
+    // Results from before the current attempt do not vouch for it (CHR-005).
+    const since = Math.max(Date.now() - 7 * 86_400_000, n.setup?.issuedAt.getTime() ?? 0);
     const logs = n.ip
       ? await this.mongo.db
           .collection<CoaLogDoc>('coa_log')
@@ -1043,7 +1216,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             {
               tenantId: n.tenantId,
               nasIp: n.ip,
-              createdAt: { $gt: new Date(Date.now() - 7 * 86_400_000) },
+              createdAt: { $gt: new Date(since) },
               result: { $in: ['ack', 'nak', 'timeout'] },
             },
             { projection: { result: 1, createdAt: 1, errorCause: 1 } },
@@ -1052,7 +1225,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           .limit(20)
           .toArray()
       : [];
-    const p = n.coaProbe;
+    const p =
+      n.coaProbe && (!n.setup?.attemptId || n.coaProbe.attemptId === n.setup.attemptId)
+        ? n.coaProbe
+        : undefined;
     const probe: z.output<typeof statusView>['coa']['probe'] = !p
       ? 'none'
       : p.at && p.at >= p.requestedAt
@@ -1152,6 +1328,14 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             fetchedAt: s.fetchedAt?.toISOString() ?? null,
             reportedAt: s.reportedAt?.toISOString() ?? null,
             errors: s.errors ?? [],
+            configCheck:
+              s.configCheck && s.configCheck.attemptId === s.attemptId
+                ? {
+                    at: s.configCheck.at.toISOString(),
+                    ok: s.configCheck.ok,
+                    mismatches: s.configCheck.mismatches,
+                  }
+                : null,
             verification: av
               ? {
                   state: av.state,
@@ -1171,23 +1355,59 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           label,
           detail: 'Not set up from the panel (configured by hand, or not yet).',
         };
+      const active = av?.state === 'scheduled' || av?.state === 'running';
+      const soft = attempt.errors.filter((x) => !criticalErrors([x]).length);
+      const softNote = soft.length
+        ? ` Sections with errors (they kept their previous config): ${soft.join(', ')}.`
+        : '';
       switch (attempt.state) {
+        case 'confirmed':
+          return {
+            key: 'script',
+            state: soft.length ? 'warn' : 'ok',
+            label,
+            detail: attempt.reportedAt
+              ? `Reported back and confirmed${attempt.configCheck ? ': RADIUS settings read back from the router' : ' by the report (no API login to read settings back)'}.${softNote}`
+              : `Confirmed over the API: this attempt’s RADIUS settings are on the router. No report arrived (the router may not trust the panel’s certificate), so sections other than RADIUS, PPP AAA and CoA are unconfirmed.${softNote}`,
+          };
+        case 'failed': {
+          const crit = criticalErrors(attempt.errors);
+          const mm = attempt.configCheck && !attempt.configCheck.ok ? attempt.configCheck.mismatches : [];
+          return {
+            key: 'script',
+            state: 'fail',
+            label,
+            detail: [
+              crit.length ? `Failed on the router in: ${crit.join(', ')}.` : '',
+              mm.length ? `Settings read back from the router do not match: ${mm.join(', ')}.` : '',
+              'RADIUS service on this router is not as the setup configures it: fix it and run the setup again.',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          };
+        }
         case 'reported':
-          return attempt.errors.length
+          return active
             ? {
+                key: 'script',
+                state: 'pending',
+                label,
+                detail: `Reported back; the panel is reading the RADIUS settings back from the router.${softNote}`,
+              }
+            : {
                 key: 'script',
                 state: 'warn',
                 label,
-                detail: `Ran with errors in: ${attempt.errors.join(', ')}. Those parts kept their previous config; fix and run again.`,
-              }
-            : { key: 'script', state: 'ok', label, detail: `Reported back ${attempt.reportedAt}` };
+                detail: `Reported back, but not confirmed on the router: ${av?.message ?? 'the settings could not be read back'}. Re-test once the panel can reach the router API.${softNote}`,
+              };
         case 'ran':
           return {
             key: 'script',
-            state: 'warn',
+            state: active ? 'pending' : 'warn',
             label,
-            detail:
-              'This attempt’s RADIUS entries are on the router (read back over the API), but no report arrived, so the other sections are unconfirmed.',
+            detail: active
+              ? 'This attempt’s RADIUS entries are on the router; the panel is reading the rest back.'
+              : `This attempt’s RADIUS entries are on the router, but its settings were not confirmed: ${av?.message ?? 'Re-test'}.`,
           };
         case 'downloaded':
           return {
@@ -1246,13 +1466,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       warnings.push(
         `${n.ip} is not an address on the router (it is behind NAT). Radius identifies it by the address packets arrive from: keep the panel IP equal to that public address.`,
       );
-    if (d && d.seenFrom !== n.ip && !d.natted)
+    if (d?.proxyUntrusted)
       warnings.push(
-        `The router reached the panel from ${d.seenFrom}, not ${n.ip}. If Radius stays silent, that is the address to register.`,
+        `The router’s report reached this server through a proxy (${d.httpPeer ?? d.seenFrom}) that is not in TRUST_PROXY, so the router’s own address is unknown. Add the proxy to TRUST_PROXY. Radius identifies routers by the source of RADIUS packets, not by this address.`,
       );
-    if (d?.api.openToAll && !d.api.disabled)
+    if (d?.api.openToAll && !d.api.disabled && !s?.options.restrictApiService)
       warnings.push(
-        'The router’s api service is open to every address (Available From is empty); the setup did not change that. Only the panel’s own login is limited to the panel’s IPs. Consider restricting the service.',
+        'The router’s api service is open to every address (Available From is empty); the setup did not change that. Only the panel’s own login is limited to the panel’s IPs, and the firewall rules the setup adds only let the panel in (nothing is blocked). To limit the service, tick “Limit the router API to the panel” and run the setup again.',
       );
     const e = this.egress.peek();
     if (e?.ip && !this.coaSources().includes(e.ip))
@@ -1271,17 +1491,18 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           `Plans use IP pool${missing.length > 1 ? 's' : ''} ${missing.slice(0, 5).join(', ')} that ${missing.length > 1 ? 'are' : 'is'} not on this router; customers on ${missing.length > 1 ? 'them' : 'it'} get no address here.`,
         );
     }
-    // Complete needs the configuration confirmed (a report), not only connectivity or RADIUS traffic.
-    const done =
+    // Configured: this attempt confirmed on the router (management onboarding). Done: also RADIUS traffic seen.
+    const configured =
       !!done0 &&
       steps.find((x) => x.key === 'script')?.state === 'ok' &&
-      steps.find((x) => x.key === 'radius')?.state === 'ok' &&
       !steps.some((x) => x.state === 'fail');
+    const done = configured && steps.find((x) => x.key === 'radius')?.state === 'ok';
     const o = s?.options;
     return {
       steps,
       warnings,
       done,
+      configured,
       waiting:
         (active && astate !== 'ran') ||
         av?.state === 'scheduled' ||
@@ -1298,6 +1519,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             version: d.version ?? null,
             board: d.board ?? null,
             seenFrom: d.seenFrom,
+            httpPeer: d.httpPeer ?? null,
+            proxyUntrusted: d.proxyUntrusted ?? false,
             pools: d.pools,
             hotspotProfiles: d.hotspotProfiles,
             dhcpServers: d.dhcpServers,
@@ -1313,6 +1536,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         createApiUser: o?.createApiUser ?? true,
         apiTls: o?.apiTls ?? true,
         allowPlainApi: o?.allowPlainApi ?? (n.api?.enabled === true && n.api.tls === false),
+        restrictApiService: o?.restrictApiService ?? false,
         fallbackIp: o?.fallback?.ip ?? null,
       },
     };

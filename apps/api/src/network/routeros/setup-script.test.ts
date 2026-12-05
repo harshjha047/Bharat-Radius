@@ -71,9 +71,14 @@ describe('router setup script', () => {
   });
 
   it('one-line command verifies the certificate, and deletes the file even when the import fails (F8)', () => {
-    expect(oneLineCommand('https://x/api/v1/nas-setup/abc')).toBe(
-      '/tool fetch url="https://x/api/v1/nas-setup/abc" check-certificate=yes-without-crl dst-path=isp-radius-setup.rsc; :delay 2s; :do { /import file-name=isp-radius-setup.rsc } on-error={ :put "isp-radius: setup failed, see above" }; /file remove isp-radius-setup.rsc',
-    );
+    const c = oneLineCommand('https://x/api/v1/nas-setup/abc');
+    expect(
+      c.startsWith(
+        '{ /tool fetch url="https://x/api/v1/nas-setup/abc" check-certificate=yes-without-crl dst-path=isp-radius-setup.rsc; :delay 2s; ',
+      ),
+    ).toBe(true);
+    expect(c.endsWith('; /file remove isp-radius-setup.rsc }')).toBe(true);
+    expect(c.match(/; \/file remove isp-radius-setup\.rsc/g)).toHaveLength(1);
   });
 
   it('checks every address before the first change, and adds before it removes (F3)', () => {
@@ -196,19 +201,19 @@ describe('CHR round 2', () => {
     // the only removals: a fresh unready server cert of this run, and our unused older server certs
     const removes = body(s).match(/\/certificate remove[^\n]*/g) ?? [];
     expect(removes).toEqual(['/certificate remove [find where name=$srvName]', '/certificate remove $c }']);
-    expect(s).toContain(':if (![$inUse $nm]) do={ /certificate remove $c }');
+    expect(s).toContain(':if (![$inUse $nm $major]) do={ /certificate remove $c }');
     // an unusable CA is never removed; a new one is created next to it
     expect(s).toContain('an unusable CA is never removed');
     // dependency check: unreadable menus count as "in use"
     expect(s).toContain('} on-error={ :set used true }');
     // a marker is required when apiTls
-    expect(s).toContain(':if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :error');
+    expect(s).toContain(':if ($apiTls && ([:len $certMarker] < 8 || [:len $certSuffix] < 4)) do={ :put');
   });
 
   it('CHR-003: the remove script only removes our certificates nobody uses; a CA only when nothing it issued is left', () => {
     const r = renderRemoveScript();
     expect(r).toContain(
-      ':if ([$inUse $nm]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }',
+      ':if ([$inUse $nm $major]) do={ :put "certificate $nm is still in use (api-ssl?): kept" } else={ /certificate remove $c }',
     );
     expect(r).toContain(':if ($x != $c && [:tostr [/certificate get $x ca]] = $nm) do={ :set issued true }');
     expect(r).toContain('} on-error={ :set issued true }');
@@ -227,9 +232,9 @@ describe('CHR round 2', () => {
   });
 
   it('manual upload: import, then delete the file whatever happened; leftover cleanup command', () => {
-    expect(importCommand()).toBe(
-      ':do { /import file-name=isp-radius-setup.rsc } on-error={ :put "isp-radius: setup failed, see above" }; /file remove isp-radius-setup.rsc',
-    );
+    const c = importCommand();
+    expect(c.startsWith('{ :local ok false; ')).toBe(true);
+    expect(c.endsWith('; /file remove isp-radius-setup.rsc }')).toBe(true);
     expect(LEFTOVER_CLEANUP).toBe('/file remove [find where name~"isp-radius-setup"]');
   });
 
@@ -245,5 +250,125 @@ describe('CHR round 2', () => {
     expect(linkWarnings('https://panel.lan')[0]).toMatch(/needs a route/);
     expect(linkWarnings('https://10.20.0.5')[0]).not.toMatch(/router itself|unreachable/);
     expect(linkWarnings('https://bharatradius.com')).toEqual([]);
+  });
+});
+
+/** RouterOS source with string literals and comments blanked: what the parser compiles at import time. */
+const code = (s: string) => s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/^\s*#.*$/gm, '');
+
+describe('CHR round 3', () => {
+  const scripts = () => ({ setup: tls({ reportUrl: 'https://x/r' }), remove: renderRemoveScript() });
+
+  it('CHR-007: version-specific SSTP / OpenVPN reads are compiled at run time, never parsed at import', () => {
+    for (const [name, s] of Object.entries(scripts())) {
+      const c = code(s);
+      // v7 rejects `ovpn-server server get certificate` (several servers), v6 rejects `find` there: neither form may
+      // reach the import-time parser, in either branch.
+      expect(c, name).not.toMatch(/ovpn-server server/);
+      expect(c, name).not.toMatch(/sstp-server server/);
+      expect(s, name).toContain(':local f [:parse $code]');
+      expect(s, name).toContain(':if ([$f n=$n]) do={ :set used true }');
+      // the v7 form only on v7 (the decision is at run time, the parse too)
+      expect(s, name).toContain(
+        ':if ($2 >= 7) do={ :set ovpn ":local u false; :foreach i in=[/interface ovpn-server server find] do={',
+      );
+      // variables inside the code strings are escaped: resolved when the code runs, not when the string is made
+      expect(s, name).toContain('get certificate]] = \\$n)"');
+      expect(s, name).not.toMatch(/get certificate\]\] = \$n\)"/);
+      // a parse or read failure keeps the certificate
+      expect(s, name).toContain('} on-error={ :set used true }');
+    }
+    expect(scripts().remove).toContain(':local major [:tonum [:pick [/system resource get version] 0 1]]');
+  });
+
+  it('CHR-006: the bootstrap shows RouterOS’ reason on v7.13+, v6 / older v7 get a hint, the file always goes', () => {
+    const c = oneLineCommand('https://x/api/v1/nas-setup/abc');
+    // :onerror exists from 7.13: it is only inside a string compiled at run time
+    expect(code(c)).not.toContain(':onerror');
+    expect(c).toContain(
+      '[[:parse ":onerror e in={ /import file-name=isp-radius-setup.rsc } do={ :put (\\"isp-radius: setup FAILED: \\" . \\$e) }"]]',
+    );
+    expect(c).toContain('RouterOS v6 does not show the reason here');
+    // braces balance outside strings
+    expect(code(c).split('{').length).toBe(code(c).split('}').length);
+    // validation messages are printed before the script stops
+    expect(tls()).toContain(
+      ':put "isp-radius: radiusIp $radiusIp is not an IPv4 address; nothing changed"; :error',
+    );
+  });
+
+  it('diagnostics never print secrets, passwords or the report URL (token)', () => {
+    const s = tls({
+      reportUrl: 'https://x/api/v1/nas-setup/TOKEN/report',
+      apiUser: 'isp-radius-api',
+      apiPassword: 'pw',
+    });
+    const puts = s.split('\n').filter((l) => l.includes(':put'));
+    expect(puts.length).toBeGreaterThan(10);
+    for (const l of puts)
+      expect(l).not.toMatch(/\$(radiusSecret|apiPassword|fallbackSecret|reportUrl|json)\b/);
+    for (const c of [oneLineCommand('https://x/api/v1/nas-setup/TOKEN'), importCommand()])
+      expect(c.match(/:put[^;]*/g)!.join(' ')).not.toContain('TOKEN');
+  });
+
+  it('CHR-012: PPP AAA is read back after it is set, and a final readback runs before the report', () => {
+    const s = tls({ reportUrl: 'https://x/r' });
+    const at = (x: string) => {
+      const i = s.indexOf(x);
+      expect(i, x).toBeGreaterThan(0);
+      return i;
+    };
+    const set = at('/ppp aaa set use-radius=yes accounting=yes interim-update=5m');
+    const read = at(':local ur [/ppp aaa get use-radius]');
+    const mismatch = at(':set errors ($errors . "ppp-aaa-mismatch,")');
+    const finalPpp = at(':set errors ($errors . "final-ppp,")');
+    at(':set errors ($errors . "final-radius,")');
+    at(':set errors ($errors . "final-coa,")');
+    const report = at('/tool fetch url=$reportUrl');
+    expect(set < read && read < mismatch && mismatch < finalPpp && finalPpp < report).toBe(true);
+    expect(s).toContain('isp-radius: PPP AAA did not take: use-radius=$ur accounting=$ac interim-update=$iu');
+  });
+
+  it('CHR-013: the report checks the panel’s certificate (no insecure callback)', () => {
+    const s = tls({ reportUrl: 'https://x/r' });
+    expect(s).toContain('/tool fetch url=$reportUrl check-certificate=yes-without-crl http-method=post');
+    expect(s.match(/\/tool fetch/g)).toHaveLength(1);
+  });
+
+  it('CHR-008: a certificate is usable only when every property was read: expiry, key, fingerprint, key usage, issuer', () => {
+    const s = tls();
+    const fn = s.slice(s.indexOf(':local certOk do={'), s.indexOf('# used by any service'));
+    expect(fn).toContain(':local exp "unknown"');
+    expect(fn).toContain('$exp = "false"');
+    expect(fn).toContain(':local ok false');
+    // an unreadable expiry is never treated as "not expired"
+    expect(fn).not.toMatch(/on-error=\{ *:set (exp "false"|ok true)/);
+    // reuse of our server certificate also needs a usable issuing CA of ours
+    expect(s).toContain(':if (!$caOk) do={ :set usable false }');
+    expect(s).toContain('[:tostr [/certificate get $c issuer]] $caCn');
+  });
+
+  it('CHR-003: the working certificate stays assigned until the new one is signed, checked and assigned', () => {
+    const s = tls();
+    const i = (x: string) => s.indexOf(x);
+    expect(i('/ip service set $ssl certificate=$srvName')).toBeGreaterThan(i(':if (!$ready) do={'));
+    // cleanup runs after the assignment and skips the assigned one and anything in use
+    expect(i(':set stage "cleanup"')).toBeGreaterThan(i(':set keep $srvName'));
+    expect(s).toContain(':if ([:pick $nm 0 [:len $srvPre]] = $srvPre && $nm != $keep) do={');
+  });
+
+  it('CHR-014: API services open to everyone are limited only on opt-in; existing address lists are extended', () => {
+    expect(tls()).toContain(':local restrictApi false');
+    expect(tls({ restrictApiService: true })).toContain(':local restrictApi true');
+    const s = tls();
+    expect(s).toContain(':if ([:len $cur] = 0 && $restrictApi) do={');
+    expect(s).toContain('/ip service set [find name=$svc] address=$apiAllow');
+    // an operator list is kept and the panel IPs appended
+    expect(s).toContain(':if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }');
+    // no drop rule for the API ports (the only drop is the existing CoA one on UDP 3799)
+    for (const l of code(s)
+      .split('\n')
+      .filter((x) => x.includes('action=drop')))
+      expect(l).toContain('dst-port=3799');
   });
 });

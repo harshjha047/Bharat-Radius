@@ -3,6 +3,13 @@ import { RouterOsConnection, RouterOsError, type RouterOsErrorKind, type RouterO
 export interface Transport {
   port: number;
   tls: boolean;
+  /** TLS: expected certificate fingerprint (see RouterOsTarget.pin). */
+  pin?: string;
+}
+
+/** Puts the pin on the TLS candidates for the pinned port. */
+export function withPin(list: Transport[], pin: { port: number; fingerprint: string } | null): Transport[] {
+  return pin ? list.map((t) => (t.tls && t.port === pin.port ? { ...t, pin: pin.fingerprint } : t)) : list;
 }
 
 export interface Attempt extends Transport {
@@ -59,15 +66,16 @@ export async function probe(
   let ok: ProbeResult['ok'] = null;
   const attempts = settled.map((r, i): Attempt => {
     const t = list[i]!;
+    const tp = { port: t.port, tls: t.tls };
     if (r.status === 'fulfilled') {
       if (ok) r.value.close();
       else ok = { ...t, conn: r.value };
-      return { ...t, kind: 'ok', message: 'connected' };
+      return { ...tp, kind: 'ok', message: 'connected' };
     }
     const e = r.reason as unknown;
     return e instanceof RouterOsError
-      ? { ...t, kind: e.kind, message: e.message }
-      : { ...t, kind: 'offline', message: e instanceof Error ? e.message : String(e) };
+      ? { ...tp, kind: e.kind, message: e.message }
+      : { ...tp, kind: 'offline', message: e instanceof Error ? e.message : String(e) };
   });
   return { ok, attempts };
 }
