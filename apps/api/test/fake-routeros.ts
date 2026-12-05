@@ -1,8 +1,25 @@
 import net from 'node:net';
 import { SentenceReader, encodeSentence } from '../src/network/routeros/client.js';
 
-/** RouterOS API stand-in for integration tests (user api / secret). */
-export function fakeRouterOs() {
+/** RouterOS API stand-in for integration tests (password "secret" unless given; /radius comments for setup marks). */
+export function fakeRouterOs(
+  opts: {
+    password?: string;
+    radiusComments?: string[];
+    host?: string;
+    /** /ppp aaa as the router prints it (default: what the setup sets). */
+    pppAaa?: Record<string, string>;
+    /** /radius incoming accept (default true). */
+    coaAccept?: boolean;
+    /** Other /radius rows (default: none). */
+    radiusRows?: Record<string, string>[];
+    /** /ip firewall filter comments (default: none). */
+    firewallComments?: string[];
+  } = {},
+) {
+  const password = opts.password ?? 'secret';
+  let rows = opts.radiusRows ?? [];
+  let ppp = opts.pppAaa ?? { 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' };
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();
   const server = net.createServer((sock) => {
@@ -12,13 +29,18 @@ export function fakeRouterOs() {
     const send = (w: string[]) => sock.write(encodeSentence(w));
     sock.on('data', (d) => {
       for (const s of reader.push(d)) {
+        const tag = s.find((w) => w.startsWith('.tag='));
+        // Not API words (e.g. a TLS ClientHello from the api-ssl probe): drop the connection like RouterOS does.
+        if (!tag) {
+          sock.destroy();
+          return;
+        }
         calls.push(s);
-        const tag = s.find((w) => w.startsWith('.tag='))!;
         const arg = (k: string) => s.find((w) => w.startsWith(`=${k}=`))?.slice(k.length + 2);
         switch (s[0]) {
           case '/login':
             send(
-              arg('password') === 'secret'
+              arg('password') === password
                 ? ['!done', tag]
                 : ['!trap', '=message=invalid user name or password', tag],
             );
@@ -66,6 +88,24 @@ export function fakeRouterOs() {
             ]);
             send(['!done', tag]);
             break;
+          case '/radius/print':
+            for (const c of opts.radiusComments ?? [])
+              send(['!re', '=address=198.51.100.5', `=comment=${c}`, '=service=ppp', '=disabled=false', tag]);
+            for (const r of rows) send(['!re', ...Object.entries(r).map(([k, v]) => `=${k}=${v}`), tag]);
+            send(['!done', tag]);
+            break;
+          case '/ppp/aaa/print':
+            send(['!re', ...Object.entries(ppp).map(([k, v]) => `=${k}=${v}`), tag]);
+            send(['!done', tag]);
+            break;
+          case '/radius/incoming/print':
+            send(['!re', `=accept=${opts.coaAccept === false ? 'false' : 'true'}`, '=port=3799', tag]);
+            send(['!done', tag]);
+            break;
+          case '/ip/firewall/filter/print':
+            for (const c of opts.firewallComments ?? []) send(['!re', `=comment=${c}`, tag]);
+            send(['!done', tag]);
+            break;
           case '/ppp/active/print':
             send(['!done', '=ret=7', tag]);
             break;
@@ -75,11 +115,23 @@ export function fakeRouterOs() {
       }
     });
   });
-  return new Promise<{ port: number; calls: string[][]; close: () => Promise<void> }>((resolve) =>
-    server.listen(0, '127.0.0.1', () =>
+  return new Promise<{
+    port: number;
+    calls: string[][];
+    setPppAaa: (v: Record<string, string>) => void;
+    setRadiusRows: (v: Record<string, string>[]) => void;
+    close: () => Promise<void>;
+  }>((resolve) =>
+    server.listen(0, opts.host ?? '127.0.0.1', () =>
       resolve({
         port: (server.address() as net.AddressInfo).port,
         calls,
+        setPppAaa: (v) => {
+          ppp = v;
+        },
+        setRadiusRows: (v) => {
+          rows = v;
+        },
         // The panel keeps API sessions open (pooled): drop them, else close() waits for them.
         close: () =>
           new Promise((r) => {

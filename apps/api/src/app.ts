@@ -44,7 +44,9 @@ import { FinancialInsightsService } from './reports/insights.js';
 import { ReportsController, ReportsService } from './reports/reports.js';
 import { ComplianceController, ComplianceService } from './compliance/compliance.js';
 import { ComplianceLogs, ComplianceLogsController } from './compliance/logs.js';
+import { EgressService } from './network/egress.js';
 import { RouterLiveController, RouterLiveService } from './network/router-live.js';
+import { RouterSetupController, RouterSetupService } from './network/router-setup.js';
 import { RadiusLogController, RadiusLogService } from './sessions/radius-log.js';
 import { SessionsController, SessionsService } from './sessions/sessions.js';
 import {
@@ -113,6 +115,7 @@ class AppModule {
         SessionsController,
         RadiusLogController,
         RouterLiveController,
+        RouterSetupController,
         ComplianceController,
         ComplianceLogsController,
         AccessLogController,
@@ -153,6 +156,8 @@ class AppModule {
         SessionsService,
         RadiusLogService,
         RouterLiveService,
+        RouterSetupService,
+        EgressService,
         ComplianceService,
         ComplianceLogs,
         SubscriberExcel,
@@ -262,8 +267,12 @@ export async function createApp(
     req.log[level](
       {
         method: req.method,
-        // KYC file links carry a short-lived credential in the query; keep it out of the logs.
-        url: req.url.startsWith('/api/v1/integrations/kyc-file?') ? req.url.split('?')[0] : req.url,
+        // KYC file links and router setup links carry a short-lived credential; keep it out of the logs.
+        url: req.url.startsWith('/api/v1/integrations/kyc-file?')
+          ? req.url.split('?')[0]
+          : req.url.startsWith('/api/v1/nas-setup/')
+            ? req.url.replace(/^\/api\/v1\/nas-setup\/[^/?]+/, '/api/v1/nas-setup/[token]')
+            : req.url,
         status: reply.statusCode,
         ms: Math.round(reply.elapsedTime),
         ip: req.ip,

@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { ObjectId, type Db } from 'mongodb';
 import type pg from 'pg';
 import type { Logger } from 'pino';
-import type { CoaLogDoc, CoaReason, OutboxDoc } from '@isp/db-mongo';
+import type { CoaLogDoc, CoaReason, NasDeviceDoc, OutboxDoc } from '@isp/db-mongo';
 import type { CoaResult, RadiusCoaClient } from '@isp/radius-client';
 
 interface Session {
@@ -28,6 +29,20 @@ const SESSION_SQL = `
 
 export type CoaAction = NonNullable<OutboxDoc['coa']>;
 
+/**
+ * Test CoA asked by any of the settled rows, for the newest request among them (rows queued before the stale guard
+ * carry no time: null, no guard).
+ */
+export function probeOf(rows: Pick<OutboxDoc, 'coaProbe' | 'coaProbeRequestedAt'>[]): {
+  requestedAt: Date | null;
+} | null {
+  const asked = rows.filter((r) => r.coaProbe);
+  if (!asked.length) return null;
+  const times = asked.map((r) => r.coaProbeRequestedAt?.getTime() ?? 0);
+  const latest = Math.max(...times);
+  return { requestedAt: latest > 0 ? new Date(latest) : null };
+}
+
 /** Disconnect beats rate change; the first reason of the strongest action wins. */
 export function strongest(list: (OutboxDoc['coa'] | undefined)[]): CoaAction | undefined {
   const all = list.filter((c): c is CoaAction => !!c);
@@ -45,6 +60,54 @@ export class CoaSender {
     private readonly client: RadiusCoaClient,
     private readonly log: Logger,
   ) {}
+
+  /**
+   * Router setup check: a Disconnect-Request for a session that does not exist. An ACK or NAK is an authenticated
+   * reply (path, firewall and secret work); no customer is affected. Result on nas_devices.coaProbe; never throws.
+   */
+  async probeNas(id: ObjectId, requestedAt: Date | null = null): Promise<void> {
+    const devices = this.db.collection<NasDeviceDoc>('nas_devices');
+    // Superseded by a newer request (new attempt, Re-test): its own row sends the test.
+    if (requestedAt && !(await devices.countDocuments({ _id: id, 'coaProbe.requestedAt': requestedAt })))
+      return;
+    let set: Record<string, unknown>;
+    try {
+      const { rows } = await this.pool.query<{ host: string; secret: string; coa_port: number }>(
+        'SELECT host(nasname) AS host, secret, coa_port FROM nas WHERE external_id = $1',
+        [id.toHexString()],
+      );
+      const n = rows[0];
+      if (!n) set = { 'coaProbe.result': 'error', 'coaProbe.message': 'router not in RADIUS yet' };
+      else {
+        const r = await this.client.disconnect(
+          { host: n.host, port: n.coa_port, secret: n.secret },
+          { userName: 'isp-radius-coa-check', acctSessionId: `isp-check-${randomBytes(6).toString('hex')}` },
+        );
+        set = {
+          'coaProbe.result': r.result,
+          'coaProbe.latencyMs': Math.round(r.latencyMs),
+          ...(r.errorCause !== undefined ? { 'coaProbe.errorCause': r.errorCause } : {}),
+        };
+      }
+    } catch (e) {
+      set = {
+        'coaProbe.result': 'error',
+        'coaProbe.message': (e instanceof Error ? e.message : String(e)).slice(0, 200),
+      };
+    }
+    const unset = Object.fromEntries(
+      ['coaProbe.latencyMs', 'coaProbe.errorCause', 'coaProbe.message']
+        .filter((k) => !(k in set))
+        .map((k) => [k, '' as const]),
+    );
+    await devices
+      // Only the request this test was sent for: a newer request (new attempt, Re-test) is never overwritten (CHR-005).
+      .updateOne(
+        { _id: id, ...(requestedAt ? { 'coaProbe.requestedAt': requestedAt } : {}) },
+        { $set: { ...set, 'coaProbe.at': new Date() }, $unset: unset },
+      )
+      .catch((err: unknown) => this.log.warn({ err }, 'coa probe result not saved'));
+  }
 
   private async record(entry: Omit<CoaLogDoc, '_id' | 'createdAt'>): Promise<void> {
     await this.db.collection('coa_log').insertOne({ ...entry, createdAt: new Date() });

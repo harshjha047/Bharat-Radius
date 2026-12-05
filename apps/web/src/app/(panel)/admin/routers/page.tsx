@@ -10,12 +10,16 @@ import {
   Play,
   Plus,
   ScrollText,
+  SquareTerminal,
   Trash2,
+  TriangleAlert,
+  Unplug,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { RouterForm } from '@/components/router-form';
+import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
@@ -23,6 +27,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/dropdown';
 import { ConfirmDialog, ErrorState, PageHeader, SecretBox } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
 import { api, unwrap } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import type { Nas } from '@/lib/queries';
@@ -30,6 +35,17 @@ import { relTime } from '@/lib/utils';
 
 type Confirm = { kind: 'rotate' | 'delete' | 'disable'; nas: Nas } | null;
 type Target = { instance: 'production' | 'staging'; host: string | null; authPort: number; acctPort: number };
+type Setup = { nas: Nas; reason: 'new' | 'rotated' | 'repair' } | null;
+
+const API_PROBLEM: Record<string, string> = {
+  offline: 'no answer (firewall or address)',
+  portClosed: 'API service off or another port',
+  refused: 'this server is not in the API allow-list',
+  tls: 'api-ssl without a certificate',
+  login: 'login refused',
+  timeout: 'router too slow to answer',
+  closed: 'connection dropped',
+};
 
 /** Where routers must send RADIUS: the panel writes to one instance, and its ports differ (1812 vs 11812). */
 function RadiusTarget({ t }: { t: Target | undefined }) {
@@ -55,15 +71,33 @@ export default function RoutersPage() {
   const reseller = useMe().data?.user.type === 'reseller';
   const logs = (n: Nas) => router.push(`/admin/radius-log?nas=${encodeURIComponent(n.ip)}`);
   const [editing, setEditing] = useState<Nas | 'new' | null>(null);
-  const [secret, setSecret] = useState<{ nas: Nas; value: string; fresh: boolean } | null>(null);
+  const [secret, setSecret] = useState<{ nas: Nas; value: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
+  const [setup, setSetup] = useState<Setup>(null);
+  const [removing, setRemoving] = useState<Nas | null>(null);
+  const [filter, setFilter] = useState<'all' | 'setup'>('all');
 
+  const mounted = useRef(0);
+  useEffect(() => {
+    mounted.current = Date.now();
+  }, []);
   const list = useQuery({
-    queryKey: ['nas', 'all'],
-    queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),
-    // A new or edited router shows "Syncing" until the worker has written it to RADIUS (normally ~1 s).
+    queryKey: ['nas', 'all', filter],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/nas', {
+          params: { query: { limit: 200, ...(filter === 'setup' ? { needsSetup: 'true' as const } : {}) } },
+        }),
+      ),
+    // "Syncing" until the worker has written it to RADIUS (~1 s). A running setup attempt is checked every 15 s for
+    // at most 20 minutes after the page opened (the setup dialog follows its own attempt closely) (F6).
     refetchInterval: (q) =>
-      q.state.data?.items.some((n) => n.status === 'active' && n.radiusId == null) ? 2000 : false,
+      q.state.data?.items.some((n) => n.status === 'active' && n.radiusId == null)
+        ? 2000
+        : q.state.data?.items.some((n) => n.setupState === 'pending') &&
+            Date.now() - mounted.current < 20 * 60_000
+          ? 15_000
+          : false,
   });
   const target = useQuery({
     queryKey: ['radius-target'],
@@ -81,8 +115,9 @@ export default function RoutersPage() {
         : unwrap(api.PATCH('/api/v1/nas/{id}', { ...path(editing as Nas), body: body as never })),
     onSuccess: (n) => {
       void refresh();
+      const created = editing === 'new';
       setEditing(null);
-      if (n.radiusSecret) setSecret({ nas: n, value: n.radiusSecret, fresh: true });
+      if (created) setSetup({ nas: n, reason: 'new' });
       else toast.success('Saved. Our Radius server picks it up within 30 seconds.');
     },
   });
@@ -92,7 +127,7 @@ export default function RoutersPage() {
     onSuccess: (n) => {
       void refresh();
       setConfirm(null);
-      if (n.radiusSecret) setSecret({ nas: n, value: n.radiusSecret, fresh: true });
+      if (n.radiusSecret) setSetup({ nas: n, reason: 'rotated' });
       else
         toast.success(
           n.status === 'disabled' ? 'Disabled. Radius stops answering it within 30 s.' : 'Enabled.',
@@ -109,7 +144,7 @@ export default function RoutersPage() {
   });
   const reveal = useMutation({
     mutationFn: (n: Nas) => unwrap(api.GET('/api/v1/nas/{id}/secret', path(n))).then((r) => ({ n, r })),
-    onSuccess: ({ n, r }) => setSecret({ nas: n, value: r.radiusSecret, fresh: false }),
+    onSuccess: ({ n, r }) => setSecret({ nas: n, value: r.radiusSecret }),
   });
 
   return (
@@ -129,8 +164,24 @@ export default function RoutersPage() {
           ) : null
         }
       />
-      <div className="mb-4">
+      <div className="mb-4 space-y-3">
         <RadiusTarget t={target.data} />
+        {target.data?.egress.listed === false ? (
+          <p className="flex items-start gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              This server now connects out from <code>{target.data.egress.ip}</code>, which is not in
+              ROUTER_API_SOURCE_IPS ({target.data.apiSourceIps.join(', ') || 'empty'}). Routers set up with
+              the old list refuse live graphs: update the setting, then run the setup again on each router.
+            </span>
+          </p>
+        ) : null}
+        <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | 'setup')}>
+          <SegmentedList aria-label="Show routers">
+            <SegmentedTrigger value="all">All</SegmentedTrigger>
+            <SegmentedTrigger value="setup">Needs setup</SegmentedTrigger>
+          </SegmentedList>
+        </Tabs>
       </div>
       {list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -142,9 +193,11 @@ export default function RoutersPage() {
           rowKey={(n) => n.id}
           onRowClick={(n) => router.push(`/admin/routers/${n.id}`)}
           empty={
-            reseller
-              ? 'No routers yet. Add your own, or they appear once your customers connect.'
-              : 'No routers yet.'
+            filter === 'setup'
+              ? 'Every router has been set up from the panel.'
+              : reseller
+                ? 'No routers yet. Add your own, or they appear once your customers connect.'
+                : 'No routers yet.'
           }
           columns={[
             {
@@ -154,7 +207,16 @@ export default function RoutersPage() {
                 <span className="flex items-center gap-2">
                   {n.name}
                   {n.apiEnabled ? (
-                    <Activity className="size-3.5 text-primary" aria-label="Live graphs on" />
+                    n.apiHealth && !n.apiHealth.ok ? (
+                      <Activity
+                        className="size-3.5 text-danger-text"
+                        aria-label={`Live graphs failing: ${API_PROBLEM[n.apiHealth.kind ?? ''] ?? 'router API error'}`}
+                      >
+                        <title>{`Live graphs failing: ${API_PROBLEM[n.apiHealth.kind ?? ''] ?? 'router API error'}`}</title>
+                      </Activity>
+                    ) : (
+                      <Activity className="size-3.5 text-primary" aria-label="Live graphs on" />
+                    )
                   ) : null}
                 </span>
               ),
@@ -184,20 +246,18 @@ export default function RoutersPage() {
             {
               key: 'ros',
               header: 'RouterOS',
-              cell: (n) => (n.routerOsVersion ? `v${n.routerOsVersion}` : '—'),
+              cell: (n) =>
+                n.routerOsBuild
+                  ? n.routerOsBuild.replace(/\s*\(.*\)$/, '')
+                  : n.routerOsVersion
+                    ? `v${n.routerOsVersion}`
+                    : '—',
               hideOnMobile: true,
             },
             {
               key: 'status',
               header: 'Status',
-              cell: (n) =>
-                n.status === 'disabled' ? (
-                  <Badge tone="danger">Disabled</Badge>
-                ) : n.radiusId == null ? (
-                  <Badge title="Waiting for the sync worker">Syncing</Badge>
-                ) : (
-                  <Badge tone="success">Active</Badge>
-                ),
+              cell: (n) => <SetupBadge n={n} />,
             },
             { key: 'seen', header: 'Last heard', cell: (n) => relTime(n.lastSeenAt) },
             {
@@ -220,11 +280,18 @@ export default function RoutersPage() {
                       {write && n.canManage ? (
                         <>
                           <MenuSeparator />
+                          <MenuItem onSelect={() => setSetup({ nas: n, reason: 'repair' })}>
+                            <SquareTerminal />{' '}
+                            {n.setupState === 'done' ? 'Run setup again' : 'Set up on router'}
+                          </MenuItem>
                           <MenuItem onSelect={() => setEditing(n)}>
                             <Pencil /> Edit
                           </MenuItem>
                           <MenuItem onSelect={() => reveal.mutate(n)}>
                             <Eye /> Show Radius secret
+                          </MenuItem>
+                          <MenuItem onSelect={() => setRemoving(n)}>
+                            <Unplug /> Remove from router
                           </MenuItem>
                           <MenuItem onSelect={() => setConfirm({ kind: 'rotate', nas: n })}>
                             <KeyRound /> New secret
@@ -275,45 +342,34 @@ export default function RoutersPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!secret} onOpenChange={(o) => !o && setSecret(null)}>
+      <Dialog open={!!setup} onOpenChange={(o) => !o && setSetup(null)}>
         <DialogContent
-          title={secret?.fresh ? 'Router ready' : 'Radius secret'}
-          description={
-            secret?.fresh
-              ? 'Copy the secret now; it is not shown again.'
-              : 'This view is recorded in the audit log.'
+          wide
+          title={
+            setup?.reason === 'new'
+              ? `${setup.nas.name} added. Set it up on the router`
+              : `Set up ${setup?.nas.name ?? ''} on the router`
           }
         >
+          {setup ? <SetupInstall key={setup.nas.id} id={setup.nas.id} reason={setup.reason} /> : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
+        <DialogContent wide title={`Remove the setup from ${removing?.name ?? ''}`}>
+          {removing ? <RemoveFromRouter id={removing.id} /> : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!secret} onOpenChange={(o) => !o && setSecret(null)}>
+        <DialogContent title="Radius secret" description="This view is recorded in the audit log.">
           {secret ? (
             <div className="space-y-4 text-sm">
               <SecretBox label={`Secret for ${secret.nas.name}`} value={secret.value} />
-              {secret.fresh ? (
-                <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-                  <li>
-                    In <code>setup.rsc</code> set <code>radiusSecret</code> to this secret and{' '}
-                    <code>srcAddress</code> to <code>{secret.nas.ip}</code>
-                    {target.data ? (
-                      <>
-                        , <code>radiusIp</code> to{' '}
-                        <code>{target.data.host ?? 'this server’s public IP'}</code>, <code>authPort</code> to{' '}
-                        <code>{target.data.authPort}</code> and <code>acctPort</code> to{' '}
-                        <code>{target.data.acctPort}</code>
-                        {target.data.apiSourceIps.length ? (
-                          <>
-                            , <code>apiIps</code> to{' '}
-                            <code>{`{${target.data.apiSourceIps.map((ip) => `"${ip}"`).join(';')}}`}</code>
-                          </>
-                        ) : null}
-                      </>
-                    ) : null}
-                    .
-                  </li>
-                  <li>
-                    Upload it to the router and run <code>/import file-name=setup.rsc</code>.
-                  </li>
-                  <li>Radius accepts the router within 30 seconds.</li>
-                </ol>
-              ) : null}
+              <p className="text-muted-foreground">
+                Only needed for a router set up by hand. <strong>Set up on router</strong> fills it in for
+                you.
+              </p>
               <Button className="w-full" onClick={() => setSecret(null)}>
                 Done
               </Button>
@@ -326,7 +382,7 @@ export default function RoutersPage() {
         open={confirm?.kind === 'rotate'}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Generate a new secret?"
-        description="Logins from this router fail until the new secret is set on it."
+        description="Logins from this router fail until it has the new secret. You get a one-line setup to run on it next."
         confirmLabel="New secret"
         destructive
         loading={patch.isPending}

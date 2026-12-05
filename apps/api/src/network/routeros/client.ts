@@ -9,16 +9,32 @@ export interface RouterOsTarget {
   tls: boolean;
   username: string;
   password: string;
+  /**
+   * TLS only: SHA-256 fingerprint (hex) of the api-ssl certificate the setup created, from the router's
+   * certificate-checked report. Another certificate fails with kind 'tls' before the login is sent (CHR-008).
+   */
+  pin?: string;
 }
+
+/** "AB:CD:…" or "abcd…" → "abcd…". */
+export const normalizeFingerprint = (f: string) => f.replace(/[:\s]/g, '').toLowerCase();
 
 export interface RouterOsReply {
   re: Record<string, string>[];
   done: Record<string, string>;
 }
 
+/**
+ * offline: no answer on the port (firewall drop, wrong address, router down) · portClosed: nothing listens there
+ * (service off or another port) · refused: connected, then dropped before login (allow-list) · tls: TLS handshake
+ * failed (plain api port, or api-ssl without a certificate) · login: user/password/policy.
+ */
+export type RouterOsErrorKind =
+  'offline' | 'portClosed' | 'refused' | 'tls' | 'login' | 'timeout' | 'trap' | 'closed';
+
 export class RouterOsError extends Error {
   constructor(
-    readonly kind: 'offline' | 'refused' | 'login' | 'timeout' | 'trap' | 'closed',
+    readonly kind: RouterOsErrorKind,
     message: string,
   ) {
     super(message);
@@ -100,6 +116,23 @@ const refused = (tls: boolean) =>
         : ', or this port is api-ssl (tick Use api-ssl)'),
   );
 
+const TLS_FAILURE = /ssl|tls|handshake|wrong version|EPROTO|alert/i;
+
+function connectError(e: NodeJS.ErrnoException, t: RouterOsTarget): RouterOsError {
+  if (e.code === 'ECONNREFUSED')
+    return new RouterOsError(
+      'portClosed',
+      `Nothing answers on port ${t.port}: the router's ${t.tls ? 'api-ssl' : 'api'} service is off or uses another port`,
+    );
+  if (t.tls && (e.code === 'EPROTO' || TLS_FAILURE.test(`${e.code ?? ''} ${e.message}`)))
+    return new RouterOsError(
+      'tls',
+      `TLS handshake failed on port ${t.port}: it is a plain api port, or api-ssl has no certificate on the router`,
+    );
+  if (e.code === 'ECONNRESET') return refused(t.tls);
+  return new RouterOsError('offline', `Router API unreachable: ${e.message}`);
+}
+
 interface Pending {
   re: Record<string, string>[];
   resolve: (r: RouterOsReply) => void;
@@ -143,21 +176,35 @@ export class RouterOsConnection {
         : net.connect({ host: t.host, port: t.port });
       const timer = setTimeout(() => {
         s.destroy();
-        reject(new RouterOsError('offline', `Router did not answer on API port ${t.port} within 2 s`));
+        reject(
+          new RouterOsError(
+            'offline',
+            `Router did not answer on API port ${t.port} within ${connectTimeoutMs / 1000} s`,
+          ),
+        );
       }, connectTimeoutMs);
       s.once(t.tls ? 'secureConnect' : 'connect', () => {
         clearTimeout(timer);
+        if (t.tls && t.pin) {
+          const got = (s as tls.TLSSocket).getPeerCertificate().fingerprint256;
+          if (!got || normalizeFingerprint(got) !== normalizeFingerprint(t.pin)) {
+            s.destroy();
+            reject(
+              new RouterOsError(
+                'tls',
+                'The router’s api-ssl certificate is not the one the setup created (fingerprint changed). If it was replaced on purpose, run the setup again.',
+              ),
+            );
+            return;
+          }
+        }
         s.setNoDelay(true);
         s.setKeepAlive(true, 30_000);
         resolve(s);
       });
       s.once('error', (e: NodeJS.ErrnoException) => {
         clearTimeout(timer);
-        reject(
-          e.code === 'ECONNRESET'
-            ? refused(t.tls)
-            : new RouterOsError('offline', `Router API unreachable: ${e.message}`),
-        );
+        reject(connectError(e, t));
       });
     });
     const c = new RouterOsConnection(socket);

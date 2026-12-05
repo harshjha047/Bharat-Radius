@@ -1,0 +1,615 @@
+'use client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CircleCheck,
+  CircleMinus,
+  CircleX,
+  Clock,
+  Download,
+  LoaderCircle,
+  SquareTerminal,
+  TriangleAlert,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { CopyButton, Field } from '@/components/ui/misc';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api, errorText, unwrap } from '@/lib/api';
+import { useCan } from '@/lib/auth';
+import { cn } from '@/lib/utils';
+
+type StepState = 'ok' | 'pending' | 'waiting' | 'warn' | 'fail' | 'skip';
+
+export function StepIcon({ state, className }: { state: StepState; className?: string }) {
+  const c = cn('size-4 shrink-0', className);
+  switch (state) {
+    case 'ok':
+      return <CircleCheck className={cn(c, 'text-success-text')} aria-label="Done" />;
+    case 'fail':
+      return <CircleX className={cn(c, 'text-danger-text')} aria-label="Failed" />;
+    case 'warn':
+      return <TriangleAlert className={cn(c, 'text-warning-text')} aria-label="Warning" />;
+    case 'pending':
+      return <LoaderCircle className={cn(c, 'animate-spin text-primary')} aria-label="Checking" />;
+    case 'waiting':
+      // Passive: nothing runs until outside traffic arrives (no spinner, no polling).
+      return <Clock className={cn(c, 'text-muted-foreground')} aria-label="Waiting for traffic" />;
+    default:
+      return <CircleMinus className={cn(c, 'text-muted-foreground')} aria-label="Not set up" />;
+  }
+}
+
+/** A copyable block of RouterOS text (command or script). */
+export function CodeBox({ value, label, rows = 3 }: { value: string; label: string; rows?: number }) {
+  return (
+    <div className="relative rounded-xl border bg-subtle">
+      <textarea
+        readOnly
+        aria-label={label}
+        value={value}
+        rows={rows}
+        onFocus={(e) => e.currentTarget.select()}
+        className="block w-full resize-none bg-transparent p-3 pr-12 font-mono text-xs break-all outline-none"
+      />
+      <div className="absolute top-1 right-1">
+        <CopyButton value={value} label={`Copy ${label.toLowerCase()}`} />
+      </div>
+    </div>
+  );
+}
+
+const POLL_LIMIT_MS = 30 * 60_000;
+
+/**
+ * Polls only while something is expected to change (attempt running, test CoA queued), backing off 3 s → 10 s → 30 s,
+ * and stops after 30 minutes or when the dialog / page closes (F6).
+ */
+const useStatus = (id: string, live: boolean) => {
+  const started = useRef<number | null>(null);
+  useEffect(() => {
+    started.current = live ? Date.now() : null;
+  }, [live]);
+  return useQuery({
+    queryKey: ['nas', id, 'setup-status'],
+    queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/setup/status', { params: { path: { id } } })),
+    refetchInterval: (q) => {
+      if (!live) return false;
+      if (q.state.data && !q.state.data.waiting) return false;
+      const t = started.current === null ? 0 : Date.now() - started.current;
+      return t > POLL_LIMIT_MS ? false : t < 120_000 ? 3000 : t < 600_000 ? 10_000 : 30_000;
+    },
+    refetchIntervalInBackground: false,
+  });
+};
+
+/** Re-test (nas.write): API with the saved / script-made login, and a test CoA from the workers. */
+export function useVerify(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/setup/verify', { params: { path: { id } } })),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['nas', id], exact: false }),
+  });
+}
+
+/** Script ran · Radius hears the router · API reachable · CoA; with what the router reported. */
+export function SetupChecklist({ id, live = false }: { id: string; live?: boolean }) {
+  const can = useCan();
+  const [polling, setPolling] = useState(live);
+  const q = useStatus(id, live || polling);
+  const qc = useQueryClient();
+  const verify = useVerify(id);
+  const reported = q.data?.attempt?.reportedAt ?? null;
+  const adopted = q.data?.attempt?.verification?.state ?? null;
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    // The server verifies on its own after the report; refresh the router's other views when that changes.
+    const key = `${reported}:${adopted}`;
+    if (!reported || key === seen.current) return;
+    seen.current = key;
+    void qc.invalidateQueries({ queryKey: ['nas', id], exact: false });
+  }, [reported, adopted, id, qc]);
+  if (q.isError) return <p className="text-sm text-danger-text">{errorText(q.error)}</p>;
+  if (!q.data) return <Skeleton className="h-40 w-full" />;
+  const s = q.data;
+  const d = s.discovered;
+  return (
+    <div className="space-y-3">
+      <ol className="space-y-2">
+        {s.steps.map((st) => (
+          <li key={st.key} className="flex items-start gap-2.5 text-sm">
+            <StepIcon state={st.state} className="mt-0.5" />
+            <span>
+              <span className={cn('font-medium', st.state === 'skip' && 'text-muted-foreground')}>
+                {st.label}
+              </span>
+              {st.detail ? (
+                <span className="block text-xs text-muted-foreground">
+                  {st.key === 'radius' && st.state === 'ok' && st.detail.startsWith('Last packet ')
+                    ? `Last packet ${new Date(st.detail.slice(12)).toLocaleString()}`
+                    : st.detail}
+                </span>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {s.configured && !s.done ? (
+        <p className="text-sm text-success-text">
+          The router is set up. Radius readiness shows once the first customer connects.
+        </p>
+      ) : null}
+      {s.attempt?.verification && s.attempt.verification.state !== 'done' ? (
+        <p className="text-xs text-muted-foreground">
+          {s.attempt.verification.state === 'failed'
+            ? `Automatic check stopped after ${s.attempt.verification.tries} tries: ${s.attempt.verification.message ?? ''}`
+            : s.attempt.state === 'issued' || s.attempt.state === 'downloaded'
+              ? 'The panel checks the router every few minutes until this setup shows up there (also after a file upload).'
+              : `Checking the router automatically${s.attempt.verification.tries ? ` (try ${s.attempt.verification.tries + 1})` : ''}…`}
+        </p>
+      ) : null}
+      {s.warnings.length ? (
+        <ul className="space-y-1.5 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
+          {s.warnings.map((w) => (
+            <li key={w} className="flex gap-2">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {w}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {d ? (
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {d.identity ? <span>{d.identity}</span> : null}
+          {d.board ? <span>{d.board}</span> : null}
+          {d.version ? <span>RouterOS {d.version}</span> : null}
+          <span>{d.pools.length} IP pools</span>
+          {d.pppoeInterfaces.length ? <span>PPPoE on {d.pppoeInterfaces.join(', ')}</span> : null}
+        </p>
+      ) : null}
+      {can('nas.write') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={verify.isPending}
+            onClick={() => {
+              setPolling(true);
+              verify.mutate();
+            }}
+          >
+            Re-test router
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Troubleshooting only: the panel checks by itself after setup.
+          </span>
+          {verify.error ? <span className="text-xs text-danger-text">{errorText(verify.error)}</span> : null}
+          {verify.data?.api?.promoted ? (
+            <span className="text-xs text-success-text">The login the setup created is now in use.</span>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function NameChoice({
+  label,
+  hint,
+  found,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  found: string[];
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  const [typed, setTyped] = useState(value.filter((v) => !found.includes(v)).join(', '));
+  const toggle = (n: string, on: boolean) => onChange(on ? [...value, n] : value.filter((x) => x !== n));
+  if (found.length)
+    return (
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">{label}</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {found.map((n) => (
+            <label key={n} className="flex items-center gap-2 font-mono text-xs">
+              <input
+                type="checkbox"
+                checked={value.includes(n)}
+                onChange={(e) => toggle(n, e.target.checked)}
+              />
+              {n}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </fieldset>
+    );
+  return (
+    <Field label={label} hint={`${hint} Comma separated; the router reports its list after the first run.`}>
+      <Input
+        value={typed}
+        placeholder="none"
+        onChange={(e) => {
+          setTyped(e.target.value);
+          onChange(
+            e.target.value
+              .split(',')
+              .map((x) => x.trim())
+              .filter(Boolean),
+          );
+        }}
+      />
+    </Field>
+  );
+}
+
+function useCountdown(until: string | undefined) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [until]);
+  if (!until) return null;
+  const left = Math.max(0, new Date(until).getTime() - now);
+  return {
+    left,
+    text: `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`,
+  };
+}
+
+/**
+ * One-line install: options → command to paste into the router terminal → live checklist.
+ * Used right after adding a router, after a new secret, and for "Set up again".
+ */
+export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated' | 'repair' }) {
+  const status = useStatus(id, false);
+  const found = status.data?.discovered;
+  const saved = status.data?.options;
+  const [opts, setOpts] = useState<{
+    hotspotProfiles: string[];
+    dhcpServers: string[];
+    strictExpired: boolean;
+    createApiUser: boolean;
+    apiTls: boolean;
+    allowPlainApi: boolean;
+    restrictApiService: boolean;
+    fallbackIp: string;
+    fallbackSecret: string;
+  } | null>(null);
+  const o = useMemo(
+    () =>
+      opts ?? {
+        hotspotProfiles: saved?.hotspotProfiles ?? [],
+        dhcpServers: saved?.dhcpServers ?? [],
+        strictExpired: saved?.strictExpired ?? false,
+        createApiUser: saved?.createApiUser ?? true,
+        apiTls: saved?.apiTls ?? true,
+        allowPlainApi: saved?.allowPlainApi ?? false,
+        restrictApiService: saved?.restrictApiService ?? false,
+        fallbackIp: saved?.fallbackIp ?? '',
+        fallbackSecret: '',
+      },
+    [opts, saved],
+  );
+  const set = (p: Partial<typeof o>) => setOpts({ ...o, ...p });
+  const fallbackNeedsSecret = !!o.fallbackIp && o.fallbackIp !== saved?.fallbackIp && !o.fallbackSecret;
+  const issue = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/nas/{id}/setup', {
+          params: { path: { id } },
+          body: {
+            hotspotProfiles: o.hotspotProfiles,
+            dhcpServers: o.dhcpServers,
+            strictExpired: o.strictExpired,
+            createApiUser: o.createApiUser,
+            apiTls: o.apiTls,
+            allowPlainApi: o.allowPlainApi,
+            restrictApiService: o.restrictApiService,
+            // Every fallback change is sent; the server keeps the saved secret only for the same IP (F11).
+            ...(o.fallbackIp
+              ? {
+                  fallback: {
+                    ip: o.fallbackIp,
+                    ...(o.fallbackSecret ? { secret: o.fallbackSecret } : {}),
+                    authPort: 1812,
+                    acctPort: 1813,
+                  },
+                }
+              : saved?.fallbackIp
+                ? { fallback: null }
+                : {}),
+          },
+        }),
+      ),
+  });
+  const r = issue.data;
+  const clock = useCountdown(r?.expiresAt);
+  const expired = !!clock && clock.left === 0;
+  const download = () => {
+    if (!r) return;
+    const url = URL.createObjectURL(new Blob([r.script], { type: 'text/plain' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: r.fileName });
+    a.click();
+    // Revoking at once can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  if (r && !expired)
+    return (
+      <div className="space-y-4 text-sm">
+        <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+          <li>
+            On the router open a terminal: Winbox → <strong>New Terminal</strong>, or SSH.
+          </li>
+          <li>
+            Paste this one line and press Enter. The router checks the panel’s certificate, downloads the
+            setup, runs it and deletes the file (also if it fails).
+          </li>
+        </ol>
+        {r.warnings.map((w) => (
+          <p
+            key={w}
+            className="flex gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-warning-text"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {w}
+          </p>
+        ))}
+        <CodeBox value={r.command} label="Command" />
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Works once, for {clock?.text ?? '15:00'}.</span>
+          <Button type="button" variant="ghost" size="sm" onClick={download}>
+            <Download /> “Certificate not trusted”? Get the file
+          </Button>
+        </p>
+        <details className="space-y-2 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">
+            Using the file instead (RouterOS v6, routers without a CA store)
+          </summary>
+          <p className="mt-1">
+            Drag <code>{r.fileName}</code> into Winbox → Files, then run this. It deletes the file whether the
+            import worked or not:
+          </p>
+          <CodeBox value={r.importCommand} label="Import command" rows={2} />
+          <p>
+            A power cut or reboot during the import can leave the file (it holds the Radius secret). Remove
+            leftovers with:
+          </p>
+          <CodeBox value={r.cleanupCommand} label="Cleanup command" rows={1} />
+        </details>
+        <div className="rounded-xl border p-3">
+          <p className="mb-2 flex items-center gap-2 font-medium">
+            <SquareTerminal className="size-4" /> Live check
+          </p>
+          <SetupChecklist id={id} live />
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="space-y-4 text-sm">
+      {reason === 'rotated' ? (
+        <p className="rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-warning-text">
+          Logins from this router fail until it has the new secret. Run the setup on it now.
+        </p>
+      ) : reason === 'new' ? (
+        <p className="text-muted-foreground">
+          The panel fills in the secret, Radius address and ports, and makes a read-only login for live
+          graphs. You paste one line into the router.
+        </p>
+      ) : expired ? (
+        <p className="text-muted-foreground">That command expired. Create a new one.</p>
+      ) : null}
+      <details className="rounded-xl border p-3" open={!!found}>
+        <summary className="cursor-pointer font-medium">Options</summary>
+        <div className="mt-3 space-y-3">
+          <NameChoice
+            label="Hotspot profiles"
+            hint="Hotspot customers log in through Radius on these."
+            found={found?.hotspotProfiles ?? []}
+            value={o.hotspotProfiles}
+            onChange={(v) => set({ hotspotProfiles: v })}
+          />
+          <NameChoice
+            label="DHCP servers for Static IP customers"
+            hint="These hand out leases only to MACs registered as Static IP customers."
+            found={found?.dhcpServers ?? []}
+            value={o.dhcpServers}
+            onChange={(v) => set({ dhcpServers: v })}
+          />
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={o.createApiUser}
+              onChange={(e) => set({ createApiUser: e.target.checked })}
+            />
+            Live graphs: create a read-only login for the panel
+          </label>
+          {o.createApiUser ? (
+            <div className="space-y-2 pl-6">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.apiTls}
+                  onChange={(e) => set({ apiTls: e.target.checked })}
+                />
+                Encrypt it: api-ssl with a self-signed certificate (an existing certificate is kept)
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.allowPlainApi}
+                  onChange={(e) => set({ allowPlainApi: e.target.checked })}
+                />
+                Allow the unencrypted api (password and data readable on the network path)
+              </label>
+              {o.allowPlainApi ? (
+                <p className="text-xs text-warning-text">
+                  Only for routers that cannot run api-ssl. The panel still prefers api-ssl when it works.
+                </p>
+              ) : null}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.restrictApiService}
+                  onChange={(e) => set({ restrictApiService: e.target.checked })}
+                />
+                Limit the router API to the panel (api / api-ssl open to every address get the panel’s IPs
+                only)
+              </label>
+              {o.restrictApiService ? (
+                <p className="text-xs text-warning-text">
+                  Other API tools stop working from other addresses. Services that already have an address
+                  list keep it (the panel’s IPs are added). Winbox and SSH are not changed.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={o.strictExpired}
+              onChange={(e) => set({ strictExpired: e.target.checked })}
+            />
+            Expired customers reach only the pay page (otherwise: slow speed, web opens the pay page)
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              label="Old Radius as fallback (migration)"
+              hint="Answers only when ours does not. Empty = none."
+            >
+              <Input
+                value={o.fallbackIp}
+                placeholder="IP address"
+                inputMode="decimal"
+                onChange={(e) => set({ fallbackIp: e.target.value.trim() })}
+              />
+            </Field>
+            {o.fallbackIp ? (
+              <Field
+                label="Its secret"
+                hint={
+                  saved?.fallbackIp === o.fallbackIp
+                    ? 'Saved. Leave empty to keep it.'
+                    : 'Required for a new IP.'
+                }
+              >
+                <Input
+                  value={o.fallbackSecret}
+                  type="password"
+                  autoComplete="off"
+                  onChange={(e) => set({ fallbackSecret: e.target.value })}
+                />
+              </Field>
+            ) : null}
+          </div>
+        </div>
+      </details>
+      {issue.error ? <p className="text-danger-text">{errorText(issue.error)}</p> : null}
+      <Button
+        className="w-full"
+        loading={issue.isPending}
+        disabled={fallbackNeedsSecret}
+        onClick={() => issue.mutate()}
+      >
+        <SquareTerminal /> Get the install command
+      </Button>
+    </div>
+  );
+}
+
+export function RemoveFromRouter({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ['nas', id, 'remove-script'],
+    queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/setup/remove-script', { params: { path: { id } } })),
+    staleTime: Infinity,
+  });
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted-foreground">
+        Paste into the router terminal. It removes the Radius servers, firewall rules, walled garden and the
+        panel’s login. PPPoE keeps working with local secrets only.
+      </p>
+      {q.data ? (
+        <CodeBox value={q.data.script} label="Remove script" rows={10} />
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
+      {q.isError ? <p className="text-danger-text">{errorText(q.error)}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Router list: how the router works (operational) and, apart from that, the latest setup attempt by evidence. A new
+ * setup link never turns a working router into "Needs setup"; an issued link is not "running" (F6, CHR-005).
+ */
+export function SetupBadge({
+  n,
+}: {
+  n: {
+    status: string;
+    radiusId: number | null;
+    setupCompletedAt: string | null;
+    setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+    lastSeenAt: string | null;
+    apiHealth: { ok: boolean } | null;
+  };
+}) {
+  const op =
+    n.status === 'disabled' ? (
+      <Badge tone="danger">Disabled</Badge>
+    ) : n.radiusId == null ? (
+      <Badge title="Waiting for the sync worker">Syncing</Badge>
+    ) : n.lastSeenAt ? (
+      <Badge tone="success">Active</Badge>
+    ) : n.setupCompletedAt ? (
+      <Badge tone="info" title="Set up; no Radius packet yet">
+        No traffic yet
+      </Badge>
+    ) : n.apiHealth?.ok ? (
+      <Badge tone="info" title="The panel reaches the router, but its setup is not confirmed">
+        Reachable, not confirmed
+      </Badge>
+    ) : (
+      <Badge tone="warning" title="Run the one-line setup on the router">
+        Needs setup
+      </Badge>
+    );
+  const attempt: Record<string, [string, 'info' | 'warning' | 'danger', string] | null> = {
+    none: null,
+    confirmed: null,
+    reported: ['Confirming', 'info', 'Reported back; the panel is reading its settings back from the router'],
+    failed: [
+      'Setup failed',
+      'danger',
+      'A critical part (RADIUS, PPP AAA, CoA) is not as the setup configures it',
+    ],
+    issued: ['Link issued', 'info', 'Not used yet'],
+    downloaded: ['Waiting for router', 'info', 'Downloaded; waiting for its report'],
+    ran: ['Ran, no report', 'warning', 'Its RADIUS entries are on the router; the report never arrived'],
+    expired: n.setupCompletedAt
+      ? null
+      : ['Setup not completed', 'warning', 'The last link was not confirmed'],
+  };
+  const a = n.status === 'disabled' ? null : attempt[n.setupAttempt];
+  return (
+    <span className="flex flex-wrap gap-1">
+      {op}
+      {a ? (
+        <Badge tone={a[1]} title={a[2]}>
+          {a[0]}
+        </Badge>
+      ) : null}
+    </span>
+  );
+}

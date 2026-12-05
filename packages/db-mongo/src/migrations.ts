@@ -1245,6 +1245,46 @@ const integrations: Migration = {
   },
 };
 
+/** One-line router install: the setup link is looked up by its token hash (public route, any tenant). */
+const routerSetup: Migration = {
+  id: '022_router_setup',
+  async up(db) {
+    await ensureIndexes(db, 'nas_devices', [
+      {
+        key: { 'setup.tokenHash': 1 },
+        name: 'setup_token',
+        unique: true,
+        partialFilterExpression: { 'setup.tokenHash': { $type: 'string' } },
+      },
+    ]);
+  },
+};
+
+/** Router setup checklist: latest CoA results per router. */
+const coaByNas: Migration = {
+  id: '023_coa_log_by_nas',
+  async up(db) {
+    await ensureIndexes(db, 'coa_log', [
+      { key: { tenantId: 1, nasIp: 1, createdAt: -1 }, name: 'tenant_nas_time' },
+    ]);
+  },
+};
+
+/** Router setup: automatic verification jobs are claimed by due time. */
+const setupAutoVerify: Migration = {
+  id: '024_setup_auto_verify',
+  async up(db) {
+    await ensureIndexes(db, 'nas_devices', [
+      {
+        key: { 'setup.autoVerify.nextAt': 1 },
+        name: 'setup_auto_verify',
+        // nextAt exists only while a job is scheduled or running (running: when it may be reclaimed).
+        partialFilterExpression: { 'setup.autoVerify.nextAt': { $exists: true } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1267,4 +1307,7 @@ export const MIGRATIONS: readonly Migration[] = [
   connectionTypes,
   planSelection,
   integrations,
+  routerSetup,
+  coaByNas,
+  setupAutoVerify,
 ];

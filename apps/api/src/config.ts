@@ -34,6 +34,42 @@ const schema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.ipv4())),
+    /** App server address routers send expired users to (pay page; default: RADIUS_PUBLIC_HOST if an IP). */
+    ROUTER_APP_IP: z.ipv4().optional(),
+    /**
+     * Address CoA / Disconnect leave this deployment from (the workers' outbound UDP). Only RADIUS_PUBLIC_HOST is
+     * supported: RouterOS answers CoA only from a RADIUS server it has an entry for (CHR-018). Optional; when set it
+     * must equal RADIUS_PUBLIC_HOST, else the panel refuses setup links.
+     */
+    ROUTER_COA_SOURCE_IPS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.ipv4())),
+    /** Extra networks (CIDR) the panel never connects router APIs to, e.g. the host's own LAN. Comma separated. */
+    ROUTER_API_BLOCKED_CIDRS: z
+      .string()
+      .optional()
+      .transform((v) =>
+        (v ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    /** Tests only: allow router API connections to loopback (the fake router). */
+    ROUTER_API_ALLOW_LOOPBACK: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
+    /** Walled-garden pay page port on the app server (router dst-nat target). */
+    ROUTER_PAY_PORT: z.coerce.number().int().min(1).max(65535).default(8089),
+    /** Returns this server's outbound IPv4 as plain text (e.g. https://api.ipify.org); unset = no check. */
+    EGRESS_CHECK_URL: z.string().optional(),
 
     JWT_SIGNING_KEY: z.string().min(32, 'JWT_SIGNING_KEY must be at least 32 characters'),
     REFRESH_TOKEN_PEPPER: z.string().min(32, 'REFRESH_TOKEN_PEPPER must be at least 32 characters'),
@@ -98,6 +134,19 @@ const schema = z
         authPort: c.RADIUS_AUTH_PORT ?? (staging ? 11812 : 1812),
         acctPort: c.RADIUS_ACCT_PORT ?? (staging ? 11813 : 1813),
         apiSourceIps: c.ROUTER_API_SOURCE_IPS,
+      },
+      routerSetup: {
+        appIp:
+          c.ROUTER_APP_IP ??
+          (c.RADIUS_PUBLIC_HOST && /^\d{1,3}(\.\d{1,3}){3}$/.test(c.RADIUS_PUBLIC_HOST)
+            ? c.RADIUS_PUBLIC_HOST
+            : null),
+        payPort: c.ROUTER_PAY_PORT,
+        coaSourceIps: c.ROUTER_COA_SOURCE_IPS,
+        apiBlockedCidrs: c.ROUTER_API_BLOCKED_CIDRS,
+        apiAllowLoopback: c.ROUTER_API_ALLOW_LOOPBACK,
+        /** Off unless configured: no third-party call by default. */
+        egressCheckUrl: c.EGRESS_CHECK_URL?.trim() || null,
       },
       COOKIE_SECURE: c.COOKIE_SECURE ?? prod,
       OPENAPI_PUBLIC: c.OPENAPI_PUBLIC ?? !prod,

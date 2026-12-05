@@ -510,7 +510,7 @@ export class RadiusLogService {
   }
 
   /** Per router of the ISP: last 24 h traffic, wrong-secret drops, PAP wrong-secret pattern. `only` = these IPs. */
-  private async routerHealth(pgTenant: number, only?: string[]) {
+  async routerHealth(pgTenant: number, only?: string[]) {
     const db = this.sessions.db();
     const { rows } = await db.query<{
       nasip: string;

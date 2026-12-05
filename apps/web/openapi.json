@@ -3146,9 +3146,22 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "egress": {
+                      "type": "object",
+                      "properties": {
+                        "ip": {
+                          "type": ["string", "null"]
+                        },
+                        "listed": {
+                          "type": ["boolean", "null"]
+                        }
+                      },
+                      "required": ["ip", "listed"],
+                      "additionalProperties": false
                     }
                   },
-                  "required": ["instance", "host", "authPort", "acctPort", "apiSourceIps"],
+                  "required": ["instance", "host", "authPort", "acctPort", "apiSourceIps", "egress"],
                   "additionalProperties": false
                 }
               }
@@ -3234,6 +3247,15 @@
             "schema": {
               "type": "string",
               "enum": ["active", "disabled"]
+            }
+          },
+          {
+            "name": "needsSetup",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"]
             }
           },
           {
@@ -3323,6 +3345,52 @@
                           "apiEnabled": {
                             "type": "boolean"
                           },
+                          "apiHealth": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "ok": {
+                                    "type": "boolean"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["ok", "at", "kind"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "setupState": {
+                            "type": "string",
+                            "enum": ["none", "pending", "done", "expired"]
+                          },
+                          "setupCompletedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "setupAttempt": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "issued",
+                              "downloaded",
+                              "ran",
+                              "reported",
+                              "confirmed",
+                              "failed",
+                              "expired"
+                            ]
+                          },
+                          "routerOsBuild": {
+                            "type": ["string", "null"]
+                          },
                           "monitorPorts": {
                             "type": "array",
                             "items": {
@@ -3384,6 +3452,11 @@
                           "radiusId",
                           "lastSeenAt",
                           "apiEnabled",
+                          "apiHealth",
+                          "setupState",
+                          "setupCompletedAt",
+                          "setupAttempt",
+                          "routerOsBuild",
                           "monitorPorts",
                           "owner",
                           "canManage",
@@ -3578,6 +3651,52 @@
                     "apiEnabled": {
                       "type": "boolean"
                     },
+                    "apiHealth": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "setupState": {
+                      "type": "string",
+                      "enum": ["none", "pending", "done", "expired"]
+                    },
+                    "setupCompletedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
+                    },
+                    "routerOsBuild": {
+                      "type": ["string", "null"]
+                    },
                     "monitorPorts": {
                       "type": "array",
                       "items": {
@@ -3639,6 +3758,11 @@
                     "radiusId",
                     "lastSeenAt",
                     "apiEnabled",
+                    "apiHealth",
+                    "setupState",
+                    "setupCompletedAt",
+                    "setupAttempt",
+                    "routerOsBuild",
                     "monitorPorts",
                     "owner",
                     "canManage",
@@ -3775,6 +3899,52 @@
                     "apiEnabled": {
                       "type": "boolean"
                     },
+                    "apiHealth": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "setupState": {
+                      "type": "string",
+                      "enum": ["none", "pending", "done", "expired"]
+                    },
+                    "setupCompletedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
+                    },
+                    "routerOsBuild": {
+                      "type": ["string", "null"]
+                    },
                     "monitorPorts": {
                       "type": "array",
                       "items": {
@@ -3836,6 +4006,11 @@
                     "radiusId",
                     "lastSeenAt",
                     "apiEnabled",
+                    "apiHealth",
+                    "setupState",
+                    "setupCompletedAt",
+                    "setupAttempt",
+                    "routerOsBuild",
                     "monitorPorts",
                     "owner",
                     "canManage",
@@ -4046,6 +4221,52 @@
                     "apiEnabled": {
                       "type": "boolean"
                     },
+                    "apiHealth": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "setupState": {
+                      "type": "string",
+                      "enum": ["none", "pending", "done", "expired"]
+                    },
+                    "setupCompletedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "setupAttempt": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "issued",
+                        "downloaded",
+                        "ran",
+                        "reported",
+                        "confirmed",
+                        "failed",
+                        "expired"
+                      ]
+                    },
+                    "routerOsBuild": {
+                      "type": ["string", "null"]
+                    },
                     "monitorPorts": {
                       "type": "array",
                       "items": {
@@ -4107,6 +4328,11 @@
                     "radiusId",
                     "lastSeenAt",
                     "apiEnabled",
+                    "apiHealth",
+                    "setupState",
+                    "setupCompletedAt",
+                    "setupAttempt",
+                    "routerOsBuild",
                     "monitorPorts",
                     "owner",
                     "canManage",
@@ -20291,6 +20517,12 @@
                     "showUpdates": {
                       "type": "boolean"
                     },
+                    "routerApiNetworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "updatedAt": {
                       "type": "string"
                     }
@@ -20309,6 +20541,7 @@
                     "radius",
                     "radiusId",
                     "showUpdates",
+                    "routerApiNetworks",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -20466,6 +20699,13 @@
                   },
                   "showUpdates": {
                     "type": "boolean"
+                  },
+                  "routerApiNetworks": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -20593,6 +20833,12 @@
                     "showUpdates": {
                       "type": "boolean"
                     },
+                    "routerApiNetworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "updatedAt": {
                       "type": "string"
                     }
@@ -20611,6 +20857,7 @@
                     "radius",
                     "radiusId",
                     "showUpdates",
+                    "routerApiNetworks",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -20818,6 +21065,12 @@
                           "showUpdates": {
                             "type": "boolean"
                           },
+                          "routerApiNetworks": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "updatedAt": {
                             "type": "string"
                           }
@@ -20836,6 +21089,7 @@
                           "radius",
                           "radiusId",
                           "showUpdates",
+                          "routerApiNetworks",
                           "updatedAt"
                         ],
                         "additionalProperties": false
@@ -21134,6 +21388,12 @@
                     "showUpdates": {
                       "type": "boolean"
                     },
+                    "routerApiNetworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "updatedAt": {
                       "type": "string"
                     }
@@ -21152,6 +21412,7 @@
                     "radius",
                     "radiusId",
                     "showUpdates",
+                    "routerApiNetworks",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -21334,6 +21595,12 @@
                     "showUpdates": {
                       "type": "boolean"
                     },
+                    "routerApiNetworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "updatedAt": {
                       "type": "string"
                     }
@@ -21352,6 +21619,7 @@
                     "radius",
                     "radiusId",
                     "showUpdates",
+                    "routerApiNetworks",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -21521,6 +21789,13 @@
                   "showUpdates": {
                     "type": "boolean"
                   },
+                  "routerApiNetworks": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "status": {
                     "type": "string",
                     "enum": ["active", "suspended"]
@@ -21662,6 +21937,12 @@
                     "showUpdates": {
                       "type": "boolean"
                     },
+                    "routerApiNetworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "updatedAt": {
                       "type": "string"
                     }
@@ -21680,6 +21961,7 @@
                     "radius",
                     "radiusId",
                     "showUpdates",
+                    "routerApiNetworks",
                     "updatedAt"
                   ],
                   "additionalProperties": false
@@ -23401,6 +23683,9 @@
                     "hasPassword": {
                       "type": "boolean"
                     },
+                    "managed": {
+                      "type": "boolean"
+                    },
                     "sourceIps": {
                       "type": "array",
                       "items": {
@@ -23422,6 +23707,55 @@
                         "required": ["interface", "label"],
                         "additionalProperties": false
                       }
+                    },
+                    "health": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openToAll": {
+                      "type": ["boolean", "null"]
                     }
                   },
                   "required": [
@@ -23431,8 +23765,11 @@
                     "tls",
                     "username",
                     "hasPassword",
+                    "managed",
                     "sourceIps",
-                    "monitorPorts"
+                    "monitorPorts",
+                    "health",
+                    "openToAll"
                   ],
                   "additionalProperties": false
                 }
@@ -23472,7 +23809,7 @@
         }
       },
       "put": {
-        "summary": "Save the router API login and monitored ports (not a RADIUS change)",
+        "summary": "Save the router API login and monitored ports (auto: find the working port; not a RADIUS change)",
         "tags": ["nas"],
         "security": [
           {
@@ -23512,6 +23849,10 @@
                     "maximum": 65535
                   },
                   "tls": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "auto": {
                     "default": false,
                     "type": "boolean"
                   },
@@ -23577,6 +23918,9 @@
                     "hasPassword": {
                       "type": "boolean"
                     },
+                    "managed": {
+                      "type": "boolean"
+                    },
                     "sourceIps": {
                       "type": "array",
                       "items": {
@@ -23598,6 +23942,117 @@
                         "required": ["interface", "label"],
                         "additionalProperties": false
                       }
+                    },
+                    "health": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openToAll": {
+                      "type": ["boolean", "null"]
+                    },
+                    "check": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "port": {
+                              "type": ["number", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": "boolean"
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "attempts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "port": {
+                                    "type": "number"
+                                  },
+                                  "tls": {
+                                    "type": "boolean"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["port", "tls", "kind", "message"],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": ["ok", "port", "tls", "pinned", "step", "message", "attempts"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -23607,8 +24062,12 @@
                     "tls",
                     "username",
                     "hasPassword",
+                    "managed",
                     "sourceIps",
-                    "monitorPorts"
+                    "monitorPorts",
+                    "health",
+                    "openToAll",
+                    "check"
                   ],
                   "additionalProperties": false
                 }
@@ -25178,6 +25637,1051 @@
                     }
                   },
                   "required": ["now", "events"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup": {
+      "post": {
+        "summary": "One-line router install: single-use link (15 min) to a setup script with every value filled in",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "hotspotProfiles": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "dhcpServers": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "strictExpired": {
+                    "type": "boolean"
+                  },
+                  "createApiUser": {
+                    "type": "boolean"
+                  },
+                  "apiTls": {
+                    "type": "boolean"
+                  },
+                  "allowPlainApi": {
+                    "type": "boolean"
+                  },
+                  "restrictApiService": {
+                    "type": "boolean"
+                  },
+                  "fallback": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ip": {
+                            "type": "string",
+                            "format": "ipv4",
+                            "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$"
+                          },
+                          "secret": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9!#%+,.:=@_^~-]{8,64}$"
+                          },
+                          "authPort": {
+                            "default": 1812,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 65535
+                          },
+                          "acctPort": {
+                            "default": 1813,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 65535
+                          }
+                        },
+                        "required": ["ip"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "type": "string"
+                    },
+                    "scriptUrl": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "script": {
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "type": "string"
+                    },
+                    "importCommand": {
+                      "type": "string"
+                    },
+                    "cleanupCommand": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "scriptUrl",
+                    "expiresAt",
+                    "script",
+                    "fileName",
+                    "importCommand",
+                    "cleanupCommand",
+                    "warnings"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/status": {
+      "get": {
+        "summary": "Setup checklist (read-only, stored results): script ran, Radius hears the router, API, CoA; what the router has",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "enum": ["registered", "script", "radius", "api", "coa"]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": ["ok", "pending", "waiting", "warn", "fail", "skip"]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["key", "state", "label", "detail"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "waiting": {
+                      "type": "boolean"
+                    },
+                    "completedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "attempt": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "issued",
+                                "downloaded",
+                                "ran",
+                                "reported",
+                                "confirmed",
+                                "failed",
+                                "expired"
+                              ]
+                            },
+                            "link": {
+                              "type": "string",
+                              "enum": ["unused", "used", "expired"]
+                            },
+                            "issuedAt": {
+                              "type": "string"
+                            },
+                            "linkExpiresAt": {
+                              "type": "string"
+                            },
+                            "attemptExpiresAt": {
+                              "type": "string"
+                            },
+                            "fetchedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "reportedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "errors": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "configCheck": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "at": {
+                                      "type": "string"
+                                    },
+                                    "ok": {
+                                      "type": "boolean"
+                                    },
+                                    "mismatches": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": ["at", "ok", "mismatches"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "verification": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string",
+                                      "enum": ["scheduled", "running", "done", "failed"]
+                                    },
+                                    "tries": {
+                                      "type": "number"
+                                    },
+                                    "nextAt": {
+                                      "type": ["string", "null"]
+                                    },
+                                    "message": {
+                                      "type": ["string", "null"]
+                                    }
+                                  },
+                                  "required": ["state", "tries", "nextAt", "message"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "link",
+                            "issuedAt",
+                            "linkExpiresAt",
+                            "attemptExpiresAt",
+                            "fetchedAt",
+                            "reportedAt",
+                            "errors",
+                            "configCheck",
+                            "verification"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "coa": {
+                      "type": "object",
+                      "properties": {
+                        "connectivity": {
+                          "type": "string",
+                          "enum": ["verified", "failed", "unknown"]
+                        },
+                        "lastOperation": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": ["ack", "nak", "timeout"]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "lastAt": {
+                          "type": ["string", "null"]
+                        },
+                        "probe": {
+                          "type": "string",
+                          "enum": ["none", "queued", "ack", "nak", "timeout", "error", "stale"]
+                        }
+                      },
+                      "required": ["connectivity", "lastOperation", "lastAt", "probe"],
+                      "additionalProperties": false
+                    },
+                    "discovered": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "at": {
+                              "type": "string"
+                            },
+                            "identity": {
+                              "type": ["string", "null"]
+                            },
+                            "version": {
+                              "type": ["string", "null"]
+                            },
+                            "board": {
+                              "type": ["string", "null"]
+                            },
+                            "seenFrom": {
+                              "type": "string"
+                            },
+                            "httpPeer": {
+                              "type": ["string", "null"]
+                            },
+                            "proxyUntrusted": {
+                              "type": "boolean"
+                            },
+                            "pools": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "hotspotProfiles": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "dhcpServers": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "pppoeInterfaces": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "uplinks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "natted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "at",
+                            "identity",
+                            "version",
+                            "board",
+                            "seenFrom",
+                            "httpPeer",
+                            "proxyUntrusted",
+                            "pools",
+                            "hotspotProfiles",
+                            "dhcpServers",
+                            "pppoeInterfaces",
+                            "uplinks",
+                            "natted"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "hotspotProfiles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "dhcpServers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "strictExpired": {
+                          "type": "boolean"
+                        },
+                        "createApiUser": {
+                          "type": "boolean"
+                        },
+                        "apiTls": {
+                          "type": "boolean"
+                        },
+                        "allowPlainApi": {
+                          "type": "boolean"
+                        },
+                        "restrictApiService": {
+                          "type": "boolean"
+                        },
+                        "fallbackIp": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "hotspotProfiles",
+                        "dhcpServers",
+                        "strictExpired",
+                        "createApiUser",
+                        "apiTls",
+                        "allowPlainApi",
+                        "restrictApiService",
+                        "fallbackIp"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "steps",
+                    "warnings",
+                    "done",
+                    "configured",
+                    "waiting",
+                    "completedAt",
+                    "attempt",
+                    "coa",
+                    "discovered",
+                    "options"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/verify": {
+      "post": {
+        "summary": "Re-test the router: API login (saves a working port, never enables or downgrades) and a test CoA from the workers",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "api": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "saved": {
+                              "type": "boolean"
+                            },
+                            "promoted": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "message", "step", "saved", "promoted"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "apiSkipped": {
+                      "type": ["string", "null"]
+                    },
+                    "ran": {
+                      "type": ["boolean", "null"]
+                    },
+                    "config": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "mismatches": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "unreadable": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["ok", "mismatches", "unreadable"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    },
+                    "coaProbe": {
+                      "type": "string",
+                      "const": "queued"
+                    }
+                  },
+                  "required": ["api", "apiSkipped", "ran", "config", "confirmed", "coaProbe"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/remove-script": {
+      "get": {
+        "summary": "Script that removes everything the setup added (paste into the router terminal)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "script": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["script"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas-setup/{token}": {
+      "get": {
+        "summary": "Router: fetch its setup script (once, from the one-line install)",
+        "tags": ["nas"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas-setup/{token}/report": {
+      "post": {
+        "summary": "Router: report version, API service, pools and ports after the setup script ran",
+        "tags": ["nas"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "identity": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "board": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "apiPort": {
+                    "default": 8728,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "apiDisabled": {
+                    "type": "boolean"
+                  },
+                  "apiOpenToAll": {
+                    "type": "boolean"
+                  },
+                  "apiSslPort": {
+                    "default": 8729,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "apiSslDisabled": {
+                    "type": "boolean"
+                  },
+                  "apiSslCertificate": {
+                    "type": "boolean"
+                  },
+                  "apiSslManaged": {
+                    "type": "boolean"
+                  },
+                  "apiSslFingerprint": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "natted": {
+                    "type": "boolean"
+                  },
+                  "apiEnabledByScript": {
+                    "type": "boolean"
+                  },
+                  "errors": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "pools": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "hotspotProfiles": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "dhcpServers": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "pppoeInterfaces": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "uplinks": {
+                    "default": [],
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  }
+                },
+                "required": [
+                  "apiDisabled",
+                  "apiOpenToAll",
+                  "apiSslDisabled",
+                  "apiSslCertificate",
+                  "apiSslManaged",
+                  "natted",
+                  "apiEnabledByScript"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
                   "additionalProperties": false
                 }
               }

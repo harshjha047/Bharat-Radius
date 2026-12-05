@@ -41,6 +41,8 @@ export interface TenantDoc extends Standard {
   sms?: TenantSms;
   /** DPDP: the privacy notice customers accept; a new text is a new version. */
   privacy?: { notice: string; version: number; updatedAt: Date; updatedBy: string };
+  /** Private networks (CIDR) the panel may reach router APIs in (VPN / management LAN). */
+  routerApiNetworks?: string[];
   version: number;
 }
 
@@ -139,7 +141,141 @@ export interface NasDeviceDoc extends Standard {
   };
   /** Router ports shown with a live graph (uplink, OLT VLAN …). */
   monitorPorts?: { interface: string; label?: string }[];
+  /** Last result of a RouterOS API call (written on change or at most once a minute). */
+  apiHealth?: NasApiHealth;
+  /** One-line install: the panel-generated setup script and its single-use link. */
+  setup?: NasSetup;
+  /** What the setup script found on the router (reported back after install). */
+  discovered?: NasDiscovered;
+  /** Last test CoA (Disconnect-Request for a session that does not exist) sent by the workers. */
+  coaProbe?: NasCoaProbe;
+  /** Last setup verification (rate limit: one per minute per router). */
+  verifyAt?: Date;
   version: number;
+}
+
+export interface NasCoaProbe {
+  requestedAt: Date;
+  /** Setup attempt the test belongs to (automatic verification). */
+  attemptId?: string;
+  at?: Date;
+  /** ack / nak: the router sent an authenticated reply (path and secret work); timeout: no reply. */
+  result?: 'ack' | 'nak' | 'timeout' | 'error';
+  errorCause?: number;
+  latencyMs?: number;
+  message?: string;
+}
+
+export interface NasApiHealth {
+  ok: boolean;
+  at: Date;
+  /** RouterOsError kind of the last failure. */
+  kind?: string;
+  message?: string;
+  /**
+   * What the successful connection actually verified (CHR-017): TLS used, and whether the router's certificate was
+   * checked against the setup's pinned fingerprint. Unset on records from before this was tracked.
+   */
+  tls?: boolean;
+  pinned?: boolean;
+  port?: number;
+}
+
+export interface NasSetupOptions {
+  hotspotProfiles: string[];
+  dhcpServers: string[];
+  strictExpired: boolean;
+  createApiUser: boolean;
+  /** api-ssl for the panel (self-signed certificate if none; turned on for the panel IPs if off). */
+  apiTls: boolean;
+  /** Admin opted in to the unencrypted api (turned on for the panel IPs if off). */
+  allowPlainApi: boolean;
+  /** Admin opted in to limiting api / api-ssl services open to every address to the panel's IPs. */
+  restrictApiService?: boolean;
+  fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
+}
+
+export interface NasSetup {
+  /** sha256 of the link token (hex); unset once the router has reported back. */
+  tokenHash?: string;
+  issuedAt: Date;
+  issuedBy: string;
+  /** The link can be fetched once, until then. */
+  expiresAt: Date;
+  fetchedAt?: Date;
+  fetchedFrom?: string;
+  /** This attempt's report. */
+  reportedAt?: Date;
+  /** Script sections that failed in this attempt's report (their previous config was kept). */
+  errors?: string[];
+  /**
+   * Last attempt confirmed on the router (report or this attempt's mark, plus the panel's own config readback; or a
+   * report without critical errors when there is no API login). Kept when a new link is issued.
+   */
+  completedAt?: Date;
+  /** The panel's readback of the RADIUS-critical config over the API, for one attempt (CHR-012). */
+  configCheck?: { attemptId: string; at: Date; ok: boolean; mismatches: string[] };
+  /** This attempt's id; the script writes it into the RADIUS entry comments (" a=<id>"). */
+  attemptId?: string;
+  /** Random per-router marker in our certificates' names / common-names (ownership proof). Kept across attempts. */
+  certMarker?: string;
+  /** This attempt's suffix for newly created certificates. */
+  certSuffix?: string;
+  /** Proof that attempt ran: its report, or its mark read back from the router. */
+  ranAttemptId?: string;
+  ranAt?: Date;
+  ranEvidence?: 'report' | 'router-mark';
+  /** Automatic verification after the report (or after a download with no report): bounded retries. */
+  autoVerify?: NasSetupAutoVerify;
+  options: NasSetupOptions;
+  /** API login the script creates; becomes `api` when the router reports back (AAD `nas.api:<id>`). */
+  pendingApi?: { username: string; password: EncryptedField };
+}
+
+export interface NasSetupAutoVerify {
+  attemptId: string;
+  reason: 'report' | 'no-report';
+  state: 'scheduled' | 'running' | 'done' | 'failed';
+  tries: number;
+  /** Due time while scheduled; reclaim time while running; unset when done / failed. */
+  nextAt?: Date;
+  claimedAt?: Date;
+  claimId?: string;
+  lastAt?: Date;
+  message?: string;
+}
+
+export interface NasDiscovered {
+  at: Date;
+  /** Client address of the report: the forwarded address when the proxy is trusted (TRUST_PROXY), else the peer. */
+  seenFrom: string;
+  /** TCP peer of the report (a reverse proxy when there is one). Never a reason to change the router's NAS IP. */
+  httpPeer?: string;
+  /** The report carried X-Forwarded-For from a peer not in TRUST_PROXY: the router's own address is unknown. */
+  proxyUntrusted?: boolean;
+  identity?: string;
+  version?: string;
+  board?: string;
+  pools: string[];
+  hotspotProfiles: string[];
+  dhcpServers: string[];
+  pppoeInterfaces: string[];
+  /** Busiest running uplink-type interfaces, busiest first. */
+  uplinks: string[];
+  api: { port: number; disabled: boolean; openToAll: boolean };
+  apiSsl: {
+    port: number;
+    disabled: boolean;
+    certificate: boolean;
+    /** The assigned certificate is ours (marker match). */
+    managed?: boolean;
+    /** Its SHA-256 fingerprint from the (certificate-checked) report: pinned for api-ssl connections when managed. */
+    fingerprint?: string;
+  };
+  /** The registered IP is not an address on the router (it is behind NAT); src-address was left to routing. */
+  natted: boolean;
+  apiEnabledByScript: boolean;
+  errors: string[];
 }
 
 export interface PlanDoc extends Standard {
@@ -192,6 +328,10 @@ export interface OutboxDoc {
   entity: OutboxEntity;
   entityId: ObjectId;
   coa?: { action: 'update' | 'disconnect'; reason: CoaReason };
+  /** entity 'nas': after the sync, send the router a test Disconnect-Request (setup verification). */
+  coaProbe?: true;
+  /** The nas_devices.coaProbe.requestedAt this row was queued for: older results never overwrite a newer request. */
+  coaProbeRequestedAt?: Date;
   status: 'pending' | 'processing' | 'done';
   attempts: number;
   nextAttemptAt: Date;

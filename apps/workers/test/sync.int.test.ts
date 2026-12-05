@@ -360,6 +360,75 @@ describe('outbox → RADIUS', () => {
     }
   });
 
+  it('setup check: a test CoA reaches the router from the worker; result on the router (ack/nak = reachable)', async () => {
+    // Its own loopback address: router IPs are unique and 127.0.0.1 belongs to another test's router.
+    const nasDev = await startFakeNas('Router-Secret-12345', 'nak', '127.0.0.3');
+    try {
+      const t = await tenant();
+      const n = await nas(t, '127.0.0.3');
+      const col = db.collection<NasDeviceDoc>('nas_devices');
+      await col.updateOne({ _id: n }, { $set: { coaPort: nasDev.port, coaProbe: { requestedAt: now() } } });
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coaProbe: true,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      await worker.drain();
+      expect(nasDev.received.map((r) => r.code)).toEqual([40]);
+      const probe = (await col.findOne({ _id: n }))?.coaProbe;
+      expect(probe).toMatchObject({ result: 'nak' });
+      expect(probe?.at).toBeInstanceOf(Date);
+      // No coa_log row: the test request is not a customer action.
+      expect(
+        await db
+          .collection('coa_log')
+          .countDocuments({ nasIp: '127.0.0.3', username: 'isp-radius-coa-check' }),
+      ).toBe(0);
+
+      // Stale guard: a result for an older request never overwrites a newer one (new attempt / Re-test, CHR-005).
+      const newer = new Date(Date.now() + 1000);
+      await col.updateOne({ _id: n }, { $set: { coaProbe: { requestedAt: newer, attemptId: 'b2' } } });
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coaProbe: true,
+        coaProbeRequestedAt: new Date(newer.getTime() - 60_000),
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      await worker.drain();
+      expect((await col.findOne({ _id: n }))?.coaProbe).toEqual({ requestedAt: newer, attemptId: 'b2' });
+      expect(nasDev.received).toHaveLength(1);
+      // the matching request gets its result
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coaProbe: true,
+        coaProbeRequestedAt: newer,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      await worker.drain();
+      expect((await col.findOne({ _id: n }))?.coaProbe).toMatchObject({ requestedAt: newer, result: 'nak' });
+    } finally {
+      await nasDev.close();
+    }
+  });
+
   it('usage roll-up → FUP on at the cap (synced to RADIUS with a disconnect) → off at the next cycle → off when the cap is removed', async () => {
     const admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
     try {

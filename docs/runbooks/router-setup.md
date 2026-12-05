@@ -1,0 +1,223 @@
+# Router setup (one-line install)
+
+Routers → Add router opens the setup straight away; existing routers have **Set up on router** / **Run setup
+again** in the row menu and on the router page.
+
+## Flow
+
+1. The panel issues a single-use link (works once, 15 min) and one line for the router terminal:
+   `{ /tool fetch url=… check-certificate=yes-without-crl …; <import>; /file remove … }`. The router verifies the
+   panel's certificate; the file (it holds the RADIUS secret) is deleted even when the import fails. On RouterOS
+   7.13+ a failed import prints RouterOS' reason (`isp-radius: setup FAILED: …`, via `:onerror` compiled with `:parse`
+   so older versions still parse the line); v6 cannot show the reason inside `:do`, so it prints a hint to run the
+   file import on its own. Validation messages are printed before the script stops. Diagnostics never print the
+   secret, passwords or the link token. Routers without the CA in their trust store (RouterOS v6, most v7 builds) refuse the download:
+   **Get the file** downloads the same script over the admin's signed-in session; upload it in Winbox and `/import`
+   it. Links are refused unless `PUBLIC_BASE_URL` is https in production.
+2. Values filled in: secret, RADIUS host and ports (`RADIUS_PUBLIC_HOST` must be IPv4), `srcAddress` (left to routing
+   when not on the router), `appIp` (pay page), `coaIps` (`ROUTER_COA_SOURCE_IPS`, default `ROUTER_APP_IP` +
+   `ROUTER_API_SOURCE_IPS`), `apiIps`, pay domains, hotspot profiles / DHCP servers, fallback.
+3. The script checks every address before its first change. Each section adds its new entries, then removes the
+   previous `isp-radius` ones; on an error it removes only the new ones, so the earlier config stays. Failed sections
+   are listed in the report and on the checklist. The API user and group are updated in place.
+4. API: read-only user `isp-radius-api` (`api,read,test`, address-limited). Encrypted by default: api-ssl gets a
+   self-signed `isp-radius-api` certificate if it has none (an operator certificate is kept) and is turned on for the
+   panel IPs if off. The plain api is turned on / used only when the admin ticks "Allow the unencrypted api"; an
+   existing plain login counts as that choice. "Limit the router API to the panel" (`restrictApiService`, off by
+   default) sets api / api-ssl services that are open to every address to the panel IPs (`available-from` / `address`
+   covers IPv4 and IPv6); services with an address list keep it and get the panel IPs added. The firewall rules the
+   setup adds only accept the panel; nothing is dropped. Winbox and SSH are not touched.
+5. PPP AAA is read back right after it is set (`ppp-aaa-mismatch` with the values printed), and a final readback
+   before the report checks PPP AAA, this RADIUS entry and CoA (`final-ppp`, `final-radius`, `final-coa`).
+6. The report is sent with `check-certificate=yes-without-crl`: a router that does not trust the panel's CA cannot
+   report (no insecure callback); the panel then checks the router itself (below). The report carries version,
+   services, pools, hotspot / DHCP / PPPoE, uplinks and failed sections; it sets v6/v7 and dashboard ports when none
+   are set. Re-runs reuse the managed password, so a missing report never splits router and panel.
+
+## Automatic verification and confirmation (no admin action)
+
+Every link schedules a server-side check of its attempt (claimed atomically by any API instance every 10 s): from
+3 minutes after issue, then 2, 5, 10, 15, 15, 20, 20 minutes (8 tries, ~1.5 h, inside the 2 h attempt). This covers
+the file upload and routers that cannot report. A valid report replaces it with a quicker check (15 s … 120 s, 5
+tries). Each check logs in (script-made login first; never turns a disabled login on, never TLS→plain), takes a
+working script-made login into use, reads back on the same session `/radius` (this attempt's ` a=<attemptId>` mark),
+`/ppp aaa` and `/radius incoming`, and queues one test CoA.
+
+An attempt is **confirmed** (`setup.completedAt`) only with attempt-specific evidence (its report or its mark) and
+the readback matching what RADIUS service needs (our entry for `RADIUS_PUBLIC_HOST`, enabled; `use-radius` and
+`accounting` yes; `interim-update` 5 min; CoA accepted). Without an API login, a report with no critical errors
+confirms on its own. It **fails** on a critical section in the report (`radius`, `ppp-aaa`, `ppp-aaa-mismatch`, `coa`,
+`final-*`) or a readback mismatch (stored as `setup.configCheck`; not retried; Re-test reads again). Before the attempt
+ran, the router's config is the previous attempt's result and is not judged. Unreadable menus are never a match.
+Every write is guarded by the attempt id and a per-claim id; a new link cancels the old job, clears the old readback,
+and old test-CoA results (`coaProbe.attemptId`, `coa_log` before the attempt) no longer count. The workers write a
+test-CoA result only for the request it was sent for (`coaProbeRequestedAt`). A previous success never confirms a new
+attempt: the router keeps its history (`completedAt` of the earlier attempt) while the new attempt shows `failed`.
+
+Checklist: **configured** = this attempt confirmed (management onboarding); **done** = also RADIUS traffic seen.
+"Radius hears the router" shows a passive *waiting* state (no spinner, no polling) until the first customer packet.
+The page polls only while a check is active, at most 30 minutes.
+
+## Callback, proxies and the NAS address (CHR-009)
+
+The report stores the TCP peer (`httpPeer`, the reverse proxy when there is one) and the client address (`seenFrom`:
+the forwarded address only when the peer is in `TRUST_PROXY`). Neither is used to suggest a NAS address: RADIUS
+identifies routers by the source of RADIUS packets. The checklist suggests a different router IP only when Radius logs
+`unknown_client` packets from that address. A report that carries `X-Forwarded-For` from a peer outside `TRUST_PROXY`
+gets a warning to add the proxy (e.g. the Caddy container network) to `TRUST_PROXY`.
+
+## api-ssl certificate
+
+Ours only: names `isp-radius-{ca,api}-<marker>-<suffix>`, common-names `isp-radius-{ca,api}.<marker>`; the marker is
+random per router (kept by the panel), the suffix per attempt. Anything else, including a certificate named like ours
+without the marker, is the operator's and is never changed or removed; a non-ours certificate on api-ssl is kept as is.
+
+1. api-ssl uses our certificate and it is usable: kept (fingerprint unchanged). Usable means every property was read:
+   private key, fingerprint, `expired` = false (else `expires-after` > 0), key usage `tls-server`, and an issuer that
+   is our CA (by name, else by issuer CN) which is itself usable (`key-cert-sign`). Anything unreadable = not usable,
+   so a new certificate is made (the old one stays assigned until then).
+2. Otherwise: our usable CA (`key-cert-sign`) or a new one (added, signed, waited for up to 30 s); an unusable CA is
+   never removed. A new server certificate under a new name, signed by it, waited for, then assigned and read back.
+   No renaming.
+3. Only then are our older server certificates removed, and only if no service uses them (`/ip service`, hotspot,
+   IPsec identities, SSTP, OpenVPN; a menu that cannot be read counts as "in use"). SSTP / OpenVPN syntax differs
+   between v6 and v7 (v7 has several OpenVPN servers), so those reads are strings compiled with `:parse` at run time
+   for the running major version; a parse or read error counts as "in use" (CHR-007).
+4. Any failure leaves api-ssl and its certificate as they were and reports `api-tls-<stage>` (check, ca, ca-sign,
+   server, server-sign, assign, service). Never falls back to plain api.
+
+Interrupted runs: an unsigned CA or server certificate is left unused (a server one is cleaned up on the next run; a CA
+only by the remove script, when nothing it issued is left). A run stopped after assignment keeps the new certificate.
+Validity dates are checked through `expired` / `expires-after` (no early renewal yet).
+
+Pinning: when the (certificate-checked) report says api-ssl uses our certificate, its SHA-256 fingerprint is pinned:
+API connections to that port must present it, else `tls` error "fingerprint changed" (re-run the setup if it was
+replaced on purpose). No pin without such a report (file uploads on routers that cannot report): encrypted, identity
+not verified. The CA is self-signed on the router and its key never leaves it; the panel trusts only the pinned leaf,
+not the CA.
+
+## CoA only from the RADIUS server (CHR-018)
+
+RouterOS answers CoA / Disconnect only from addresses it has a `/radius` entry for, checked with that entry's secret.
+Lab (7.24.7): an extra entry with `service=""` does authenticate CoA, but during a primary outage the router also sent
+it authentication requests (7 requests, 18 resends, 6 timeouts), so a CoA-only entry is not isolation. Supported
+topology: **CoA leaves from `RADIUS_PUBLIC_HOST`**, which matches the primary entry the setup already makes (lab: a
+Disconnect from the FreeRADIUS host got an authenticated NAK with no extra entry).
+
+- The panel sends routers `coaIps = [RADIUS_PUBLIC_HOST]`; `ROUTER_COA_SOURCE_IPS` is optional and must equal it.
+  Anything else: setup links are refused (409) and the checklist says what to change. The script refuses another
+  source too (manual use), before any change.
+- No CoA-only entries. Re-runs remove those made by the previous version (they carry the `isp-radius` comment;
+  add-before-remove). A leftover fails the attempt (`final-coa-leftover` in the script, `coa-only-entry` in the
+  readback).
+- The workers' CoA (UDP 3799) must leave from that address: run them on the RADIUS host with outbound NAT to it
+  (br-prod: needs the provider's 1:1 outbound NAT; until then CoA leaves from 43.227.186.101 and is ignored). A
+  separate CoA host is not supported.
+- `EGRESS_CHECK_URL` (HTTP) is advisory only: UDP may be routed differently.
+- Automatic confirmation needs this attempt's test CoA answered with an authenticated reply (ACK or NAK; NAK
+  `Unsupported-Extension` is expected for the harmless test). It is sent once the attempt's settings are confirmed;
+  a timeout fails the attempt with the single-source guidance. Re-test sends a new one and an automatic check
+  finishes the confirmation. The answer proves path and secret, not that an operation worked.
+
+## Firewall rule order (CHR-019)
+
+Repeated `place-before=0` used console numbering that does not follow the adds: the CoA drop rule ended above the
+CoA allow rule (lab: drop 3 packets, allow 0). New rules are now added in their final top-down order (CoA allow,
+fallback allow, CoA drop, panel API allows; strict expired: DNS, pay, established, reject) and, when the router has
+rules, moved one by one above the first non-dynamic rule by its ID. Operator rules keep their order below; old
+`isp-radius` rules are removed afterwards; on error the new ones are removed (rollback unchanged).
+
+## Re-runs and accounting continuity (CHR-020)
+
+Lab (7.24.7, after a setup re-run): a session's record was closed as `NAS-Reboot` (Accounting-On/Off) while the
+PPPoE session stayed up and kept sending Interim-Updates, which were then ignored. What sent the Accounting-On/Off is
+not proven.
+
+- Re-runs no longer touch working RADIUS settings: an `isp-radius` entry whose address, secret, ports, services,
+  timeout, source address, enabled state and (7.15+) `require-message-auth` all match is kept as it is (exactly one per
+  role; the fallback only behind a kept primary). Otherwise the add-before-remove path runs as before. `/ppp aaa` and
+  `/radius incoming` are written only when they differ (the readback still runs). The attempt mark is also on the CoA
+  firewall rule, which the panel reads as evidence when the RADIUS entries kept an older mark.
+- RADIUS database (`radius_acct`, `100_functions.sql`): an Interim-Update reopens a `NAS-Reboot`-closed record only
+  when it proves the same continuous session: generated after the close (not delayed), started before it, start
+  time within 60 s of the record's, session time and counters not lower, closed less than a day ago (usage roll-up
+  still has its counters, so nothing is counted twice), and no newer session of the user on that router since the
+  close. An explicit Stop is never reopened. Upgrade: re-run `radius/scripts/install.sh` (it re-applies
+  `100_functions.sql`; no schema change). Wrongly closed records recover on their next Interim-Update.
+
+## RouterOS 6.49 PPP AAA reset (CHR-012)
+
+On clean RouterOS 6.49.22 / 6.49.23 CHRs, `/ppp aaa` returned to `use-radius=no interim-update=0s` after the import,
+also with the application stopped. The cause is unknown (not attributed to RouterOS or to the script). The script
+reads PPP AAA back right after setting it and again before the report; the panel reads it over the API before
+confirming. A reverted value is a failed attempt (with the command to set it by hand), never a confirmed one. If it
+reverts after confirmation, nothing re-checks it on its own: Re-test does. Release implication: v6 routers are not
+supported for unattended onboarding until this is explained; v6 needs a manual PPP AAA check after setup.
+
+## /ip service lookups (CHR-016)
+
+RouterOS v7 lists live API connections (e.g. the panel's live graphs) as dynamic `/ip service` entries with the
+service's name, so `find name="api-ssl"` returns several ids there. The scripts look services up through one function:
+v7 `find where name=… dynamic=no`, v6 (no dynamic entries; that filter matches nothing) the name alone, and get or set
+only when exactly one entry matched. Missing or ambiguous: api-ssl / plain api / allow-list sections fail with their
+stage, the firewall section skips that service's allow rule (CoA rules still go in), the report leaves its fields
+out, and `api-service` is reported. Certificate dependency checks skip the dynamic entries on v7. Live connections are
+never disconnected.
+
+## API connection security text (CHR-017)
+
+Each successful API connection records what it verified in `apiHealth` (`tls`, `pinned`: the certificate matched the
+fingerprint pinned from the setup's verified report, `port`). The setup checklist and the Live graphs card both
+describe that record (`connectionSecurity`), never the configuration; records from before this was tracked say the
+check was not recorded. A result older than the current setup attempt is shown as "Before the current setup
+attempt" (checking while the attempt's verification runs, else a warning to Re-test); setup checks always write a
+fresh result.
+
+## Leftover setup files
+
+The one-liner and the file import both run `/import` inside `:do … on-error` and then `/file remove`. A power cut or
+reboot during the import can still leave the file (it holds the secret):
+`/file remove [find where name~"isp-radius-setup"]`.
+
+## Known RouterOS warning (deferred, CHR-004)
+
+RouterOS 7.24 warns that `/ip service … address` is deprecated (renamed `available-from`). v6 only knows `address`,
+so the script keeps it; the warning is harmless until RouterOS removes the old name.
+
+## Checklist and Re-test
+
+`GET /nas/:id/setup/status` only reads stored results; opening a page never contacts the router. **Re-test**
+(`POST /nas/:id/setup/verify`, `nas.write`, audited, once a minute per router) is troubleshooting only; it runs the
+same check as the automatic one:
+
+- tests the API with the saved login (or the script-made one, for file / no-report runs) and saves a different
+  working port only if nobody changed the router meanwhile; it never turns a login on and never goes from TLS to
+  plain;
+- queues a test CoA in the workers (same path and source address as real CoA): a Disconnect-Request for a session
+  that does not exist. ACK/NAK = authenticated reply (path, firewall, secret), not a completed disconnect. Real CoA
+  results (`coa_log`) are shown alongside.
+
+States: attempt (issued / downloaded / ran / reported / confirmed / failed / expired after 2 h), link (unused /
+used / expired), and the router's own state are separate. A new link never makes a set-up router "Needs setup".
+
+## Router API destinations
+
+The panel never connects router APIs to loopback, link-local (incl. 169.254.169.254), multicast, NAT64 prefixes, its
+own subnets or `ROUTER_API_BLOCKED_CIDRS`. Every IPv4-mapped spelling (`::ffff:127.0.0.1`, `::ffff:7f00:1`,
+`0:0:0:0:0:ffff:…`) is checked as its IPv4 address; deprecated IPv4-compatible `::a.b.c.d` is refused. Names are resolved once and every address must pass; the connection uses that IP.
+Private addresses: allowed in the tenant's **Settings → Router networks**; with no list, only for the ISP's own
+routers (existing deployments). Applies to Save and connect, live graphs, ping and Re-test.
+
+## Scripts
+
+`mikrotik/setup.rsc` and `remove.rsc` are rendered from `apps/api/src/network/routeros/setup-script.ts`; a unit test
+fails when they differ. Edit the template, `pnpm --filter @isp/api build`, then regenerate:
+
+```
+node -e "import('./apps/api/dist/network/routeros/setup-script.js').then(m=>{const f=require('fs');f.writeFileSync('mikrotik/setup.rsc',m.renderSetupScript(m.MANUAL_DEFAULTS));f.writeFileSync('mikrotik/remove.rsc',m.renderRemoveScript())})"
+```
+
+Any template change needs the CHR lab (`docs/runbooks/mikrotik-lab.md`) on v6.49 and v7 before release.
+
+`EGRESS_CHECK_URL` (off unless set): compares this server's outbound IP with `ROUTER_API_SOURCE_IPS` and the CoA
+sources, cached, in the background.
