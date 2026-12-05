@@ -533,6 +533,12 @@ const clean = (port: number) => ({
   natted: 'false',
 });
 
+/** Earlier tests leave due jobs on their routers: keep only this router's, so runDue counts are about it. */
+const only = (id: string) =>
+  h.db
+    .collection<NasDeviceDoc>('nas_devices')
+    .updateMany({ _id: { $ne: new ObjectId(id) } }, { $unset: { 'setup.autoVerify': '' } });
+
 describe('CHR round 3', () => {
   it('CHR-012: a clean report is not trusted when the router reads back different PPP AAA values', async () => {
     const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Revert', ip: '127.0.0.5' });
@@ -553,6 +559,7 @@ describe('CHR round 3', () => {
         clean(f.port),
       );
       expect(r.status).toBe(201);
+      await only(id);
       expect(await svc().runDue()).toBe(1);
       const d = await doc(id);
       expect(d?.setup?.completedAt).toBeUndefined();
@@ -601,6 +608,7 @@ describe('CHR round 3', () => {
     });
     try {
       await anon.req('POST', `/api/v1/nas-setup/${tokenOf(first.body.scriptUrl)}/report`, clean(f.port));
+      await only(id);
       expect(await svc().runDue()).toBe(1);
       const done1 = (await doc(id))!.setup!.completedAt!;
       expect(done1).toBeInstanceOf(Date);
@@ -626,6 +634,7 @@ describe('CHR round 3', () => {
         errors: 'final-ppp,',
       });
       expect(r.status).toBe(201);
+      await only(id);
       expect(await svc().runDue()).toBe(1);
       const d = await doc(id);
       expect(d?.setup?.autoVerify).toMatchObject({ attemptId: attempt2, state: 'failed' });
@@ -658,6 +667,7 @@ describe('CHR round 3', () => {
         errors,
       });
       expect(r.status).toBe(201);
+      await only(id);
       expect(await svc().runDue()).toBe(1);
       return id;
     };
@@ -714,6 +724,7 @@ describe('CHR round 3', () => {
     const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-Silent', ip: '127.0.0.4' });
     const id: string = n.body.id;
     await admin.req('POST', `/api/v1/nas/${id}/setup`, { allowPlainApi: true });
+    await only(id);
     expect(await svc().runDue()).toBe(0);
     for (let i = 1; i <= AUTO_VERIFY.tries['no-report']; i++) {
       await due(id);
