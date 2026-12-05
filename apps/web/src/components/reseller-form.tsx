@@ -5,14 +5,15 @@ import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
-import { Checkbox, Input, PasswordInput } from '@/components/ui/input';
-import { Field } from '@/components/ui/misc';
+import { Checkbox, Input } from '@/components/ui/input';
+import { CopyButton, Field } from '@/components/ui/misc';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import { useCan, type Permission } from '@/lib/auth';
 import { PermissionPicker } from '@/components/reseller-permissions';
 import { isL1Only } from '@/lib/permission-info';
 import type { Reseller } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
+import { newPassword } from '@/lib/utils';
 
 const optional = (re: RegExp, msg: string) => z.union([z.literal(''), z.string().trim().regex(re, msg)]);
 const phoneRe = /^(\+?[0-9][0-9\s-]{7,16})$/;
@@ -29,14 +30,16 @@ const base = z.object({
   creditLimit: z.string().regex(/^\d{0,8}(\.\d{1,2})?$/, 'Rupees, e.g. 5000'),
   canCreateSubResellers: z.boolean(),
   createLogin: z.boolean(),
-  loginEmail: z.union([z.literal(''), z.email('Enter an email address')]),
-  loginPhone: optional(phoneRe, 'Enter a phone number'),
   loginPassword: z.string(),
 });
 const schema = base.superRefine((v, c) => {
   if (!v.createLogin) return;
-  if (!(v.loginEmail || v.email || v.loginPhone || v.phone))
-    c.addIssue({ code: 'custom', path: ['loginEmail'], message: 'Give an email or mobile to sign in with' });
+  if (!(v.email || v.phone))
+    c.addIssue({
+      code: 'custom',
+      path: ['phone'],
+      message: 'The owner signs in with this mobile or the email',
+    });
   if (v.loginPassword.length < 10)
     c.addIssue({ code: 'custom', path: ['loginPassword'], message: 'At least 10 characters' });
   else if (new Set(v.loginPassword).size < 5)
@@ -56,24 +59,10 @@ const defaults = (r?: Reseller): Values => ({
   pincode: r?.address?.pincode ?? '',
   creditLimit: r ? String(r.creditLimitPaise / 100) : '0',
   canCreateSubResellers: r?.canCreateSubResellers ?? true,
-  createLogin: false,
-  loginEmail: '',
-  loginPhone: '',
-  loginPassword: '',
+  // New resellers get the owner's sign-in by default, with a temporary password ready to share.
+  createLogin: !r,
+  loginPassword: r ? '' : newPassword(),
 });
-
-/** 14 characters from an unambiguous alphabet (no 0/O, 1/l/I). */
-function newPassword(): string {
-  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-  const bytes = crypto.getRandomValues(new Uint8Array(14));
-  return Array.from(bytes, (b) => abc[b % abc.length]).join('');
-}
-
-function ownerLogin(v: Values) {
-  const email = v.loginEmail || v.email;
-  const phone = v.loginPhone || v.phone;
-  return { ...(email ? { email } : {}), ...(phone ? { phone } : {}), password: v.loginPassword };
-}
 
 function toBody(v: Values, editing: boolean): Record<string, unknown> {
   const blank = editing ? null : undefined;
@@ -94,10 +83,11 @@ function toBody(v: Values, editing: boolean): Record<string, unknown> {
   ) as Record<string, unknown>;
 }
 
+// The owner signs in with the reseller's own mobile/email, so those errors belong on those inputs.
 const FIELD: Record<string, keyof Values> = {
   creditLimitPaise: 'creditLimit',
-  'owner.email': 'loginEmail',
-  'owner.phone': 'loginPhone',
+  'owner.email': 'email',
+  'owner.phone': 'phone',
   'owner.password': 'loginPassword',
 };
 
@@ -142,11 +132,14 @@ export function ResellerForm({
     city: 'city',
     state: 'state',
   });
-  const createLogin = useWatch({ control, name: 'createLogin' });
+  const [createLogin, loginPhone, loginEmail, loginPassword] = useWatch({
+    control,
+    name: ['createLogin', 'phone', 'email', 'loginPassword'],
+  });
   const submit = handleSubmit(async (v) => {
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(reseller), true)) : toBody(v, false);
     if (!staff) delete body.creditLimitPaise;
-    if (canAddLogin && v.createLogin) body.owner = ownerLogin(v);
+    if (canAddLogin && v.createLogin) body.owner = { password: v.loginPassword };
     // Every ordinary permission ticked and no level-1-only one = inherit: it keeps whatever its parent has, now
     // and later. Anything else is sent as an explicit list.
     if (!editing && grantable) {
@@ -161,6 +154,12 @@ export function ResellerForm({
         const [head, tail] = p.split('.');
         setError((FIELD[p] ?? (head === 'address' ? tail : (FIELD[head!] ?? head))) as keyof Values, o);
       }, e);
+      // Field messages alone are easy to miss at the bottom of a long dialog.
+      requestAnimationFrame(() =>
+        document
+          .querySelector('form [role="alert"]')
+          ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+      );
     }
   });
   return (
@@ -230,38 +229,30 @@ export function ResellerForm({
               <Checkbox {...register('createLogin')} /> Create the owner&apos;s login now
             </label>
             {createLogin ? (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3">
+                <p className="text-sm">
+                  Signs in with{' '}
+                  {loginPhone || loginEmail ? (
+                    <strong>{[loginPhone, loginEmail].filter(Boolean).join(' or ')}</strong>
+                  ) : (
+                    <span className="text-destructive">the mobile or email above (fill one in)</span>
+                  )}
+                </p>
                 <Field
-                  label="Login email"
-                  htmlFor="r-login-email"
-                  error={err('loginEmail')}
-                  hint="Empty = the email above."
-                >
-                  <Input id="r-login-email" type="email" autoComplete="off" {...register('loginEmail')} />
-                </Field>
-                <Field
-                  label="Login mobile"
-                  htmlFor="r-login-phone"
-                  error={err('loginPhone')}
-                  hint="Empty = the mobile above."
-                >
-                  <Input id="r-login-phone" inputMode="tel" autoComplete="off" {...register('loginPhone')} />
-                </Field>
-                <Field
-                  label="Password"
+                  label="Temporary password"
                   htmlFor="r-login-pw"
                   error={err('loginPassword')}
-                  hint="Share it with the owner. They sign in with the email or mobile and this password."
-                  className="sm:col-span-2"
+                  hint="Share it with the owner. You and every reseller above can see it on its Account tab until the owner changes it."
                 >
-                  <div className="flex gap-2">
-                    <div className="flex-1">
-                      <PasswordInput
-                        id="r-login-pw"
-                        autoComplete="new-password"
-                        {...register('loginPassword')}
-                      />
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="r-login-pw"
+                      className="flex-1 font-mono"
+                      autoComplete="off"
+                      spellCheck={false}
+                      {...register('loginPassword')}
+                    />
+                    {loginPassword ? <CopyButton value={loginPassword} label="Copy password" /> : null}
                     <Button
                       type="button"
                       variant="outline"
@@ -269,11 +260,11 @@ export function ResellerForm({
                         setValue('loginPassword', newPassword(), { shouldDirty: true, shouldValidate: true })
                       }
                     >
-                      Generate
+                      New
                     </Button>
                   </div>
                 </Field>
-                <p className="text-xs text-muted-foreground sm:col-span-2">
+                <p className="text-xs text-muted-foreground">
                   Gets the Reseller Owner role. It is created together with the reseller, or not at all.
                 </p>
               </div>

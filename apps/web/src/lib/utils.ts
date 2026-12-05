@@ -97,3 +97,23 @@ export function relTime(iso: string | null | undefined): string {
 export function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== undefined)) as Partial<T>;
 }
+
+/** Temporary password: 12 characters from an unambiguous alphabet (no 0/O, 1/l/I), easy to read out on a call. */
+export function newPassword(): string {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    const pw = Array.from(bytes, (b) => abc[b % abc.length]).join('');
+    if (new Set(pw).size >= 5) return pw;
+  }
+}
+
+/** Toast after adding a reseller, saying how its owner signs in. */
+export function createdMessage(r: {
+  name: string;
+  code: string;
+  owner?: { email: string | null; phone: string | null } | null;
+}): string {
+  const login = r.owner ? [r.owner.phone, r.owner.email].filter(Boolean).join(' or ') : '';
+  return `${r.name} added as ${r.code}.${r.owner ? ` Owner signs in with ${login}; the password is on its Account tab.` : ''}`;
+}

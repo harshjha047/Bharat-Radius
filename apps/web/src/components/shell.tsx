@@ -613,6 +613,18 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         ) : null}
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-8 sm:py-6">
+          {me.data?.user.hasTempPassword && !me.data.viewAs && path !== '/account' ? (
+            <p
+              role="status"
+              className="mb-4 rounded-xl border border-[#f5d9a8] bg-warning-bg px-3 py-2 text-sm font-semibold text-warning-text"
+            >
+              You are using a temporary password that whoever added you can see.{' '}
+              <Link href="/account" className="underline">
+                Choose your own
+              </Link>
+              .
+            </p>
+          ) : null}
           {me.data && !enrol && !wrongArea ? children : <PageSkeleton />}
         </main>
       </div>

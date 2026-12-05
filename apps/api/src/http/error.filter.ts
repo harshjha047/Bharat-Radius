@@ -49,8 +49,13 @@ export class ErrorFilter implements ExceptionFilter {
     } else if ((err as { code?: number }).code === 11000) {
       status = 409;
       code = 'CONFLICT';
-      message = 'A record with the same unique value already exists';
-      details = { keyValue: Object.keys((err as { keyValue?: object }).keyValue ?? {}) };
+      const keys = Object.keys((err as { keyValue?: object }).keyValue ?? {});
+      const fields = keys.filter((k) => k !== 'tenantId' && k !== '_id');
+      message = fields.length
+        ? `This ${fields.join(' and ')} is already in use`
+        : 'A record with the same unique value already exists';
+      // Field-level issues so forms can show the message on the input (race past the service pre-checks).
+      details = { keyValue: keys, issues: fields.map((path) => ({ path, message: 'Already in use' })) };
     }
 
     if (status >= 500) req.log.error({ err }, 'request failed');

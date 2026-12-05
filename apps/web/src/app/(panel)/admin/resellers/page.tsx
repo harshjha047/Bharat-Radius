@@ -16,7 +16,7 @@ import { useDebounced } from '@/hooks/use-debounced';
 import { api, unwrap } from '@/lib/api';
 import { useCan, useMe, type Permission } from '@/lib/auth';
 import { RESELLER_PERMISSIONS } from '@/lib/permission-info';
-import { fmtNum, plural } from '@/lib/utils';
+import { createdMessage, fmtNum, plural } from '@/lib/utils';
 
 function ResellersList() {
   const router = useRouter();
@@ -77,9 +77,8 @@ function ResellersList() {
       void qc.invalidateQueries({ queryKey: ['resellers'] });
       if (parent) void qc.invalidateQueries({ queryKey: ['reseller', parent] });
       setAdding(false);
-      toast.success(
-        `${r.name} added as ${r.code}.${r.owner ? ` Owner signs in as ${r.owner.email ?? r.owner.phone}.` : ''}`,
-      );
+      toast.success(createdMessage(r));
+      if (r.owner) router.push(`/admin/resellers/${r.id}?tab=account`);
     },
   });
 

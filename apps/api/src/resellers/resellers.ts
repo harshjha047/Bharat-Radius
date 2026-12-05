@@ -77,30 +77,41 @@ const permissionList = z
   .array(z.enum(RESELLER_PERMISSIONS as unknown as [Permission, ...Permission[]]))
   .max(RESELLER_PERMISSIONS.length * 2)
   .transform((ps) => RESELLER_PERMISSIONS.filter((p) => ps.includes(p)));
-const createBody = z.object({
-  parentId: objectId.nullable().optional(),
-  name: fields.name,
-  ownerName: fields.ownerName,
-  phone: phone.optional(),
-  email: email.optional(),
-  gstin: gstin.optional(),
-  address: address.optional(),
-  creditLimitPaise: fields.creditLimitPaise.default(0),
-  canCreateSubResellers: z.boolean().default(true),
-  /** Absent = everything the parent is allowed, now and later. */
-  permissions: permissionList.optional(),
-  /** Optional sign-in for the owner (named ownerName), created with the reseller or not at all. */
-  owner: z
-    .object({
-      email: email.optional(),
-      phone: phone.optional(),
-      password: passwordSchema,
-      /** A reseller role; default "Reseller Owner". */
-      roleId: objectId.optional(),
-    })
-    .refine((o) => o.email || o.phone, { message: 'Give an email or a phone number', path: ['email'] })
-    .optional(),
-});
+const createBody = z
+  .object({
+    parentId: objectId.nullable().optional(),
+    name: fields.name,
+    ownerName: fields.ownerName,
+    phone: phone.optional(),
+    email: email.optional(),
+    gstin: gstin.optional(),
+    address: address.optional(),
+    creditLimitPaise: fields.creditLimitPaise.default(0),
+    canCreateSubResellers: z.boolean().default(true),
+    /** Absent = everything the parent is allowed, now and later. */
+    permissions: permissionList.optional(),
+    /**
+     * Optional sign-in for the owner (named ownerName), created with the reseller or not at all. Email and phone
+     * default to the reseller's own, so usually only a (temporary) password is sent.
+     */
+    owner: z
+      .object({
+        email: email.optional(),
+        phone: phone.optional(),
+        password: passwordSchema,
+        /** A reseller role; default "Reseller Owner". */
+        roleId: objectId.optional(),
+      })
+      .optional(),
+  })
+  .superRefine((b, c) => {
+    if (b.owner && !(b.owner.email || b.owner.phone || b.email || b.phone))
+      c.addIssue({
+        code: 'custom',
+        path: ['phone'],
+        message: 'Give a mobile or an email for the owner to sign in with',
+      });
+  });
 const updateBody = z
   .object({
     name: fields.name.optional(),
@@ -441,8 +452,8 @@ export class ResellersService {
             d,
             {
               name: b.ownerName,
-              email: b.owner.email,
-              phone: b.owner.phone,
+              email: b.owner.email ?? b.email,
+              phone: b.owner.phone ?? b.phone,
               password: b.owner.password,
               roleIds: b.owner.roleId ? [b.owner.roleId] : undefined,
             },
@@ -650,6 +661,19 @@ export class ResellersService {
           { $set: { status: 'disabled', updatedAt: now, updatedBy: actor }, $inc: { tokenVersion: 1 } },
           { session },
         );
+      // Free their email/phone: otherwise re-adding the same reseller fails on a sign-in nobody can see.
+      const left = await this.mongo.db
+        .collection<UserDoc>('users')
+        .find(
+          {
+            tenantId: cur.tenantId,
+            resellerId: id,
+            $or: [{ email: { $type: 'string' } }, { phone: { $type: 'string' } }],
+          },
+          { projection: { _id: 1, email: 1, phone: 1 }, session },
+        )
+        .toArray();
+      for (const u of left) await this.users.releaseContact(u, session);
     });
     await this.invalidateBranchSessions(ctx, id);
   }

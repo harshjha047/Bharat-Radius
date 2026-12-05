@@ -12,6 +12,8 @@ export const userView = z.object({
   roleIds: z.array(z.string()),
   status: z.enum(['active', 'locked', 'disabled']),
   mfaEnabled: z.boolean(),
+  /** A parent-set password is still readable (GET /users/:id/password); false once they chose their own. */
+  hasTempPassword: z.boolean(),
   lockedUntil: z.string().nullable(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
@@ -28,6 +30,7 @@ export const toUserView = (u: UserDoc): z.output<typeof userView> => ({
   roleIds: u.roleIds.map((r) => r.toHexString()),
   status: u.status,
   mfaEnabled: u.totp?.enabled === true,
+  hasTempPassword: !!u.tempPassword,
   lockedUntil: u.lockedUntil && u.lockedUntil > new Date() ? u.lockedUntil.toISOString() : null,
   lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
   createdAt: u.createdAt.toISOString(),
