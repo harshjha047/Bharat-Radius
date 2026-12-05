@@ -372,3 +372,37 @@ describe('CHR round 3', () => {
       expect(l).toContain('dst-port=3799');
   });
 });
+
+describe('CHR-015', () => {
+  const fn = () => {
+    const s = tls();
+    return s.slice(s.indexOf(':local certOk do={'), s.indexOf('# used by any service'));
+  };
+
+  it('nil "expired" (empty string on 6.49.23 / 7.24.7) falls back to expires-after; "true" is rejected', () => {
+    const f = fn();
+    expect(f).toContain(':do { :set exp [:tostr [/certificate get $id expired]] } on-error={}');
+    // the fallback runs for unreadable and nil, never for an explicit value
+    expect(f).toContain(':if ($exp = "unknown" || $exp = "") do={');
+    expect(f).not.toMatch(/\$exp = "true"/);
+    // only "false" passes, and only the fallback can set it when RouterOS gave nil
+    expect(f).toContain('&& $exp = "false") do={');
+    expect(f.match(/:set exp "false"/g)).toHaveLength(1);
+  });
+
+  it('the fallback needs a readable, positive remaining validity', () => {
+    const f = fn();
+    // typeof time excludes nil / missing; > 0s excludes zero and negative; a read error leaves exp unset
+    expect(f).toContain(
+      ':do { :local ea [/certificate get $id expires-after]; :if ([:typeof $ea] = "time" && $ea > 0s) do={ :set exp "false" } } on-error={}',
+    );
+  });
+
+  it('the same check is used for the CA and the server certificate; no other expiry check exists', () => {
+    const s = tls();
+    expect(s.match(/\/certificate get \$id expired/g)).toHaveLength(1);
+    expect(s).toContain('[$certOk $caId "key-cert-sign"]');
+    expect(s).toContain('[$certOk $srvId "tls-server"]');
+    expect(renderRemoveScript()).not.toContain('expired]');
+  });
+});

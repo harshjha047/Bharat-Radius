@@ -178,7 +178,9 @@
       :do {
         :local exp "unknown"
         :do { :set exp [:tostr [/certificate get $id expired]] } on-error={}
-        :if ($exp = "unknown") do={
+        # RouterOS 6.49 / 7.24 give nil for "expired" on valid certificates ([:tostr] = ""): only a positive
+        # expires-after then counts as not expired; "true" never reaches this (CHR-015).
+        :if ($exp = "unknown" || $exp = "") do={
           :do { :local ea [/certificate get $id expires-after]; :if ([:typeof $ea] = "time" && $ea > 0s) do={ :set exp "false" } } on-error={}
         }
         :if ([/certificate get $id private-key] && [:len [:tostr [/certificate get $id fingerprint]]] > 0 && $exp = "false") do={
