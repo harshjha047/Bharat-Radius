@@ -97,7 +97,8 @@ describe('one-line router setup', () => {
     const secret = (await admin.req('GET', `/api/v1/nas/${id}/secret`)).body.radiusSecret as string;
     const script = issued.body.script as string;
     expect(script).toContain(`:local radiusSecret "${secret}"`);
-    expect(script).toContain(':local coaIps {"198.51.100.5";"192.0.2.10";"192.0.2.11"}');
+    // CoA only from the RADIUS address (CHR-018); ROUTER_API_SOURCE_IPS are API sources only
+    expect(script).toContain(':local coaIps {"198.51.100.5"}');
     expect(script).toContain(':local apiTls true');
     expect(script).toMatch(/:local certMarker "[0-9a-f]{12}"/);
     expect(script).not.toMatch(/:local \w+ \{\}/);
