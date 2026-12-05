@@ -172,6 +172,13 @@ export interface NasApiHealth {
   /** RouterOsError kind of the last failure. */
   kind?: string;
   message?: string;
+  /**
+   * What the successful connection actually verified (CHR-017): TLS used, and whether the router's certificate was
+   * checked against the setup's pinned fingerprint. Unset on records from before this was tracked.
+   */
+  tls?: boolean;
+  pinned?: boolean;
+  port?: number;
 }
 
 export interface NasSetupOptions {

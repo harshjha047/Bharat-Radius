@@ -362,7 +362,7 @@ describe('CHR round 3', () => {
     expect(tls({ restrictApiService: true })).toContain(':local restrictApi true');
     const s = tls();
     expect(s).toContain(':if ([:len $cur] = 0 && $restrictApi) do={');
-    expect(s).toContain('/ip service set [find name=$svc] address=$apiAllow');
+    expect(s).toContain('/ip service set $id address=$apiAllow');
     // an operator list is kept and the panel IPs appended
     expect(s).toContain(':if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }');
     // no drop rule for the API ports (the only drop is the existing CoA one on UDP 3799)
@@ -404,5 +404,108 @@ describe('CHR-015', () => {
     expect(s).toContain('[$certOk $caId "key-cert-sign"]');
     expect(s).toContain('[$certOk $srvId "tls-server"]');
     expect(renderRemoveScript()).not.toContain('expired]');
+  });
+});
+
+describe('CHR-016: configured /ip service lookup with live API connections', () => {
+  const setup = () => tls({ reportUrl: 'https://x/r', restrictApiService: true, enablePlainApi: true });
+
+  /**
+   * Model of the generated svcId (its two finds read from the script text) against a service table. v6 has no
+   * "dynamic" property: a filter on it matches nothing there (as measured on 6.49.23).
+   */
+  type Entry = { name: string; dynamic?: boolean };
+  const lookup = (table: Entry[], name: string, major: number) => {
+    const fn = setup().slice(setup().indexOf(':local svcId do={'));
+    const body = fn.slice(0, fn.indexOf('\n}') + 2);
+    const v7 = /:if \(\$2 >= 7\) do=\{ :return \[\/ip service find where (.+?)\] \}/.exec(body)![1]!;
+    const other = /\n {2}:return \[\/ip service find where (.+?)\]\n/.exec(body)![1]!;
+    const cond = major >= 7 ? v7 : other;
+    return table
+      .map((e, i) => ({ e, i }))
+      .filter(({ e }) =>
+        cond.split(' ').every((c) => {
+          if (c === 'name=$1') return e.name === name;
+          if (c === 'dynamic=no') return major >= 7 ? e.dynamic === false : false;
+          throw new Error(`unmodelled condition ${c}`);
+        }),
+      )
+      .map(({ i }) => i);
+  };
+  const v7 = (live: number): Entry[] => [
+    { name: 'api', dynamic: false },
+    { name: 'api-ssl', dynamic: false },
+    ...Array.from({ length: live }, () => ({ name: 'api-ssl', dynamic: true })),
+    { name: 'winbox', dynamic: false },
+  ];
+  const v6: Entry[] = [{ name: 'api' }, { name: 'api-ssl' }, { name: 'winbox' }];
+
+  it('v7 with 0, 1 and several live API connections: exactly the configured service', () => {
+    for (const live of [0, 1, 3]) expect(lookup(v7(live), 'api-ssl', 7), `live=${live}`).toEqual([1]);
+    expect(lookup(v7(2), 'api', 7)).toEqual([0]);
+  });
+
+  it('v6: the name alone (the dynamic filter would match nothing there)', () => {
+    expect(lookup(v6, 'api-ssl', 6)).toEqual([1]);
+    expect(lookup(v6, 'api', 6)).toEqual([0]);
+  });
+
+  it('missing or ambiguous configured service gives a list the callers refuse (not one id)', () => {
+    expect(lookup([{ name: 'api-ssl', dynamic: true }], 'api-ssl', 7)).toEqual([]);
+    expect(lookup([{ name: 'api' }], 'api-ssl', 6)).toEqual([]);
+    expect(lookup([{ name: 'api-ssl' }, { name: 'api-ssl' }], 'api-ssl', 6)).toHaveLength(2);
+  });
+
+  it('every /ip service get or set goes through svcId and needs exactly one entry', () => {
+    const s = setup();
+    // no direct lookups by name any more
+    expect(code(s)).not.toMatch(/\/ip service (find|get|set) \[?find name=/);
+    expect(code(s)).not.toMatch(/\[find name=\$svc\]|\[find name=""\]/);
+    for (const g of [
+      // certificate validation / assignment
+      ':local ssl [$svcId "api-ssl" $major]\n      :if ([:len $ssl] != 1) do={ :error "api-ssl service not found or ambiguous" }',
+      // plaintext api
+      ':local a [$svcId "api" $major]\n      :if ([:len $a] != 1) do={ :error "api service not found or ambiguous" }',
+      // api restriction / allow list
+      ':local id [$svcId $svc $major]\n      :if ([:len $id] != 1) do={ :error "$svc service not found or ambiguous" }',
+      // firewall: skipped (no error), CoA rules unaffected
+      ':if ([:len $id] = 1 && ![/ip service get $id disabled]) do={',
+      // report
+      ':if ([:len $api] = 1) do={ :set apiAddr [:tostr [/ip service get $api address]] }',
+      ':if ([:len $apiSsl] = 1) do={ :set sslCert [:tostr [/ip service get $apiSsl certificate]] }',
+    ])
+      expect(s).toContain(g);
+    // each get/set takes one of the checked lists
+    for (const m of code(s).matchAll(/\/ip service (?:get|set) (\$\w+|\[)/g))
+      expect(['$ssl', '$a', '$id', '$api', '$apiSsl', '$i'], m[0]).toContain(m[1]);
+  });
+
+  it('firewall: a missing or ambiguous service never fails the firewall section; it is reported', () => {
+    const s = setup();
+    const fw = s.slice(s.indexOf(':local oldFilter'), s.indexOf('# ---- Read-only API user'));
+    expect(fw).not.toContain(':error');
+    expect(fw).toContain(':set svcMissing true');
+    expect(fw).toContain(':if ($svcMissing) do={ :set errors ($errors . "api-service,") }');
+  });
+
+  it('report: fields of a missing service are left out and "api-service" reported; no get on it', () => {
+    const s = setup();
+    expect(s).toContain(
+      ':if (([:len $api] != 1 || [:len $apiSsl] != 1) && [:typeof [:find $errors "api-service,"]] = "nil") do={ :set errors ($errors . "api-service,") }',
+    );
+    expect(s).toContain(':if ([:len $api] = 1) do={ :set json ($json . ",\\"apiPort');
+    expect(s).toContain(':if ([:len $apiSsl] = 1) do={ :set json ($json . ",\\"apiSslPort');
+  });
+
+  it('dependency detection skips live connection entries on v7 (setup and remove scripts)', () => {
+    for (const s of [setup(), renderRemoveScript()]) {
+      expect(s).toContain(':local svcs [/ip service find]');
+      expect(s).toContain(':if ($2 >= 7) do={ :set svcs [/ip service find where dynamic=no] }');
+      expect(s).toContain(':foreach i in=$svcs do={ :if ([:tostr [/ip service get $i certificate]] = $n)');
+    }
+  });
+
+  it('CHR-015 stays: nil expiry falls back to a positive expires-after', () => {
+    expect(setup()).toContain(':if ($exp = "unknown" || $exp = "") do={');
   });
 });

@@ -175,8 +175,16 @@ describe('one-line router setup', () => {
         tries: 0,
       });
       expect((await doc(id))?.setup?.configCheck).toBeUndefined();
+      // Connectivity from before this attempt is shown as such, not as this attempt's verification (CHR-017).
+      const pre = step((await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body, 'api');
+      expect(pre).toMatchObject({ state: 'pending' });
+      expect(pre?.detail).toMatch(/^Before the current setup attempt: Connected .* api, unencrypted\./);
       const v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
       expect(v.status, JSON.stringify(v.body)).toBe(201);
+      // Re-checked now: a fresh result, described from that connection.
+      const post = step((await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body, 'api');
+      expect(post).toMatchObject({ state: 'ok' });
+      expect(post?.detail).toMatch(/^Connected .* api, unencrypted$/);
       // The old attempt's mark and the old (good) config never confirm the new attempt (CHR-005).
       expect(v.body).toMatchObject({ api: { ok: true }, ran: false, confirmed: false });
       expect((await doc(id))?.setup?.configCheck).toBeUndefined();
@@ -340,7 +348,20 @@ describe('one-line router setup', () => {
       expect(bad.status).toBe(200);
       expect(bad.body.check).toMatchObject({ ok: false, step: 'login' });
       const ok = await put({ tls: false, password: 'secret' });
-      expect(ok.body.check).toMatchObject({ ok: true, port: f.port, tls: false });
+      expect(ok.body.check).toMatchObject({ ok: true, port: f.port, tls: false, pinned: false });
+      // What the connection verified is recorded and described the same way everywhere (CHR-017).
+      expect(ok.body.health).toMatchObject({
+        ok: true,
+        tls: false,
+        pinned: false,
+        security: 'api, unencrypted',
+      });
+      expect((await admin.req('GET', `/api/v1/nas/${id}/api`)).body.health).toMatchObject({
+        tls: false,
+        pinned: false,
+        security: 'api, unencrypted',
+      });
+      expect((await doc(id))?.apiHealth).toMatchObject({ ok: true, tls: false, pinned: false, port: f.port });
       // Requiring TLS never falls back to plain: the router only speaks plain, so it fails and tls stays true.
       const tlsOnly = await put({ tls: true, password: 'secret' });
       expect(tlsOnly.body.check.ok).toBe(false);

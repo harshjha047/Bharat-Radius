@@ -23735,9 +23735,18 @@
                             },
                             "message": {
                               "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
                             }
                           },
-                          "required": ["ok", "at", "kind", "step", "message"],
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
                           "additionalProperties": false
                         },
                         {
@@ -23961,9 +23970,18 @@
                             },
                             "message": {
                               "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
                             }
                           },
-                          "required": ["ok", "at", "kind", "step", "message"],
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
                           "additionalProperties": false
                         },
                         {
@@ -23987,6 +24005,9 @@
                             },
                             "tls": {
                               "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": "boolean"
                             },
                             "step": {
                               "anyOf": [
@@ -24025,7 +24046,7 @@
                               }
                             }
                           },
-                          "required": ["ok", "port", "tls", "step", "message", "attempts"],
+                          "required": ["ok", "port", "tls", "pinned", "step", "message", "attempts"],
                           "additionalProperties": false
                         },
                         {

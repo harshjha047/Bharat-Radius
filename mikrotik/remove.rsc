@@ -23,7 +23,10 @@
   :local ovpn ":return ([:tostr [/interface ovpn-server server get certificate]] = \$n)"
   :if ($2 >= 7) do={ :set ovpn ":local u false; :foreach i in=[/interface ovpn-server server find] do={ :if ([:tostr [/interface ovpn-server server get \$i certificate]] = \$n) do={ :set u true } }; :return \$u" }
   :do {
-    :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
+    # v7 lists live API connections as dynamic /ip service entries: only configured services hold certificates
+    :local svcs [/ip service find]
+    :if ($2 >= 7) do={ :set svcs [/ip service find where dynamic=no] }
+    :foreach i in=$svcs do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }
     :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }
     :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }
     :foreach code in=($sstp, $ovpn) do={

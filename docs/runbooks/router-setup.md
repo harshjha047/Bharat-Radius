@@ -96,6 +96,25 @@ replaced on purpose). No pin without such a report (file uploads on routers that
 not verified. The CA is self-signed on the router and its key never leaves it; the panel trusts only the pinned leaf,
 not the CA.
 
+## /ip service lookups (CHR-016)
+
+RouterOS v7 lists live API connections (e.g. the panel's live graphs) as dynamic `/ip service` entries with the
+service's name, so `find name="api-ssl"` returns several ids there. The scripts look services up through one function:
+v7 `find where name=… dynamic=no`, v6 (no dynamic entries; that filter matches nothing) the name alone, and get or set
+only when exactly one entry matched. Missing or ambiguous: api-ssl / plain api / allow-list sections fail with their
+stage, the firewall section skips that service's allow rule (CoA rules still go in), the report leaves its fields
+out, and `api-service` is reported. Certificate dependency checks skip the dynamic entries on v7. Live connections are
+never disconnected.
+
+## API connection security text (CHR-017)
+
+Each successful API connection records what it verified in `apiHealth` (`tls`, `pinned`: the certificate matched the
+fingerprint pinned from the setup's verified report, `port`). The setup checklist and the Live graphs card both
+describe that record (`connectionSecurity`), never the configuration; records from before this was tracked say the
+check was not recorded. A result older than the current setup attempt is shown as "Before the current setup
+attempt" (checking while the attempt's verification runs, else a warning to Re-test); setup checks always write a
+fresh result.
+
 ## Leftover setup files
 
 The one-liner and the file import both run `/import` inside `:do … on-error` and then `/file remove`. A power cut or

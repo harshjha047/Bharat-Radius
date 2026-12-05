@@ -57,6 +57,7 @@ import {
   completedAt,
   configCheck,
   confirmedThis,
+  connectionSecurity,
   criticalErrors,
   linkWarnings,
   setupState,
@@ -767,9 +768,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           );
         }
       } else transient = c.step !== 'login';
-      this.live.noteHealth(
+      await this.live.noteHealth(
         n._id,
-        c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+        c.ok
+          ? { ok: true, tls: c.tls!, pinned: c.pinned, port: c.port! }
+          : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+        true,
       );
     } else if (n.api?.password && n.api.enabled) {
       const pw = this.crypto.decrypt(n.api.password, apiAad(n._id));
@@ -790,9 +794,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         }
       }
       if (!c.ok) transient = c.step !== 'login';
-      this.live.noteHealth(
+      await this.live.noteHealth(
         n._id,
-        c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+        c.ok
+          ? { ok: true, tls: c.tls!, pinned: c.pinned, port: c.port! }
+          : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+        true,
       );
     } else {
       apiSkipped = n.api?.password ? 'Live graphs are turned off for this router.' : 'No API login.';
@@ -1178,30 +1185,29 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       };
     if (!n.api.enabled) return { key: 'api', state: 'skip', label, detail: 'Live graphs are turned off.' };
     const h = n.apiHealth;
-    const pinned = n.api.tls && this.live.pinFor(n)?.port === n.api.port;
-    const how = n.api.tls
-      ? pinned
-        ? 'api-ssl (encrypted, certificate pinned from the setup)'
-        : 'api-ssl (encrypted, router identity not verified)'
-      : 'api (unencrypted)';
-    // A result from before this attempt says nothing about it (CHR-005).
-    const old =
-      n.setup?.issuedAt && h && h.at < n.setup.issuedAt ? ' (checked before the current setup attempt)' : '';
     if (!h)
       return {
         key: 'api',
         state: 'pending',
         label,
-        detail: `Not tested yet. Saved: ${how} on port ${n.api.port}.`,
+        detail: `Not tested yet. Saved: ${n.api.tls ? 'api-ssl' : 'api'} on port ${n.api.port}.`,
       };
-    if (h.ok)
-      return { key: 'api', state: 'ok', label, detail: `Connected via ${how} on port ${n.api.port}${old}` };
-    return {
-      key: 'api',
-      state: 'fail',
-      label,
-      detail: `${h.message ?? 'The router API did not answer'}${old}`,
-    };
+    // Described from what that connection verified, not from configuration (CHR-017).
+    const result = h.ok
+      ? `Connected ${h.at.toISOString()} on port ${h.port ?? n.api.port}: ${connectionSecurity(h, n.api.tls)}`
+      : (h.message ?? 'The router API did not answer');
+    // A result from before this attempt says nothing about it (CHR-005).
+    if (n.setup?.issuedAt && h.at < n.setup.issuedAt) {
+      const av = n.setup.autoVerify?.attemptId === n.setup.attemptId ? n.setup.autoVerify : null;
+      const active = av?.state === 'scheduled' || av?.state === 'running';
+      return {
+        key: 'api',
+        state: active ? 'pending' : 'warn',
+        label,
+        detail: `Before the current setup attempt: ${result}. ${active ? 'The panel checks it again for this attempt.' : 'Not checked for this attempt: Re-test.'}`,
+      };
+    }
+    return { key: 'api', state: h.ok ? 'ok' : 'fail', label, detail: result };
   }
 
   /** Real CoA results (coa_log) and the last test CoA; connectivity is reported apart from outcome (F2). */

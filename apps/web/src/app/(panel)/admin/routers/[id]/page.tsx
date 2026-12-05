@@ -138,9 +138,8 @@ function ApiForm({ id }: { id: string }) {
   });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const check = save.data?.check ?? null;
-  const health = check
-    ? { ok: check.ok, step: check.step, message: check.ok ? null : check.message }
-    : (a?.health ?? null);
+  // The last test of this form, else the stored result; both say what that connection verified (CHR-017).
+  const health = check ? (save.data?.health ?? null) : (a?.health ?? null);
   const nonStandard = Number(portValue) !== STANDARD.plain && Number(portValue) !== STANDARD.tls;
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -188,9 +187,7 @@ function ApiForm({ id }: { id: string }) {
                 <StepIcon state={health.ok ? 'ok' : 'fail'} className="mt-0.5" />
                 <span>
                   {health.ok
-                    ? a.tls
-                      ? `Connected via api-ssl on port ${a.port}: encrypted, router identity not verified`
-                      : `Connected via api on port ${a.port}: unencrypted`
+                    ? `Connected on port ${a.port} (${new Date(health.at).toLocaleString()}): ${health.security ?? (a.tls ? 'api-ssl, encrypted' : 'api, unencrypted')}`
                     : (health.message ?? 'The router API is not answering.')}
                 </span>
               </div>

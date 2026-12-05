@@ -2,6 +2,7 @@ import type { NasSetup } from '@isp/db-mongo';
 import { describe, expect, it } from 'vitest';
 import {
   attemptState,
+  connectionSecurity,
   completedAt,
   configCheck,
   criticalErrors,
@@ -144,5 +145,18 @@ describe('RouterOS readback (CHR-012)', () => {
       mismatches: [],
       unreadable: ['radius', 'ppp-aaa', 'radius-incoming'],
     });
+  });
+});
+
+describe('connection security text (CHR-017)', () => {
+  it('describes what the connection verified, never what is configured', () => {
+    expect(connectionSecurity({ tls: true, pinned: true }, true)).toMatch(
+      /certificate matched the one its setup created/,
+    );
+    expect(connectionSecurity({ tls: true, pinned: false }, true)).toMatch(/router identity not verified/);
+    expect(connectionSecurity({ tls: false, pinned: false }, true)).toBe('api, unencrypted');
+    // older records: nothing recorded, so no claim either way
+    expect(connectionSecurity({}, true)).toMatch(/certificate check not recorded/);
+    expect(connectionSecurity(null, false)).toBe('api, unencrypted');
   });
 });

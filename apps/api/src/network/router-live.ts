@@ -34,6 +34,7 @@ import { RouterOsPool } from './routeros/pool.js';
 import { DestinationError, DestinationPolicy, type DestinationRule } from './routeros/destination.js';
 import { candidates, diagnose, probe, stepOf, withPin } from './routeros/probe.js';
 import { API_USER } from './routeros/setup-script.js';
+import { connectionSecurity } from './setup-state.js';
 
 /** RouterOS interface names: letters, digits and . _ - / @ < > : space (e.g. "ether1", "<pppoe-raj>", "vlan 100"). */
 export const IFACE_NAME = /^[\w.@<>:/ -]{1,64}$/;
@@ -81,6 +82,12 @@ const apiView = z.object({
       kind: z.string().nullable(),
       step: apiStep.nullable(),
       message: z.string().nullable(),
+      /** What the last successful connection verified; null = not recorded (older record, or a failure). */
+      tls: z.boolean().nullable(),
+      /** The router's certificate matched the fingerprint pinned from the setup's verified report. */
+      pinned: z.boolean().nullable(),
+      /** Plain-language description of what the last successful connection verified; null when it failed. */
+      security: z.string().nullable(),
     })
     .nullable(),
   /** Reported by the setup script: the api service has an empty Available From (open to every address). */
@@ -93,6 +100,8 @@ const putApiView = apiView.extend({
       ok: z.boolean(),
       port: z.number().nullable(),
       tls: z.boolean().nullable(),
+      /** The router's certificate matched the setup's pinned fingerprint on this test. */
+      pinned: z.boolean(),
       step: apiStep.nullable(),
       message: z.string(),
       attempts: z.array(attemptView),
@@ -296,35 +305,57 @@ export class RouterLiveService implements OnModuleDestroy {
     const target = await this.target(n);
     try {
       const r = await this.pool.run(`${n._id.toHexString()}:${n.version}`, target, words, timeoutMs);
-      this.noteHealth(n._id, { ok: true });
+      // The pool connection used this target: TLS and the pin (when there is one) were checked on it.
+      void this.noteHealth(n._id, {
+        ok: true,
+        tls: target.tls,
+        pinned: target.tls && !!target.pin,
+        port: target.port,
+      });
       return r;
     } catch (e) {
       if (e instanceof RouterOsError && e.kind !== 'trap')
-        this.noteHealth(n._id, { ok: false, kind: e.kind, message: e.message });
+        void this.noteHealth(n._id, { ok: false, kind: e.kind, message: e.message });
       throw routerError(e, this.config.radiusTarget.apiSourceIps);
     }
   }
 
-  private readonly healthSeen = new Map<string, { ok: boolean; kind?: string; at: number }>();
+  private readonly healthSeen = new Map<string, { sig: string; at: number }>();
 
-  /** Keeps nas.apiHealth current for the router list: written on a change, else at most once a minute. */
-  noteHealth(id: ObjectId, h: { ok: boolean; kind?: string; message?: string }) {
+  /**
+   * Keeps nas.apiHealth current for the router list: written on a change (including what the connection verified),
+   * else at most once a minute.
+   */
+  noteHealth(
+    id: ObjectId,
+    h: { ok: boolean; kind?: string; message?: string; tls?: boolean; pinned?: boolean; port?: number },
+    /** Setup checks: always record (the time is evidence for the current attempt). */
+    force = false,
+  ): Promise<void> {
     const key = id.toHexString();
     const prev = this.healthSeen.get(key);
     const now = Date.now();
-    if (prev && prev.ok === h.ok && prev.kind === h.kind && now - prev.at < 60_000) return;
+    const sig = `${h.ok}|${h.kind ?? ''}|${h.tls ?? ''}|${h.pinned ?? ''}|${h.port ?? ''}`;
+    if (!force && prev && prev.sig === sig && now - prev.at < 60_000) return Promise.resolve();
     if (this.healthSeen.size > 10_000) this.healthSeen.clear();
-    this.healthSeen.set(key, { ok: h.ok, ...(h.kind ? { kind: h.kind } : {}), at: now });
+    this.healthSeen.set(key, { sig, at: now });
     const apiHealth = {
       ok: h.ok,
       at: new Date(now),
       ...(h.kind ? { kind: h.kind } : {}),
       ...(h.message ? { message: h.message.slice(0, 300) } : {}),
+      ...(h.ok && h.tls !== undefined ? { tls: h.tls, pinned: h.tls && !!h.pinned } : {}),
+      ...(h.ok && h.port ? { port: h.port } : {}),
     };
-    void this.nasDevices
+    return this.nasDevices
       .raw()
       .updateOne({ _id: id }, { $set: { apiHealth } })
-      .catch(() => this.healthSeen.delete(key));
+      .then(
+        () => undefined,
+        () => {
+          this.healthSeen.delete(key);
+        },
+      );
   }
 
   /** Every transport at once with the saved login; the saved one first. Closes what it opened. */
@@ -347,6 +378,7 @@ export class RouterLiveService implements OnModuleDestroy {
       ok: !!r.ok,
       port: r.ok?.port ?? null,
       tls: r.ok?.tls ?? null,
+      pinned: !!r.ok && r.ok.tls && !!r.ok.pin,
       step: diag?.step ?? null,
       kind: diag?.kind ?? null,
       message: r.ok
@@ -405,9 +437,11 @@ export class RouterLiveService implements OnModuleDestroy {
       port: n.api.port,
       tls: n.api.tls,
     });
-    this.noteHealth(
+    void this.noteHealth(
       n._id,
-      c.ok ? { ok: true } : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+      c.ok
+        ? { ok: true, tls: c.tls!, pinned: c.pinned, port: c.port! }
+        : { ok: false, kind: c.kind ?? 'offline', message: c.message },
     );
     let saved = false;
     if (c.ok && (c.port !== n.api.port || c.tls !== n.api.tls)) {
@@ -454,6 +488,9 @@ export class RouterLiveService implements OnModuleDestroy {
             kind: h.kind ?? null,
             step: h.kind ? stepOf(h.kind as RouterOsError['kind']) : null,
             message: h.message ?? null,
+            tls: h.ok ? (h.tls ?? null) : null,
+            pinned: h.ok ? (h.pinned ?? null) : null,
+            security: h.ok ? connectionSecurity(h, n.api?.tls ?? false) : null,
           }
         : null,
       openToAll: n.discovered ? n.discovered.api.openToAll : null,
@@ -501,9 +538,11 @@ export class RouterLiveService implements OnModuleDestroy {
     if (!u) throw notFound('Router');
     this.pool.forget(id.toHexString());
     if (check)
-      this.noteHealth(
+      void this.noteHealth(
         id,
-        check.ok ? { ok: true } : { ok: false, kind: check.kind ?? 'offline', message: check.message },
+        check.ok
+          ? { ok: true, tls: check.tls!, pinned: check.pinned, port: check.port! }
+          : { ok: false, kind: check.kind ?? 'offline', message: check.message },
       );
     noteChange({
       before: { api: cur.api ? { ...cur.api, password: '•' } : null, monitorPorts: cur.monitorPorts },
@@ -520,6 +559,11 @@ export class RouterLiveService implements OnModuleDestroy {
             kind: check.kind,
             step: check.step,
             message: check.ok ? null : check.message,
+            tls: check.ok ? check.tls : null,
+            pinned: check.ok ? check.pinned : null,
+            security: check.ok
+              ? connectionSecurity({ tls: check.tls!, pinned: check.pinned }, check.tls!)
+              : null,
           }
         : view.health,
       check,

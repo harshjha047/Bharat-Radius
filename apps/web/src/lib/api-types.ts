@@ -10578,6 +10578,9 @@ export interface paths {
                 kind: string | null;
                 step: ('service' | 'allowList' | 'firewall' | 'login') | null;
                 message: string | null;
+                tls: boolean | null;
+                pinned: boolean | null;
+                security: string | null;
               } | null;
               openToAll: boolean | null;
             };
@@ -10658,12 +10661,16 @@ export interface paths {
                 kind: string | null;
                 step: ('service' | 'allowList' | 'firewall' | 'login') | null;
                 message: string | null;
+                tls: boolean | null;
+                pinned: boolean | null;
+                security: string | null;
               } | null;
               openToAll: boolean | null;
               check: {
                 ok: boolean;
                 port: number | null;
                 tls: boolean | null;
+                pinned: boolean;
                 step: ('service' | 'allowList' | 'firewall' | 'login') | null;
                 message: string;
                 attempts: {

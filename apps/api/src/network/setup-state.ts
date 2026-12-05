@@ -114,6 +114,24 @@ export function configCheck(
   return { mismatches: mismatches.map((x) => x.slice(0, 60)), unreadable };
 }
 
+/**
+ * What a successful router API connection actually verified (CHR-017), from the recorded health of that connection,
+ * never from configuration: TLS or not, and whether the certificate matched the setup's pinned fingerprint.
+ */
+export function connectionSecurity(
+  h: { tls?: boolean; pinned?: boolean } | null | undefined,
+  savedTls: boolean,
+): string {
+  if (h?.tls === undefined)
+    return savedTls
+      ? 'api-ssl, encrypted; certificate check not recorded for this connection (Re-test to check)'
+      : 'api, unencrypted';
+  if (!h.tls) return 'api, unencrypted';
+  return h.pinned
+    ? 'api-ssl, encrypted; the router’s certificate matched the one its setup created (pinned)'
+    : 'api-ssl, encrypted; router identity not verified (no pinned certificate)';
+}
+
 /** Loopback is the router itself; a private address needs a route from the router (VPN, LAN) (CHR-005). */
 export function linkWarnings(base: string): string[] {
   const host = new URL(base).hostname.replace(/^\[|\]$/g, '');

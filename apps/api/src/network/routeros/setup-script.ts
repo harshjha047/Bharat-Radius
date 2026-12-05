@@ -130,7 +130,10 @@ const inUseFn = (ind: string) =>
     '  :local ovpn ":return ([:tostr [/interface ovpn-server server get certificate]] = \\$n)"',
     '  :if ($2 >= 7) do={ :set ovpn ":local u false; :foreach i in=[/interface ovpn-server server find] do={ :if ([:tostr [/interface ovpn-server server get \\$i certificate]] = \\$n) do={ :set u true } }; :return \\$u" }',
     '  :do {',
-    '    :foreach i in=[/ip service find] do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }',
+    '    # v7 lists live API connections as dynamic /ip service entries: only configured services hold certificates',
+    '    :local svcs [/ip service find]',
+    '    :if ($2 >= 7) do={ :set svcs [/ip service find where dynamic=no] }',
+    '    :foreach i in=$svcs do={ :if ([:tostr [/ip service get $i certificate]] = $n) do={ :set used true } }',
     '    :foreach i in=[/ip hotspot profile find] do={ :if ([:tostr [/ip hotspot profile get $i ssl-certificate]] = $n) do={ :set used true } }',
     '    :foreach i in=[/ip ipsec identity find] do={ :if ([:tostr [/ip ipsec identity get $i certificate]] = $n) do={ :set used true } }',
     '    :foreach code in=($sstp, $ovpn) do={',
@@ -143,6 +146,18 @@ const inUseFn = (ind: string) =>
   ]
     .map((l) => `${ind}${l}`)
     .join('\n');
+
+/**
+ * The configured /ip service entry by name ($1; $2 = RouterOS major), as a list that the caller uses only when it
+ * holds exactly one id (CHR-016). RouterOS v7 lists live API connections as dynamic entries with the same name, so v7
+ * filters on dynamic=no; v6 has no dynamic entries and matches nothing on that filter, so it uses the name alone.
+ * Validated on 6.49.23 and 7.24.7 with live API sessions.
+ */
+const SVC_ID_FN = `# configured service(s) by name; callers need exactly one (v7 also lists live API connections, dynamic)
+:local svcId do={
+  :if ($2 >= 7) do={ :return [/ip service find where name=$1 dynamic=no] }
+  :return [/ip service find where name=$1]
+}`;
 
 /** JSON array of names into local `v`, from `find` over `path`, reading property `prop` of each. */
 const jsonNames = (v: string, path: string, prop: string, where = '') =>
@@ -224,6 +239,7 @@ export function renderSetupScript(p: SetupParams): string {
 :local minor [:tonum [:pick $rest 0 [:find $rest "."]]]
 :if ([:typeof $minor] = "nil") do={ :set minor [:tonum [:pick $rest 0 [:find $rest " "]]] }
 :put "RouterOS $ver"
+${SVC_ID_FN}
 
 # ---- Source address: only when it is an address on this router
 :local natted false
@@ -354,7 +370,8 @@ ${inUseFn('    ')}
     }
     :local stage "check"
     :do {
-      :local ssl [/ip service find name="api-ssl"]
+      :local ssl [$svcId "api-ssl" $major]
+      :if ([:len $ssl] != 1) do={ :error "api-ssl service not found or ambiguous" }
       :local cur [:tostr [/ip service get $ssl certificate]]
       :local mine false
       :local usable false
@@ -457,8 +474,10 @@ ${inUseFn('    ')}
   }
   :if ($enablePlainApi) do={
     :do {
-      :if ([/ip service get [find name="api"] disabled]) do={
-        /ip service set [find name="api"] address=$apiAllow disabled=no
+      :local a [$svcId "api" $major]
+      :if ([:len $a] != 1) do={ :error "api service not found or ambiguous" }
+      :if ([/ip service get $a disabled]) do={
+        /ip service set $a address=$apiAllow disabled=no
         :set apiEnabledByScript true
         :put "plain api turned on (unencrypted), reachable from the panel only"
       }
@@ -466,18 +485,20 @@ ${inUseFn('    ')}
   }
   :do {
     :foreach svc in={"api";"api-ssl"} do={
-      :local cur [/ip service get [find name=$svc] address]
+      :local id [$svcId $svc $major]
+      :if ([:len $id] != 1) do={ :error "$svc service not found or ambiguous" }
+      :local cur [/ip service get $id address]
       :if ([:typeof $cur] = "str") do={ :set cur [:toarray $cur] }
       # empty = open to every address: limited to the panel only when the admin asked (it cuts off other API tools)
       :if ([:len $cur] = 0 && $restrictApi) do={
-        /ip service set [find name=$svc] address=$apiAllow
+        /ip service set $id address=$apiAllow
         :put "$svc limited to the panel's IPs (admin choice)"
       }
       :if ([:len $cur] > 0) do={
         :foreach ip in=$apiIps do={
           :if ([:typeof [:find $cur "$ip/32"]] = "nil") do={ :set cur ($cur, "$ip/32") }
         }
-        /ip service set [find name=$svc] address=$cur
+        /ip service set $id address=$cur
       }
     }
   } on-error={ :set errors ($errors . "api-allow,") }
@@ -486,6 +507,7 @@ ${inUseFn('    ')}
 # ---- Firewall: CoA only from the app server, API from the panel, strict walled garden.
 # Previous isp-radius rules stay until the new ones are in; on any error the new ones are removed instead.
 :local oldFilter [/ip firewall filter find where comment~$tag]
+:local svcMissing false
 :local hasFilter ([:len [/ip firewall filter find]] > [:len $oldFilter])
 :do {
   :if ($hasFilter) do={
@@ -507,8 +529,11 @@ ${inUseFn('    ')}
     /ip firewall filter add chain=input protocol=udp dst-port=3799 action=drop comment="$tag: CoA from others"
   }
   :foreach svc in={"api";"api-ssl"} do={
-    :if (![/ip service get [find name=$svc] disabled]) do={
-      :local port [/ip service get [find name=$svc] port]
+    :local id [$svcId $svc $major]
+    # not exactly one configured service: no allow rule for it (the CoA rules still go in)
+    :if ([:len $id] != 1) do={ :set svcMissing true; :put "isp-radius: $svc service not found or ambiguous - no panel allow rule for it" }
+    :if ([:len $id] = 1 && ![/ip service get $id disabled]) do={
+      :local port [/ip service get $id port]
       :foreach ip in=$apiIps do={
         :if ($hasFilter) do={
           /ip firewall filter add chain=input protocol=tcp dst-port=$port src-address=$ip action=accept comment="$tag: $svc from panel" place-before=0
@@ -532,6 +557,7 @@ ${inUseFn('    ')}
   :set errors ($errors . "firewall,")
   :put "isp-radius: firewall rules FAILED - the previous rules are kept"
 }
+:if ($svcMissing) do={ :set errors ($errors . "api-service,") }
 
 # ---- Read-only API user for the panel (updated in place when it exists)
 :if ($apiUser != "") do={
@@ -643,10 +669,15 @@ ${jsonNames('jPppoe', '/interface pppoe-server server', 'interface')}
   :local jUp ""
   :if ($up1 != "") do={ :set jUp ("\\"" . [$esc $up1 $ctrl] . "\\"") }
   :if ($up2 != "") do={ :set jUp ($jUp . ",\\"" . [$esc $up2 $ctrl] . "\\"") }
-  :local api [/ip service find name="api"]
-  :local apiSsl [/ip service find name="api-ssl"]
-  :local apiAddr [:tostr [/ip service get $api address]]
-  :local sslCert [:tostr [/ip service get $apiSsl certificate]]
+  # Exactly one configured service each, else its fields are left out (the panel keeps its defaults) and
+  # "api-service" is reported (CHR-016).
+  :local api [$svcId "api" $major]
+  :local apiSsl [$svcId "api-ssl" $major]
+  :if (([:len $api] != 1 || [:len $apiSsl] != 1) && [:typeof [:find $errors "api-service,"]] = "nil") do={ :set errors ($errors . "api-service,") }
+  :local apiAddr ""
+  :local sslCert ""
+  :if ([:len $api] = 1) do={ :set apiAddr [:tostr [/ip service get $api address]] }
+  :if ([:len $apiSsl] = 1) do={ :set sslCert [:tostr [/ip service get $apiSsl certificate]] }
   :local sslFp ""
   :local sslMine false
   :do {
@@ -657,8 +688,8 @@ ${jsonNames('jPppoe', '/interface pppoe-server server', 'interface')}
     }
   } on-error={}
   :local json ("{\\"identity\\":\\"" . [$esc [/system identity get name] $ctrl] . "\\",\\"version\\":\\"" . [$esc $ver $ctrl] . "\\",\\"board\\":\\"" . [$esc [/system resource get board-name] $ctrl] . "\\"")
-  :set json ($json . ",\\"apiPort\\":\\"" . [/ip service get $api port] . "\\",\\"apiDisabled\\":\\"" . [/ip service get $api disabled] . "\\",\\"apiOpenToAll\\":\\"" . ($apiAddr = "") . "\\"")
-  :set json ($json . ",\\"apiSslPort\\":\\"" . [/ip service get $apiSsl port] . "\\",\\"apiSslDisabled\\":\\"" . [/ip service get $apiSsl disabled] . "\\",\\"apiSslCertificate\\":\\"" . ($sslCert != "" && $sslCert != "none") . "\\",\\"apiSslManaged\\":\\"" . $sslMine . "\\",\\"apiSslFingerprint\\":\\"" . [$esc $sslFp $ctrl] . "\\"")
+  :if ([:len $api] = 1) do={ :set json ($json . ",\\"apiPort\\":\\"" . [/ip service get $api port] . "\\",\\"apiDisabled\\":\\"" . [/ip service get $api disabled] . "\\",\\"apiOpenToAll\\":\\"" . ($apiAddr = "") . "\\"") }
+  :if ([:len $apiSsl] = 1) do={ :set json ($json . ",\\"apiSslPort\\":\\"" . [/ip service get $apiSsl port] . "\\",\\"apiSslDisabled\\":\\"" . [/ip service get $apiSsl disabled] . "\\",\\"apiSslCertificate\\":\\"" . ($sslCert != "" && $sslCert != "none") . "\\",\\"apiSslManaged\\":\\"" . $sslMine . "\\",\\"apiSslFingerprint\\":\\"" . [$esc $sslFp $ctrl] . "\\"") }
   :set json ($json . ",\\"natted\\":\\"" . $natted . "\\",\\"apiEnabledByScript\\":\\"" . $apiEnabledByScript . "\\",\\"errors\\":\\"" . $errors . "\\"")
   :set json ($json . ",\\"pools\\":[" . $jPools . "],\\"hotspotProfiles\\":[" . $jHotspot . "],\\"dhcpServers\\":[" . $jDhcp . "],\\"pppoeInterfaces\\":[" . $jPppoe . "],\\"uplinks\\":[" . $jUp . "]}")
   :do {
