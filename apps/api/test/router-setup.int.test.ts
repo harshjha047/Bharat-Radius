@@ -857,6 +857,10 @@ describe('CHR-018: CoA senders other than the RADIUS server', () => {
         { address: '192.0.2.10', comment: `isp-radius coa a=${attempt}`, service: '', disabled: 'false' },
         { address: '192.0.2.11', comment: 'office radius', service: 'login', disabled: 'false' },
       ]);
+      // (Re-test is limited to once a minute per router)
+      await h.db
+        .collection<NasDeviceDoc>('nas_devices')
+        .updateOne({ _id: new ObjectId(id) }, { $unset: { verifyAt: '' } });
       v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
       expect(v.body).toMatchObject({ config: { ok: true }, confirmed: true });
       const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
