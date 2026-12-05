@@ -16,12 +16,17 @@ import { useRoles } from '@/lib/queries';
 import { fmtDateTime } from '@/lib/utils';
 
 function PasswordCard() {
+  const qc = useQueryClient();
+  const temp = useMe().data?.user.hasTempPassword;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const change = useMutation({
     meta: { silent: true },
     mutationFn: (b: { currentPassword: string; newPassword: string }) =>
       unwrap(api.POST('/api/v1/auth/password', { body: b })),
-    onSuccess: () => toast.success('Password changed. Other devices are signed out.'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ME_KEY });
+      toast.success('Password changed. Other devices are signed out.');
+    },
     onError: (e) => {
       const f = fieldErrors(e);
       if (Object.keys(f).length) setErrors(f);
@@ -45,6 +50,11 @@ function PasswordCard() {
     <Card>
       <CardHeader>
         <CardTitle>Password</CardTitle>
+        {temp ? (
+          <CardDescription>
+            Your password was set by whoever added you, and they can still see it. Choose your own.
+          </CardDescription>
+        ) : null}
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid max-w-md gap-4" noValidate>

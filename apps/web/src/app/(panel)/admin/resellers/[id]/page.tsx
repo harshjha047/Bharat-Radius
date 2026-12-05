@@ -15,12 +15,13 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { enterViewAs } from '@/lib/view-as';
-import { useParams, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { AuditChanges, actionLabel } from '@/components/audit-changes';
 import { ResellerBranding } from '@/components/branding';
-import { ResellerLogins, ResellerRates, ResellerWallet } from '@/components/reseller-billing';
+import { ResellerRates, ResellerWallet } from '@/components/reseller-billing';
+import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
@@ -38,12 +39,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, unwrap } from '@/lib/api';
 import { useCan, useMe, type Permission } from '@/lib/auth';
 import type { ResellerDetail, Subscriber } from '@/lib/queries';
-import { fmtDate, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
+import { createdMessage, fmtDate, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
 
 type Action = 'edit' | 'add' | 'suspend' | 'activate' | 'move' | 'delete' | 'import' | null;
+const TABS = ['children', 'customers', 'wallet', 'rates', 'account', 'history'] as const;
+type Tab = (typeof TABS)[number];
 
 export default function ResellerPage() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <Reseller />
+    </Suspense>
+  );
+}
+
+function Reseller() {
   const { id } = useParams<{ id: string }>();
+  const params = useSearchParams();
+  const asked = params.get('tab') as Tab | null;
+  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : 'children');
+  // Keep the open tab in the address (shareable, survives reload) without a navigation.
+  const pick = (t: string) => {
+    setTab(t as Tab);
+    const u = new URL(window.location.href);
+    if (t === 'children') u.searchParams.delete('tab');
+    else u.searchParams.set('tab', t);
+    window.history.replaceState(window.history.state, '', u);
+  };
   const can = useCan();
   const me = useMe();
   const r = useQuery({
@@ -106,16 +128,13 @@ export default function ResellerPage() {
         <Stat label="Own customers" value={fmtNum(d.counts.directCustomers)} />
         <Stat label="Customers in branch" value={fmtNum(d.counts.totalCustomers)} />
       </div>
-      <Tabs defaultValue="children">
+      <Tabs value={tab} onValueChange={pick}>
         <TabsList>
           <TabsTrigger value="children">Sub-resellers</TabsTrigger>
           {can('subscribers.read') ? <TabsTrigger value="customers">Customers</TabsTrigger> : null}
           {can('billing.read') ? <TabsTrigger value="wallet">Wallet</TabsTrigger> : null}
           <TabsTrigger value="rates">Prices</TabsTrigger>
-          {can('users.read') ? <TabsTrigger value="logins">Sign-ins</TabsTrigger> : null}
-          <TabsTrigger value="permissions">Permissions</TabsTrigger>
-          <TabsTrigger value="details">Details</TabsTrigger>
-          <TabsTrigger value="branding">Branding</TabsTrigger>
+          <TabsTrigger value="account">Account</TabsTrigger>
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="children">
@@ -130,16 +149,10 @@ export default function ResellerPage() {
         <TabsContent value="rates">
           <ResellerRates resellerId={id} />
         </TabsContent>
-        <TabsContent value="logins">
-          <ResellerLogins resellerId={id} />
-        </TabsContent>
-        <TabsContent value="permissions">
-          <ResellerPermissions d={d} canManage={can('resellers.write')} />
-        </TabsContent>
-        <TabsContent value="details">
+        <TabsContent value="account" className="space-y-5">
           <Details d={d} />
-        </TabsContent>
-        <TabsContent value="branding">
+          {can('users.read') ? <ResellerLogins resellerId={id} /> : null}
+          <ResellerPermissions d={d} canManage={can('resellers.write')} />
           <ResellerBranding resellerId={id} />
         </TabsContent>
         <TabsContent value="history">
@@ -180,10 +193,8 @@ function Actions({ d }: { d: ResellerDetail }) {
     mutationFn: (body: Record<string, unknown>) =>
       unwrap(api.POST('/api/v1/resellers', { body: { ...body, parentId: d.id } as never })),
     onSuccess: (n) => {
-      done(
-        `${n.name} added as ${n.code}.${n.owner ? ` Owner signs in as ${n.owner.email ?? n.owner.phone}.` : ''}`,
-      )();
-      router.push(`/admin/resellers/${n.id}`);
+      done(createdMessage(n))();
+      router.push(`/admin/resellers/${n.id}${n.owner ? '?tab=account' : ''}`);
     },
   });
   const suspend = useMutation({
@@ -511,7 +522,7 @@ function Details({ d }: { d: ResellerDetail }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Account</CardTitle>
+        <CardTitle>Details</CardTitle>
       </CardHeader>
       <CardContent>
         <KeyValue

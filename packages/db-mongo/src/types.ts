@@ -71,6 +71,14 @@ export interface UserDoc extends Standard {
   /** Bumped on password change, disable, lock, logout-all: invalidates every access and refresh token. */
   tokenVersion: number;
   passwordChangedAt?: Date;
+  /**
+   * Reseller sign-ins only: the password set by the parent (on create or reset), encrypted so the reseller's own
+   * owners and every parent above it can read it back. Removed as soon as the user picks their own password.
+   */
+  tempPassword?: EncryptedField;
+  tempPasswordSetAt?: Date;
+  /** Email/phone freed when the sign-in's reseller was deleted, kept for the record. */
+  releasedContact?: { email?: string; phone?: string; at: Date };
   /** Panel preferences (dashboard configuration). */
   prefs?: { dashboardHidden?: string[]; dashboardOrder?: string[] };
 }

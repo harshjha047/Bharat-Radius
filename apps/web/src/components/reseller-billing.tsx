@@ -1,6 +1,6 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Plus } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
@@ -8,13 +8,11 @@ import { TopUpDialog, WalletStateBadge, toPaise } from '@/components/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
-import { Dialog, DialogContent, dialogActions } from '@/components/ui/dialog';
 import { Checkbox, Input, Select } from '@/components/ui/input';
 import { ErrorState, Field, Stat } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiError, unwrap } from '@/lib/api';
-import { useCan } from '@/lib/auth';
-import { fmtDateTime, fmtNum, fmtRupees, grossPaise } from '@/lib/utils';
+import { fmtNum, fmtRupees, grossPaise } from '@/lib/utils';
 
 export function ResellerWallet({ walletId }: { walletId: string | null }) {
   const [topUp, setTopUp] = useState(false);
@@ -343,157 +341,3 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
 }
 
 /** Reseller panel sign-ins for this reseller (reseller roles only). */
-export function ResellerLogins({ resellerId }: { resellerId: string }) {
-  const can = useCan();
-  const qc = useQueryClient();
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: '', phone: '', email: '', password: '', roleId: '' });
-  const users = useQuery({
-    queryKey: ['users', { resellerId }],
-    queryFn: () => unwrap(api.GET('/api/v1/users', { params: { query: { resellerId, limit: 100 } } })),
-  });
-  const roles = useQuery({
-    queryKey: ['roles'],
-    queryFn: () => unwrap(api.GET('/api/v1/roles')),
-    enabled: adding,
-  });
-  const resellerRoles = (roles.data ?? []).filter((r) => r.scope === 'reseller');
-  const create = useMutation({
-    meta: { silent: true },
-    mutationFn: () =>
-      unwrap(
-        api.POST('/api/v1/users', {
-          body: {
-            name: form.name.trim(),
-            ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-            ...(form.email.trim() ? { email: form.email.trim() } : {}),
-            password: form.password,
-            roleIds: [form.roleId || resellerRoles[0]!.id],
-            resellerId,
-          },
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['users'] });
-      toast.success('Sign-in created. Share the password privately.');
-      setAdding(false);
-      setForm({ name: '', phone: '', email: '', password: '', roleId: '' });
-    },
-  });
-  if (users.isError) return <ErrorState error={users.error} onRetry={() => void users.refetch()} />;
-  return (
-    <div className="space-y-3">
-      {can('users.write') ? (
-        <div className="flex justify-end">
-          <Button onClick={() => setAdding(true)}>
-            <Plus /> Add sign-in
-          </Button>
-        </div>
-      ) : null}
-      <DataTable
-        caption="Sign-ins"
-        loading={users.isLoading}
-        rows={users.data?.items}
-        rowKey={(u) => u.id}
-        empty="No sign-ins yet. Add one so the reseller can use the panel."
-        columns={[
-          { key: 'name', header: 'Name', cell: (u) => u.name },
-          { key: 'login', header: 'Sign in with', cell: (u) => u.phone ?? u.email ?? '—' },
-          {
-            key: 'status',
-            header: 'Status',
-            cell: (u) => <Badge tone={u.status === 'active' ? 'success' : 'danger'}>{u.status}</Badge>,
-          },
-          {
-            key: 'last',
-            header: 'Last sign-in',
-            cell: (u) => (u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'),
-            hideOnMobile: true,
-          },
-        ]}
-      />
-      <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent
-          title="Add a reseller sign-in"
-          description="They sign in at the same address as staff and see only their branch."
-        >
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              create.mutate();
-            }}
-          >
-            <Field label="Name" htmlFor="ru-name">
-              <Input
-                id="ru-name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Mobile" htmlFor="ru-phone">
-                <Input
-                  id="ru-phone"
-                  inputMode="tel"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </Field>
-              <Field label="Email" htmlFor="ru-email">
-                <Input
-                  id="ru-email"
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                />
-              </Field>
-            </div>
-            <Field label="Password" htmlFor="ru-pw" hint="At least 10 characters.">
-              <Input
-                id="ru-pw"
-                type="password"
-                autoComplete="new-password"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-              />
-            </Field>
-            <Field label="Role" htmlFor="ru-role">
-              <Select
-                id="ru-role"
-                value={form.roleId}
-                onChange={(e) => setForm({ ...form, roleId: e.target.value })}
-              >
-                {resellerRoles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {create.error ? (
-              <p className="text-sm text-destructive">{(create.error as Error).message}</p>
-            ) : null}
-            <div className={dialogActions}>
-              <Button type="button" variant="outline" onClick={() => setAdding(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                loading={create.isPending}
-                disabled={
-                  !form.name.trim() ||
-                  (!form.phone.trim() && !form.email.trim()) ||
-                  form.password.length < 10 ||
-                  !resellerRoles.length
-                }
-              >
-                Create
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}

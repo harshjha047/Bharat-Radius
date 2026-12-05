@@ -764,6 +764,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
+                hasTempPassword: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -2566,6 +2567,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
+                hasTempPassword: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -14341,6 +14343,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
+                hasTempPassword: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -14410,6 +14413,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14478,6 +14482,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14549,6 +14554,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14615,6 +14621,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14652,7 +14659,48 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              password: string | null;
+              setAt: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     put?: never;
     /** Set a new password for a staff account (signs it out) */
     post: {
@@ -14691,6 +14739,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14761,6 +14810,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
+              hasTempPassword: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;

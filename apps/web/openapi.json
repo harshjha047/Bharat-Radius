@@ -1231,6 +1231,9 @@
                         "mfaEnabled": {
                           "type": "boolean"
                         },
+                        "hasTempPassword": {
+                          "type": "boolean"
+                        },
                         "lockedUntil": {
                           "type": ["string", "null"]
                         },
@@ -1252,6 +1255,7 @@
                         "roleIds",
                         "status",
                         "mfaEnabled",
+                        "hasTempPassword",
                         "lockedUntil",
                         "lastLoginAt",
                         "createdAt"
@@ -5152,6 +5156,9 @@
                             "mfaEnabled": {
                               "type": "boolean"
                             },
+                            "hasTempPassword": {
+                              "type": "boolean"
+                            },
                             "lockedUntil": {
                               "type": ["string", "null"]
                             },
@@ -5173,6 +5180,7 @@
                             "roleIds",
                             "status",
                             "mfaEnabled",
+                            "hasTempPassword",
                             "lockedUntil",
                             "lastLoginAt",
                             "createdAt"
@@ -31430,6 +31438,9 @@
                           "mfaEnabled": {
                             "type": "boolean"
                           },
+                          "hasTempPassword": {
+                            "type": "boolean"
+                          },
                           "lockedUntil": {
                             "type": ["string", "null"]
                           },
@@ -31451,6 +31462,7 @@
                           "roleIds",
                           "status",
                           "mfaEnabled",
+                          "hasTempPassword",
                           "lockedUntil",
                           "lastLoginAt",
                           "createdAt"
@@ -31602,6 +31614,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31623,6 +31638,7 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -31730,6 +31746,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31751,6 +31770,7 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -31902,6 +31922,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31923,6 +31946,7 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -32030,6 +32054,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32051,6 +32078,7 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -32177,6 +32205,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32198,10 +32229,85 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
                   ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it)",
+        "tags": ["users"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "users.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "password": {
+                      "type": ["string", "null"]
+                    },
+                    "setAt": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["password", "setAt"],
                   "additionalProperties": false
                 }
               }
@@ -32305,6 +32411,9 @@
                     "mfaEnabled": {
                       "type": "boolean"
                     },
+                    "hasTempPassword": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32326,6 +32435,7 @@
                     "roleIds",
                     "status",
                     "mfaEnabled",
+                    "hasTempPassword",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"

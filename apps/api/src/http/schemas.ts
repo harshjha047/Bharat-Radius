@@ -17,8 +17,9 @@ export const isoDate = z.string().regex(/^\d{4}-\d\d-\d\d$/, 'must be a date in 
 export const phone = z
   .string()
   .trim()
-  .transform((s) => s.replace(/[\s-]/g, ''))
-  .transform((s) => (/^[6-9]\d{9}$/.test(s) ? `+91${s}` : s))
+  .transform((s) => s.replace(/[\s()-]/g, ''))
+  // Indian mobiles as people type them: 9876543210, 09876543210, 919876543210, +919876543210.
+  .transform((s) => s.replace(/^(?:0|91)?([6-9]\d{9})$/, '+91$1'))
   .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, 'must be a phone number in +<country><number> form'));
 
 export const email = z

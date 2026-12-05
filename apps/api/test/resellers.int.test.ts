@@ -402,6 +402,162 @@ describe('owner sign-in created with the reseller', () => {
   });
 });
 
+describe('owner sign-in: contacts, duplicates and temporary passwords', () => {
+  const pw = 'Temp-Fibre-2026';
+  const U = '/api/v1/users';
+  const login = async (l: string, password = pw) => {
+    const c = new Client(h);
+    const r = await c.req('POST', '/api/v1/auth/login', { login: l, password });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return c;
+  };
+
+  it('signs the owner in with the reseller’s own mobile and email when only a password is given', async () => {
+    const r = await admin.req('POST', R, {
+      name: 'Maa Net',
+      ownerName: 'Maa',
+      phone: '09599024558',
+      email: 'maa@net.in',
+      owner: { password: pw },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    id.maa = r.body.id;
+    expect(r.body.owner).toMatchObject({
+      phone: '+919599024558',
+      email: 'maa@net.in',
+      hasTempPassword: true,
+    });
+    await login('maa@net.in');
+  });
+
+  it('says who already holds a mobile or email instead of a bare duplicate error', async () => {
+    const r = await admin.req('POST', R, {
+      name: 'Clash Net',
+      ownerName: 'C',
+      email: 'admin@r.in',
+      owner: { password: pw },
+    });
+    expect(r.status).toBe(409);
+    expect(r.body.error.details.issues).toEqual([
+      { path: 'owner.email', message: expect.stringContaining('ISP staff sign-in') },
+    ]);
+    const again = await admin.req('POST', R, {
+      name: 'Clash Net',
+      ownerName: 'C',
+      phone: '9599024558',
+      owner: { password: pw },
+    });
+    expect(again.status).toBe(409);
+    expect(again.body.error.details.issues[0]).toMatchObject({
+      path: 'owner.phone',
+      message: expect.stringContaining('Maa Net'),
+    });
+  });
+
+  it('the reseller and every parent above read the temporary password until the owner changes it', async () => {
+    const sub = await admin.req('POST', R, {
+      parentId: id.maa,
+      name: 'Maa Sub',
+      ownerName: 'Ms',
+      phone: '9599000001',
+      owner: { password: pw },
+    });
+    expect(sub.status, JSON.stringify(sub.body)).toBe(201);
+    const grand = await (
+      await login('maa@net.in')
+    ).req('POST', R, {
+      parentId: sub.body.id,
+      name: 'Maa Grand',
+      ownerName: 'Mg',
+      phone: '9599000002',
+      owner: { password: pw },
+    });
+    expect(grand.status, JSON.stringify(grand.body)).toBe(201);
+    const grandOwner = grand.body.owner.id as string;
+
+    // ISP staff and both resellers above see the sign-in and its password.
+    for (const c of [admin, await login('maa@net.in'), await login('9599000001')]) {
+      const list = await c.req('GET', `${U}?resellerId=${grand.body.id as string}`);
+      expect(list.body.items.map((u: { id: string }) => u.id)).toEqual([grandOwner]);
+      const p = await c.req('GET', `${U}/${grandOwner}/password`);
+      expect(p.status, JSON.stringify(p.body)).toBe(200);
+      expect(p.body.password).toBe(pw);
+    }
+    // A sibling branch does not.
+    const other = await admin.req('POST', R, {
+      name: 'Other Net',
+      ownerName: 'O',
+      phone: '9599000003',
+      owner: { password: pw },
+    });
+    expect(other.status).toBe(201);
+    expect((await (await login('9599000003')).req('GET', `${U}/${grandOwner}/password`)).status).toBe(404);
+
+    const me = await login('9599000002');
+    expect(
+      (
+        await me.req('POST', '/api/v1/auth/password', {
+          currentPassword: pw,
+          newPassword: 'Own-Secret-2026!',
+        })
+      ).status,
+    ).toBe(200);
+    const after = await admin.req('GET', `${U}/${grandOwner}/password`);
+    expect(after.body).toMatchObject({ password: null });
+
+    // A reset by a parent makes it readable again.
+    const reset = await (
+      await login('maa@net.in')
+    ).req('POST', `${U}/${grandOwner}/password`, {
+      password: 'Reset-Fibre-2026',
+    });
+    expect(reset.status, JSON.stringify(reset.body)).toBe(200);
+    expect((await admin.req('GET', `${U}/${grandOwner}/password`)).body.password).toBe('Reset-Fibre-2026');
+  });
+
+  it('deleting a reseller frees its sign-ins’ mobile and email for reuse', async () => {
+    const r = await admin.req('POST', R, {
+      name: 'Gone Net',
+      ownerName: 'G',
+      phone: '9599000009',
+      email: 'gone@net.in',
+      owner: { password: pw },
+    });
+    expect(r.status).toBe(201);
+    expect((await admin.req('DELETE', `${R}/${r.body.id as string}`)).status).toBe(200);
+    const back = await admin.req('POST', R, {
+      name: 'Gone Net',
+      ownerName: 'G',
+      phone: '9599000009',
+      email: 'gone@net.in',
+      owner: { password: pw },
+    });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    const old = await h.db.collection('users').findOne({ _id: new ObjectId(r.body.owner.id as string) });
+    expect(old).toMatchObject({ status: 'disabled', releasedContact: { email: 'gone@net.in' } });
+    expect(old!.email).toBeUndefined();
+  });
+
+  it('frees contacts left behind by resellers deleted before this fix', async () => {
+    const r = await admin.req('POST', R, {
+      name: 'Legacy Net',
+      ownerName: 'L',
+      email: 'legacy@net.in',
+      owner: { password: pw },
+    });
+    await h.db
+      .collection('resellers')
+      .updateOne({ _id: new ObjectId(r.body.id as string) }, { $set: { status: 'deleted' } });
+    const back = await admin.req('POST', R, {
+      name: 'Legacy Net 2',
+      ownerName: 'L',
+      email: 'legacy@net.in',
+      owner: { password: pw },
+    });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+  });
+});
+
 describe('parent sets a child reseller’s permissions', () => {
   const pw = 'Parent-Perm-2026';
   const login = async (l: string) => {

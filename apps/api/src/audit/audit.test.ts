@@ -4,7 +4,12 @@ import '../app.js';
 import { listRoutes } from '../http/openapi.js';
 import { changes, REDACTED, redact } from './diff.js';
 
-const REVEALS = ['/api/v1/nas/:id/secret', '/api/v1/subscribers/:id/password', '/api/v1/subscribers/export'];
+const REVEALS = [
+  '/api/v1/nas/:id/secret',
+  '/api/v1/subscribers/:id/password',
+  '/api/v1/subscribers/export',
+  '/api/v1/users/:id/password',
+];
 
 describe('audit coverage', () => {
   const routes = listRoutes('api/v1');

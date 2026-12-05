@@ -136,6 +136,20 @@ export class UsersController {
     return this.users.resetPassword(ctx, p.id, body.password);
   }
 
+  @Get(':id/password')
+  @Endpoint({
+    summary:
+      "A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it)",
+    tags: ['users'],
+    audit: 'user.password_view',
+    permission: 'users.write',
+    params: idParams,
+    response: z.object({ password: z.string().nullable(), setAt: z.string().nullable() }),
+  })
+  tempPassword(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.users.tempPassword(ctx, p.id);
+  }
+
   @Post(':id/reset-2fa')
   @HttpCode(200)
   @Endpoint({

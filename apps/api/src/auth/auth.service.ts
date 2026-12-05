@@ -55,8 +55,9 @@ const totpAad = (userId: ObjectId) => `users.totp:${userId.toHexString()}`;
 export function normalizeLogin(login: string): { email: string } | { phone: string } {
   const s = login.trim();
   if (s.includes('@')) return { email: s.toLowerCase() };
-  const p = s.replace(/[\s-]/g, '');
-  return { phone: /^[6-9]\d{9}$/.test(p) ? `+91${p}` : p };
+  const p = s.replace(/[\s()-]/g, '');
+  // Same forms the phone schema accepts: 9876543210, 09876543210, 919876543210, +919876543210.
+  return { phone: p.replace(/^(?:0|91)?([6-9]\d{9})$/, '+91$1') };
 }
 
 @Injectable()
@@ -381,6 +382,8 @@ export class AuthService {
           passwordChangedAt: new Date(),
           updatedAt: new Date(),
         },
+        // Their own password now: nobody else may read it back.
+        $unset: { tempPassword: '', tempPasswordSetAt: '' },
       },
     );
     const fresh = await this.revokeAll(user._id, 'password');
