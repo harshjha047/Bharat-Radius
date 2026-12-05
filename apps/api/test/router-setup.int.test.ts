@@ -964,6 +964,22 @@ describe('CHR-020: re-run with unchanged RADIUS entries', () => {
       // no report (callback not trusted): the server's own check finds the mark on the firewall rule
       await only(id);
       await due(id);
+      // No report → no discovered ports: point the check at the fake router's port.
+      await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            api: {
+              enabled: true,
+              host: '127.0.0.8',
+              port: f.port,
+              tls: false,
+              username: 'isp-radius-api',
+              password: (await doc(id))!.setup!.pendingApi!.password,
+            },
+          },
+        },
+      );
       expect(await svc().runDue()).toBe(1);
       expect((await doc(id))?.setup).toMatchObject({ ranAttemptId: attempt, ranEvidence: 'router-mark' });
       await answerProbe(id, 'nak');
@@ -989,6 +1005,22 @@ describe('CHR-020: re-run with unchanged RADIUS entries', () => {
     try {
       await only(id);
       await due(id);
+      // No report → no discovered ports: point the check at the fake router's port.
+      await h.db.collection<NasDeviceDoc>('nas_devices').updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            api: {
+              enabled: true,
+              host: '127.0.0.9',
+              port: f.port,
+              tls: false,
+              username: 'isp-radius-api',
+              password: (await doc(id))!.setup!.pendingApi!.password,
+            },
+          },
+        },
+      );
       expect(await svc().runDue()).toBe(1);
       const d = await doc(id);
       expect(d?.setup?.ranAttemptId).toBeUndefined();
