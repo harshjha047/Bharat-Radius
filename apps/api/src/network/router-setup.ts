@@ -55,7 +55,6 @@ import {
   ATTEMPT_MS,
   attemptState,
   completedAt,
-  coaSenderList,
   configCheck,
   confirmedThis,
   connectionSecurity,
@@ -318,34 +317,22 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     return this.config.routerSetup.appIp ?? (t && isIPv4(t) ? t : null);
   }
 
-  /** Addresses CoA may come from: configured, else the app IP plus the outbound IPs (F2). */
+  /**
+   * Where CoA comes from: the RADIUS server's address only (CHR-018). RouterOS checks CoA with the sender's /radius
+   * entry; the router has one for RADIUS_PUBLIC_HOST, and a CoA-only entry is also sent authentication when the
+   * primary is down. The workers' UDP must leave from this address (egress NAT / colocated with FreeRADIUS).
+   */
   coaSources(): string[] {
-    const rs = this.config.routerSetup;
-    if (rs.coaSourceIps.length) return rs.coaSourceIps;
-    const app = this.appIp();
-    return [...new Set([...(app ? [app] : []), ...this.config.radiusTarget.apiSourceIps])];
+    const host = this.config.radiusTarget.host;
+    return host && isIPv4(host) ? [host] : [];
   }
 
-  /**
-   * CoA senders this router must register (CHR-018). A CoA source that is the fallback RADIUS server with another
-   * secret cannot work (RouterOS checks CoA against that address's entry): refused here, with what to change.
-   */
-  private coaSendersFor(n: NasDeviceDoc, o: NasSetupOptions): string[] {
-    const host = this.config.radiusTarget.host ?? '';
-    const sources = this.coaSources();
-    const fb = o.fallback;
-    if (fb && sources.includes(fb.ip)) {
-      const same =
-        this.crypto.decrypt(fb.secret, fallbackAad(n._id)) ===
-        this.crypto.decrypt(n.radiusSecret, secretAad(n._id));
-      if (!same)
-        throw new AppError(
-          409,
-          'CONFLICT',
-          `CoA is sent from ${fb.ip}, which is also the fallback RADIUS server with a different secret. The router checks CoA from an address against that address's RADIUS entry, so it would refuse it. Send CoA from another address (ROUTER_COA_SOURCE_IPS) or remove the fallback.`,
-        );
-    }
-    return coaSenderList(sources, host, fb?.ip ?? null);
+  /** Why the configured CoA source cannot work, or null. */
+  coaSourceProblem(): string | null {
+    const host = this.config.radiusTarget.host;
+    const other = this.config.routerSetup.coaSourceIps.filter((ip) => ip !== host);
+    if (!other.length) return null;
+    return `ROUTER_COA_SOURCE_IPS has ${other.join(', ')}, not the RADIUS address ${host ?? '(RADIUS_PUBLIC_HOST unset)'}. Routers answer CoA only from their RADIUS server, so CoA from another address is ignored. Make the workers' CoA (UDP 3799) leave from ${host ?? 'the RADIUS address'} (run them on the RADIUS host, with outbound NAT to that address) and set ROUTER_COA_SOURCE_IPS to it or leave it empty.`;
   }
 
   private options(n: NasDeviceDoc, b: z.output<typeof issueBody>): NasSetupOptions {
@@ -461,8 +448,9 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         'PUBLIC_BASE_URL must be https: the setup script carries the secret (F8)',
       );
     const token = randomBytes(32).toString('base64url');
+    const coaProblem = this.coaSourceProblem();
+    if (coaProblem) throw new AppError(409, 'CONFLICT', coaProblem);
     const options = this.options(n, b);
-    const coaSenders = this.coaSendersFor(n, options);
     const apiPassword = options.createApiUser ? this.apiPassword(n) : null;
     const now = new Date();
     const prevDone = completedAt(n.setup);
@@ -478,7 +466,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       'setup.issuedBy': ctx.userId.toHexString(),
       'setup.expiresAt': new Date(now.getTime() + LINK_TTL_MS),
       'setup.options': options,
-      'setup.coaSenders': coaSenders,
       // Checks this attempt from the server until it is confirmed (covers the file upload and routers that cannot
       // report over verified HTTPS); a report replaces it. A new attempt also cuts off the previous one's job.
       'setup.autoVerify': {
@@ -754,12 +741,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       if (!host) return;
       const r = configCheck(
         { radius: reads[0] ?? null, pppAaa: reads[1] ?? null, incoming: reads[2] ?? null },
-        {
-          radiusIp: host,
-          coaSenders:
-            n.setup?.coaSenders ??
-            coaSenderList(this.coaSources(), host, n.setup?.options.fallback?.ip ?? null),
-        },
+        { radiusIp: host },
       );
       config = { ok: !r.mismatches.length && !r.unreadable.length, ...r };
     };
@@ -846,22 +828,26 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       await opts.note(null, { ranAttemptId: attemptId, evidence: 'router-mark' });
     }
 
-    if (opts.enqueueCoa) {
-      await this.outbox.tx(async (session) => {
-        await this.nas
-          .raw()
-          .updateOne(
-            { _id: n._id },
-            { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) } } },
-            { session },
-          );
-        await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, {
-          coaProbe: true,
-          coaProbeRequestedAt: now,
-        });
-      });
-    }
+    if (opts.enqueueCoa) await this.sendProbe(n, attemptId);
     return { api, apiSkipped, ran, config, coaProbe: 'queued', transient };
+  }
+
+  /** Queues one harmless test CoA (the workers send it; result on nas_devices.coaProbe). */
+  private async sendProbe(n: NasDeviceDoc, attemptId: string | null) {
+    const now = new Date();
+    await this.outbox.tx(async (session) => {
+      await this.nas
+        .raw()
+        .updateOne(
+          { _id: n._id },
+          { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) } } },
+          { session },
+        );
+      await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, {
+        coaProbe: true,
+        coaProbeRequestedAt: now,
+      });
+    });
   }
 
   /**
@@ -912,6 +898,33 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         message: `Could not read ${cfg.unreadable.join(', ')} from the router.`,
         retry: true,
       };
+    // Automatic confirmation also needs this attempt's test CoA answered with an authenticated reply (ACK or NAK):
+    // it proves the router accepts CoA from the RADIUS address with this secret, not that an operation worked.
+    const src = this.coaSources().join(', ') || 'RADIUS_PUBLIC_HOST';
+    const coaGate = async (): Promise<Settled | null> => {
+      const p = (await this.nas.raw().findOne({ _id: n._id }, { projection: { coaProbe: 1 } }))?.coaProbe;
+      // Sent once the attempt's settings are on the router, so the answer is about this setup.
+      if (!p || p.attemptId !== attemptId) {
+        await this.sendProbe(n, attemptId);
+        return {
+          outcome: 'unconfirmed',
+          message: `Settings confirmed; test CoA sent, waiting for the router's answer from ${src}.`,
+          retry: true,
+        };
+      }
+      if (!p.at || p.at < p.requestedAt)
+        return {
+          outcome: 'unconfirmed',
+          message: `Settings confirmed; waiting for the router to answer the test CoA from ${src}.`,
+          retry: true,
+        };
+      if (p.result === 'ack' || p.result === 'nak') return null;
+      return {
+        outcome: 'failed',
+        message: `The router did not answer the test CoA (${p.result ?? 'error'}${p.message ? `: ${p.message}` : ''}). It answers CoA only from its RADIUS server (${src}) with this router's secret: make the workers' CoA (UDP) leave from ${src}, allow UDP ${n.coaPort} from it, then Re-test.`,
+        retry: false,
+      };
+    };
     const confirm = async (how: string) => {
       const u = await this.nas
         .raw()
@@ -922,10 +935,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       if (u.modifiedCount === 1) await note(null, { confirmed: how });
     };
     if (cfg && evidence) {
+      const wait = await coaGate();
+      if (wait) return wait;
       await confirm('config read back');
       return {
         outcome: 'confirmed',
-        message: 'Confirmed: RADIUS entry, PPP AAA and CoA settings read back from the router.',
+        message:
+          'Confirmed: RADIUS entry, PPP AAA and CoA settings read back from the router, and the router answered the test CoA.',
         retry: false,
       };
     }
@@ -936,10 +952,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         retry: true,
       };
     if (!r.api && reported) {
+      const wait = await coaGate();
+      if (wait) return wait;
       await confirm('report (no API login)');
       return {
         outcome: 'confirmed',
-        message: 'Confirmed by the router’s report only (no API login to read the settings back).',
+        message:
+          'Confirmed by the router’s report and its answer to the test CoA (no API login to read the settings back).',
         retry: false,
       };
     }
@@ -982,6 +1001,22 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     };
     const r = await this.check(n, { enqueueCoa: true, note });
     const settled = n.setup?.attemptId ? await this.settle(n, r, note) : null;
+    // The test CoA is answered by the workers after this returns: an automatic check finishes the confirmation.
+    if (settled?.outcome === 'unconfirmed' && settled.retry && /test CoA/.test(settled.message))
+      await this.nas.raw().updateOne(
+        { _id: n._id, 'setup.attemptId': n.setup!.attemptId },
+        {
+          $set: {
+            'setup.autoVerify': {
+              attemptId: n.setup!.attemptId,
+              reason: 'report',
+              state: 'scheduled',
+              tries: 0,
+              nextAt: new Date(Date.now() + AUTO_BACKOFF_MS.report[0]!),
+            },
+          },
+        },
+      );
     noteChange({
       after: {
         coaProbe: 'queued',
@@ -1075,7 +1110,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     let settled: Settled;
     try {
       // One test CoA per attempt; Re-test can send more.
-      r = await this.check(n, { enqueueCoa: n.coaProbe?.attemptId !== attemptId, note: record });
+      // The test CoA is sent by settle() once this attempt's settings are confirmed.
+      r = await this.check(n, { enqueueCoa: false, note: record });
       settled = await this.settle(n, r, record);
     } catch (e) {
       settled = { outcome: 'unconfirmed', message: e instanceof Error ? e.message : String(e), retry: true };
@@ -1327,7 +1363,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         detail:
           probe === 'error' && probeNewer
             ? `The test could not be sent: ${p?.message ?? 'error'}`
-            : `No reply on UDP ${n.coaPort}. The router answers CoA only from addresses it has a RADIUS entry for, with this router's secret: the setup registers ${sources} (run it again), and this server's outbound IP must be one of them (ROUTER_COA_SOURCE_IPS).`,
+            : `No reply on UDP ${n.coaPort}. The router answers CoA only from its RADIUS server (${sources}) with this router's secret: the workers' CoA must leave from that address, and UDP ${n.coaPort} must be allowed from it (run the setup again).`,
       };
     else if (probe === 'stale')
       step = {
@@ -1514,14 +1550,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       warnings.push(
         'The router’s api service is open to every address (Available From is empty); the setup did not change that. Only the panel’s own login is limited to the panel’s IPs, and the firewall rules the setup adds only let the panel in (nothing is blocked). To limit the service, tick “Limit the router API to the panel” and run the setup again.',
       );
-    if (s?.reportedAt && s.errors?.includes('coa-operator'))
-      warnings.push(
-        `A CoA source (${(s.coaSenders ?? this.coaSources()).join(', ')}) already has a RADIUS entry on the router that this setup did not make; that entry's secret decides whether the router accepts CoA from it, and it may also be used for authentication. If speed changes or kicks time out, give it this router's secret or remove it and run the setup again.`,
-      );
+    const coaProblem = this.coaSourceProblem();
+    if (coaProblem) warnings.push(coaProblem);
     const e = this.egress.peek();
-    if (e?.ip && !this.coaSources().includes(e.ip))
+    // Advisory: this is HTTP egress; CoA is UDP and may be routed differently. The test CoA is the real check.
+    if (e?.ip && this.coaSources().length && !this.coaSources().includes(e.ip))
       warnings.push(
-        `This server now connects out from ${e.ip}, which routers do not accept CoA from (${this.coaSources().join(', ')}). Add it to ROUTER_COA_SOURCE_IPS and run the setup again.`,
+        `This server's HTTP traffic leaves from ${e.ip}, not the RADIUS address ${this.coaSources().join(', ')}. If CoA (UDP) leaves the same way, routers ignore it. Advisory only: the test CoA shows whether the router answers.`,
       );
     if (d) {
       const plans = await this.mongo.db

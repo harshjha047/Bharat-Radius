@@ -37,8 +37,9 @@ const schema = z
     /** App server address routers send expired users to (pay page; default: RADIUS_PUBLIC_HOST if an IP). */
     ROUTER_APP_IP: z.ipv4().optional(),
     /**
-     * Addresses CoA / Disconnect leave this deployment from (the workers' outbound NAT). Default: ROUTER_APP_IP plus
-     * ROUTER_API_SOURCE_IPS. Comma separated. The setup checklist's CoA test shows when this is wrong.
+     * Address CoA / Disconnect leave this deployment from (the workers' outbound UDP). Only RADIUS_PUBLIC_HOST is
+     * supported: RouterOS answers CoA only from a RADIUS server it has an entry for (CHR-018). Optional; when set it
+     * must equal RADIUS_PUBLIC_HOST, else the panel refuses setup links.
      */
     ROUTER_COA_SOURCE_IPS: z
       .string()

@@ -96,30 +96,28 @@ replaced on purpose). No pin without such a report (file uploads on routers that
 not verified. The CA is self-signed on the router and its key never leaves it; the panel trusts only the pinned leaf,
 not the CA.
 
-## CoA senders other than the RADIUS server (CHR-018)
+## CoA only from the RADIUS server (CHR-018)
 
-RouterOS answers CoA / Disconnect only from addresses it has a `/radius` entry for, and checks the request with that
-entry's secret (lab: CoA from the workers' 192.168.77.1 to a router registered with RADIUS 192.168.1.44 timed out
-until the sender had an entry with the NAS secret). The setup therefore registers every CoA source
-(`ROUTER_COA_SOURCE_IPS`, default `ROUTER_APP_IP` + `ROUTER_API_SOURCE_IPS`) that is not the primary or fallback
-RADIUS address:
+RouterOS answers CoA / Disconnect only from addresses it has a `/radius` entry for, checked with that entry's secret.
+Lab (7.24.7): an extra entry with `service=""` does authenticate CoA, but during a primary outage the router also sent
+it authentication requests (7 requests, 18 resends, 6 timeouts), so a CoA-only entry is not isolation. Supported
+topology: **CoA leaves from `RADIUS_PUBLIC_HOST`**, which matches the primary entry the setup already makes (lab: a
+Disconnect from the FreeRADIUS host got an authenticated NAK with no extra entry).
 
-- `/radius add address=<sender> secret=<this router's secret> service="" comment="isp-radius coa a=<attempt>"`. No
-  service: RouterOS never sends it authentication or accounting, so the CoA sender cannot become a fallback
-  authentication server. RouterOS documents no CoA-only switch; whether an entry without services is accepted and
-  used for CoA is **to be confirmed on 6.49 and 7.x** (CHR checklist). If RouterOS refuses it, the script does not
-  fall back to `service=ppp` (that would make the sender an authentication / accounting server, used when the
-  servers before it time out): it keeps the previous CoA entries and reports `coa-sender` (critical).
-- Senders are deduplicated; the primary and fallback addresses already have an entry. A sender that is the fallback
-  server with a different secret cannot work (RouterOS checks its CoA with the fallback secret): the panel refuses
-  the link (409) and the script reports `coa-overlap`.
-- An operator's own entry for a sender address is left alone (`coa-operator`, a warning): its secret decides.
-- Added inside the RADIUS section (add-before-remove, same rollback); only `isp-radius` entries are ever removed; the
-  remove script removes them with the others. Secrets are never printed, audited or shown.
-- The final in-script check and the panel's readback require each sender's entry (ours: enabled, no service).
-
-A successful test CoA (authenticated ACK/NAK) proves path and secret only; each speed change or kick reports its own
-result.
+- The panel sends routers `coaIps = [RADIUS_PUBLIC_HOST]`; `ROUTER_COA_SOURCE_IPS` is optional and must equal it.
+  Anything else: setup links are refused (409) and the checklist says what to change. The script refuses another
+  source too (manual use), before any change.
+- No CoA-only entries. Re-runs remove those made by the previous version (they carry the `isp-radius` comment;
+  add-before-remove). A leftover fails the attempt (`final-coa-leftover` in the script, `coa-only-entry` in the
+  readback).
+- The workers' CoA (UDP 3799) must leave from that address: run them on the RADIUS host with outbound NAT to it
+  (br-prod: needs the provider's 1:1 outbound NAT; until then CoA leaves from 43.227.186.101 and is ignored). A
+  separate CoA host is not supported.
+- `EGRESS_CHECK_URL` (HTTP) is advisory only: UDP may be routed differently.
+- Automatic confirmation needs this attempt's test CoA answered with an authenticated reply (ACK or NAK; NAK
+  `Unsupported-Extension` is expected for the harmless test). It is sent once the attempt's settings are confirmed;
+  a timeout fails the attempt with the single-source guidance. Re-test sends a new one and an automatic check
+  finishes the confirmation. The answer proves path and secret, not that an operation worked.
 
 ## RouterOS 6.49 PPP AAA reset (CHR-012)
 

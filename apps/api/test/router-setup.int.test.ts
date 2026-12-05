@@ -36,6 +36,14 @@ const pwOf = (script: string) => /:local apiPassword "([^"]*)"/.exec(script)?.[1
 const step = (body: Record<string, any>, key: string) =>
   (body.steps as { key: string; state: string; detail: string | null }[]).find((x) => x.key === key);
 const doc = (id: string) => h.db.collection<NasDeviceDoc>('nas_devices').findOne({ _id: new ObjectId(id) });
+/** The workers' answer to the queued test CoA (the workers do not run in these tests). */
+const answerProbe = (id: string, result: 'ack' | 'nak' | 'timeout' = 'nak') =>
+  h.db
+    .collection<NasDeviceDoc>('nas_devices')
+    .updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { 'coaProbe.at': new Date(Date.now() + 1000), 'coaProbe.result': result } },
+    );
 
 beforeAll(async () => {
   h = await startHarness({
@@ -135,16 +143,24 @@ describe('one-line router setup', () => {
       d = await doc(id);
       expect(d?.api).toMatchObject({ enabled: true, port: f.port, tls: false, username: 'isp-radius-api' });
       expect(d?.setup?.pendingApi).toBeUndefined();
-      expect(d?.setup?.autoVerify).toMatchObject({ state: 'done', tries: 1 });
-      expect(d?.setup?.autoVerify?.nextAt).toBeUndefined();
+      // Settings confirmed; the test CoA is sent now and must be answered before the attempt is confirmed.
+      expect(d?.setup?.autoVerify).toMatchObject({ state: 'scheduled', tries: 1 });
+      expect(d?.setup?.autoVerify?.message).toMatch(/test CoA sent/);
+      expect(d?.setup?.completedAt).toBeUndefined();
       expect(d?.coaProbe).toMatchObject({ attemptId: attempt });
       const probes = () =>
         h.db.collection('outbox').countDocuments({ entityId: new ObjectId(id), coaProbe: true });
       expect(await probes()).toBe(1);
+      await answerProbe(id, 'nak');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      d = await doc(id);
+      expect(d?.setup?.autoVerify).toMatchObject({ state: 'done', tries: 2 });
+      expect(d?.setup?.autoVerify?.nextAt).toBeUndefined();
       // Nothing else due: no duplicate job, no second CoA test.
       expect(await svc().runDue()).toBe(0);
       expect(await probes()).toBe(1);
-      expect(f.calls.filter((c) => c[0] === '/radius/print').length).toBe(1);
+      expect(f.calls.filter((c) => c[0] === '/radius/print').length).toBe(2);
 
       // Confirmed by the readback of RADIUS, PPP AAA and CoA over the API (CHR-012), on the same session.
       expect(f.calls.map((c) => c[0])).toEqual(
@@ -269,9 +285,14 @@ describe('one-line router setup', () => {
         },
       );
       expect(await svc().runDue()).toBe(1);
+      expect((await doc(id))?.setup?.autoVerify).toMatchObject({ state: 'scheduled' });
+      await answerProbe(id, 'ack');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
       const d = await doc(id);
       expect(d?.setup).toMatchObject({ ranAttemptId: attempt, ranEvidence: 'router-mark' });
-      // Fallback without a trusted callback (CHR-013): authenticated API check + this attempt's mark + readback.
+      // Fallback without a trusted callback (CHR-013): authenticated API check + this attempt's mark + readback,
+      // and the router's answer to the test CoA.
       expect(d?.setup?.autoVerify).toMatchObject({ state: 'done' });
       expect(d?.setup?.configCheck).toMatchObject({ attemptId: attempt, ok: true });
       const view = (await admin.req('GET', `/api/v1/nas/${id}`)).body;
@@ -306,9 +327,10 @@ describe('one-line router setup', () => {
     }
     expect((await doc(id))?.setup?.autoVerify?.nextAt).toBeUndefined();
     expect(await svc().runDue()).toBe(0);
+    // No test CoA before this attempt's settings are confirmed on the router.
     expect(
       await h.db.collection('outbox').countDocuments({ entityId: new ObjectId(id), coaProbe: true }),
-    ).toBe(1);
+    ).toBe(0);
   });
 
   it('two reports at once: one is applied and audited, the other gets 410 (F9)', async () => {
@@ -615,7 +637,16 @@ describe('CHR round 3', () => {
       // Re-test reads it again: fixed on the router → confirmed.
       f.setPppAaa({ 'use-radius': 'true', accounting: 'true', 'interim-update': '00:05:00' });
       const v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
-      expect(v.body).toMatchObject({ config: { ok: true }, confirmed: true });
+      // settings match; the Re-test's test CoA is answered after the call, so an automatic check finishes it
+      expect(v.body).toMatchObject({ config: { ok: true }, confirmed: false, coaProbe: 'queued' });
+      expect((await doc(id))?.setup?.autoVerify).toMatchObject({
+        reason: 'report',
+        state: 'scheduled',
+        tries: 0,
+      });
+      await answerProbe(id, 'nak');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
       expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('confirmed');
     } finally {
       await f.close();
@@ -635,6 +666,9 @@ describe('CHR round 3', () => {
     try {
       await anon.req('POST', `/api/v1/nas-setup/${tokenOf(first.body.scriptUrl)}/report`, clean(f.port));
       await only(id);
+      expect(await svc().runDue()).toBe(1);
+      await answerProbe(id, 'nak');
+      await due(id);
       expect(await svc().runDue()).toBe(1);
       const done1 = (await doc(id))!.setup!.completedAt!;
       expect(done1).toBeInstanceOf(Date);
@@ -695,12 +729,18 @@ describe('CHR round 3', () => {
       expect(r.status).toBe(201);
       await only(id);
       expect(await svc().runDue()).toBe(1);
+      if ((await doc(id))?.setup?.autoVerify?.state === 'scheduled') {
+        await answerProbe(id, 'nak');
+        await due(id);
+        expect(await svc().runDue()).toBe(1);
+      }
       return id;
     };
     const ok = await mk('POP-NoApi', '203.0.113.110', 'hotspot,');
     let st = (await admin.req('GET', `/api/v1/nas/${ok}/setup/status`)).body;
     expect(st.attempt.state).toBe('confirmed');
     expect(step(st, 'script')?.detail).toMatch(/by the report \(no API login/);
+    expect((await doc(ok))?.setup?.autoVerify?.message).toMatch(/report and its answer to the test CoA/);
     expect(st.options.restrictApiService).toBe(true);
     // the api open-to-all warning is not shown once the admin chose to restrict
     expect(st.warnings.join(' ')).not.toMatch(/open to every address/);
@@ -761,12 +801,10 @@ describe('CHR round 3', () => {
     expect((await doc(id))?.setup?.autoVerify?.nextAt).toBeUndefined();
     await due(id);
     expect(await svc().runDue()).toBe(0);
-    // one test CoA for the attempt, whatever the number of tries
+    // no test CoA while the attempt never showed up on the router
     expect(
       await h.db.collection('outbox').countDocuments({ entityId: new ObjectId(id), coaProbe: true }),
-    ).toBe(1);
-    const row = await h.db.collection('outbox').findOne({ entityId: new ObjectId(id), coaProbe: true });
-    expect(row?.coaProbeRequestedAt).toBeInstanceOf(Date);
+    ).toBe(0);
     expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('issued');
   });
 });
@@ -808,22 +846,23 @@ describe('CHR-009: reports through a proxy that is not trusted', () => {
   });
 });
 
-describe('CHR-018: CoA senders other than the RADIUS server', () => {
-  it('registers the senders, reads them back, and never confirms a router that lacks one or uses it for auth', async () => {
+describe('CHR-018: CoA only from the RADIUS server', () => {
+  it('no CoA-only entries: the script allows CoA from the RADIUS address only; leftovers fail; the test CoA decides', async () => {
     const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-CoA', ip: '127.0.0.7' });
     const id: string = n.body.id;
     const issued = await admin.req('POST', `/api/v1/nas/${id}/setup`, { allowPlainApi: true });
     expect(issued.status).toBe(201);
-    // the app IP is the RADIUS host here: only the other outbound IPs need an entry
-    expect((await doc(id))?.setup?.coaSenders).toEqual(['192.0.2.10', '192.0.2.11']);
-    expect(issued.body.script).toContain(':local coaIps {"198.51.100.5";"192.0.2.10";"192.0.2.11"}');
+    // ROUTER_API_SOURCE_IPS are API sources, not CoA sources
+    expect(issued.body.script).toContain(':local coaIps {"198.51.100.5"}');
+    expect(issued.body.script).not.toContain('service=""');
     const attempt = attemptOf(issued.body.script)!;
     const f = await fakeRouterOs({
       host: '127.0.0.7',
       password: pwOf(issued.body.script)!,
       radiusComments: [`isp-radius primary a=${attempt}`],
+      // left by the previous version: also used for authentication when the primary is down
       radiusRows: [
-        { address: '192.0.2.10', comment: `isp-radius coa a=${attempt}`, service: '', disabled: 'false' },
+        { address: '192.0.2.10', comment: 'isp-radius coa a=old', service: '', disabled: 'false' },
       ],
     });
     try {
@@ -837,77 +876,72 @@ describe('CHR-018: CoA senders other than the RADIUS server', () => {
       expect(await svc().runDue()).toBe(1);
       expect((await doc(id))?.setup?.configCheck).toMatchObject({
         ok: false,
-        mismatches: ['coa-sender-missing=192.0.2.11'],
+        mismatches: ['coa-only-entry=192.0.2.10'],
       });
       expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('failed');
 
-      // registered, but as an authentication server: still refused
-      f.setRadiusRows([
-        { address: '192.0.2.10', comment: `isp-radius coa a=${attempt}`, service: '', disabled: 'false' },
-        { address: '192.0.2.11', comment: `isp-radius coa a=${attempt}`, service: 'ppp', disabled: 'false' },
-      ]);
-      let v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
-      expect(v.body).toMatchObject({
-        config: { ok: false, mismatches: ['coa-sender-service=192.0.2.11'] },
-        confirmed: false,
-      });
+      // removed (a re-run removes it with the other isp-radius entries); the router does not answer the test CoA
+      f.setRadiusRows([]);
+      const v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
+      expect(v.body).toMatchObject({ config: { ok: true }, confirmed: false });
+      await answerProbe(id, 'timeout');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      const av = (await doc(id))?.setup?.autoVerify;
+      expect(av).toMatchObject({ state: 'failed' });
+      expect(av?.message).toMatch(/did not answer the test CoA \(timeout\)/);
+      expect(av?.message).toMatch(/only from its RADIUS server \(198\.51\.100\.5\)/);
+      expect((await doc(id))?.setup?.completedAt).toBeUndefined();
+      const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
+      expect(st.configured).toBe(false);
 
-      // an operator's own entry for a sender is theirs (its secret cannot be read): not judged
-      f.setRadiusRows([
-        { address: '192.0.2.10', comment: `isp-radius coa a=${attempt}`, service: '', disabled: 'false' },
-        { address: '192.0.2.11', comment: 'office radius', service: 'login', disabled: 'false' },
-      ]);
-      // (Re-test is limited to once a minute per router)
+      // an authenticated answer (NAK is enough: path and secret work) confirms
       await h.db
         .collection<NasDeviceDoc>('nas_devices')
         .updateOne({ _id: new ObjectId(id) }, { $unset: { verifyAt: '' } });
-      v = await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
-      expect(v.body).toMatchObject({ config: { ok: true }, confirmed: true });
-      const st = (await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body;
-      expect(st.attempt.state).toBe('confirmed');
-      // the secret never appears in the status or the audit trail
+      await admin.req('POST', `/api/v1/nas/${id}/setup/verify`);
+      await answerProbe(id, 'nak');
+      await due(id);
+      expect(await svc().runDue()).toBe(1);
+      expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.setupAttempt).toBe('confirmed');
       const secret = /:local radiusSecret "([^"]+)"/.exec(issued.body.script)![1]!;
-      expect(JSON.stringify(st)).not.toContain(secret);
       const audit = await h.db.collection('audit_logs').find({ 'entity.id': id }).toArray();
       expect(JSON.stringify(audit)).not.toContain(secret);
     } finally {
       await f.close();
     }
   });
+});
 
-  it('a critical CoA sender failure in the report fails the attempt; an operator entry is a warning', async () => {
-    const mk = async (name: string, ip: string, errors: string) => {
-      const n = await admin.req('POST', '/api/v1/nas', { name, ip });
-      const issued = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup`, { createApiUser: false });
-      await anon.req('POST', `/api/v1/nas-setup/${tokenOf(issued.body.scriptUrl)}/report`, {
-        ...report,
-        errors,
-      });
-      await only(n.body.id);
-      expect(await svc().runDue()).toBe(1);
-      return (await admin.req('GET', `/api/v1/nas/${n.body.id}/setup/status`)).body;
-    };
-    const failed = await mk('POP-CoA2', '203.0.113.130', 'coa-sender,');
-    expect(failed.attempt.state).toBe('failed');
-    expect(step(failed, 'script')?.detail).toMatch(/Failed on the router in: coa-sender/);
-    const op = await mk('POP-CoA3', '203.0.113.131', 'coa-operator,');
-    expect(op.attempt.state).toBe('confirmed');
-    expect(op.warnings.join(' ')).toMatch(
-      /already has a RADIUS entry on the router that this setup did not make/,
-    );
-  });
-
-  it('refuses a CoA source that is the fallback RADIUS server with another secret', async () => {
-    const n = await admin.req('POST', '/api/v1/nas', { name: 'POP-CoA4', ip: '203.0.113.132' });
-    const r = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup`, {
-      fallback: { ip: '192.0.2.10', secret: 'Other-Secret-9' },
+describe('CHR-018: a CoA source other than RADIUS_PUBLIC_HOST', () => {
+  it('is refused with what to change; status says why', async () => {
+    const h4 = await startHarness({
+      RADIUS_PUBLIC_HOST: '198.51.100.5',
+      ROUTER_APP_IP: '198.51.100.5',
+      ROUTER_COA_SOURCE_IPS: '198.51.100.5,192.168.77.1',
     });
-    expect(r.status).toBe(409);
-    expect(r.body.error?.message ?? JSON.stringify(r.body)).toMatch(
-      /also the fallback RADIUS server with a different secret/,
-    );
-    expect(JSON.stringify(r.body)).not.toContain('Other-Secret-9');
-    // nothing was issued
-    expect((await doc(n.body.id))?.setup).toBeUndefined();
+    try {
+      const t = await seedTenant(h4.db, 'setup4', HOST);
+      const a = await signIn(
+        h4,
+        await seedUser(h4, {
+          tenantId: t,
+          email: 'a@setup4.in',
+          roles: [await roleId(h4.db, 'ISP Admin')],
+          totp: true,
+        }),
+      );
+      const n = await a.req('POST', '/api/v1/nas', { name: 'POP-Split', ip: '203.0.113.140' });
+      const r = await a.req('POST', `/api/v1/nas/${n.body.id}/setup`, {});
+      expect(r.status).toBe(409);
+      expect(r.body.error.message).toMatch(
+        /ROUTER_COA_SOURCE_IPS has 192\.168\.77\.1, not the RADIUS address 198\.51\.100\.5/,
+      );
+      expect(r.body.error.message).toMatch(/leave from 198\.51\.100\.5/);
+      const st = (await a.req('GET', `/api/v1/nas/${n.body.id}/setup/status`)).body;
+      expect(st.warnings.join(' ')).toMatch(/Routers answer CoA only from their RADIUS server/);
+    } finally {
+      await h4.close();
+    }
   });
 });

@@ -11,18 +11,12 @@ export function fakeRouterOs(
     pppAaa?: Record<string, string>;
     /** /radius incoming accept (default true). */
     coaAccept?: boolean;
-    /**
-     * Other /radius rows (default: this setup's CoA sender entries for the harness's ROUTER_API_SOURCE_IPS, no
-     * service, as the script makes them).
-     */
+    /** Other /radius rows (default: none). */
     radiusRows?: Record<string, string>[];
   } = {},
 ) {
   const password = opts.password ?? 'secret';
-  let rows = opts.radiusRows ?? [
-    { address: '192.0.2.10', comment: 'isp-radius coa', service: '', disabled: 'false' },
-    { address: '192.0.2.11', comment: 'isp-radius coa', service: '', disabled: 'false' },
-  ];
+  let rows = opts.radiusRows ?? [];
   let ppp = opts.pppAaa ?? { 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' };
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();

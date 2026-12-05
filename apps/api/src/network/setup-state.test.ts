@@ -2,7 +2,6 @@ import type { NasSetup } from '@isp/db-mongo';
 import { describe, expect, it } from 'vitest';
 import {
   attemptState,
-  coaSenderList,
   connectionSecurity,
   completedAt,
   configCheck,
@@ -162,46 +161,35 @@ describe('connection security text (CHR-017)', () => {
   });
 });
 
-describe('CoA senders (CHR-018)', () => {
-  const radius = [
-    { address: '192.168.1.44', comment: 'isp-radius primary a=a1', service: 'ppp', disabled: 'false' },
-    { address: '192.168.77.1', comment: 'isp-radius coa a=a1', service: '', disabled: 'false' },
-  ];
+describe('CoA only from the RADIUS server (CHR-018)', () => {
   const reads = (rows: Record<string, string>[]) => ({
     radius: rows,
     pppAaa: [{ 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' }],
     incoming: [{ accept: 'true' }],
   });
-  const want = { radiusIp: '192.168.1.44', coaSenders: ['192.168.77.1'] };
+  const primary = {
+    address: '192.168.1.44',
+    comment: 'isp-radius primary a=a1',
+    service: 'ppp',
+    disabled: 'false',
+  };
+  const want = { radiusIp: '192.168.1.44' };
 
-  it('lists each CoA source once, without the primary and fallback addresses', () => {
-    expect(
-      coaSenderList(['192.168.1.44', '192.168.77.1', '192.168.77.1', '10.0.0.9'], '192.168.1.44', '10.0.0.9'),
-    ).toEqual(['192.168.77.1']);
-    expect(coaSenderList(['192.168.1.44'], '192.168.1.44', null)).toEqual([]);
+  it('the primary entry alone is the supported configuration', () => {
+    expect(configCheck(reads([primary]), want).mismatches).toEqual([]);
   });
 
-  it('the lab topology passes only with the sender registered, enabled and without services', () => {
-    expect(configCheck(reads(radius), want).mismatches).toEqual([]);
-    expect(configCheck(reads([radius[0]!]), want).mismatches).toEqual(['coa-sender-missing=192.168.77.1']);
-    expect(configCheck(reads([radius[0]!, { ...radius[1]!, service: 'ppp' }]), want).mismatches).toEqual([
-      'coa-sender-service=192.168.77.1',
-    ]);
-    expect(configCheck(reads([radius[0]!, { ...radius[1]!, disabled: 'true' }]), want).mismatches).toEqual([
-      'coa-sender-disabled=192.168.77.1',
-    ]);
+  it('a CoA-only entry left by an earlier version fails the readback (it also gets authentication in an outage)', () => {
+    const old = { address: '192.168.77.1', comment: 'isp-radius coa a=old', service: '', disabled: 'false' };
+    expect(configCheck(reads([primary, old]), want).mismatches).toEqual(['coa-only-entry=192.168.77.1']);
   });
 
-  it('an operator’s entry for the sender is not judged (its secret cannot be read)', () => {
-    const op = { address: '192.168.77.1', comment: '', service: 'login', disabled: 'false' };
-    expect(configCheck(reads([radius[0]!, op]), want).mismatches).toEqual([]);
+  it('operator entries are not ours to judge', () => {
+    const op = { address: '192.168.77.1', comment: 'office', service: 'login', disabled: 'false' };
+    expect(configCheck(reads([primary, op]), want).mismatches).toEqual([]);
   });
 
-  it('critical sections include the CoA sender ones', () => {
-    expect(criticalErrors(['coa-sender', 'coa-overlap', 'final-coa-sender', 'coa-operator'])).toEqual([
-      'coa-sender',
-      'coa-overlap',
-      'final-coa-sender',
-    ]);
+  it('a leftover found by the script is critical', () => {
+    expect(criticalErrors(['final-coa-leftover', 'coa-operator'])).toEqual(['final-coa-leftover']);
   });
 });
