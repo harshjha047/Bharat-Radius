@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# CI (as root, no servers touched): standby constants, tunnel subnet guard, radius-ufw.sh and retire-stale.sh against
-# stand-ins for ufw, docker, systemctl, hostname and ip.
+# CI (as root, no servers touched): standby constants, tunnel subnet guard, radius-ufw.sh, retire-stale.sh and
+# collation-migrate.sh's writer stop/start against stand-ins for ufw, docker, systemctl, hostname and ip.
 #   sudo bash deploy/ubuntu/standby/test-standby.sh
 set -Eeuo pipefail
 D="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,6 +112,18 @@ check "radius-ufw apply: allow file has hand-added + 5 db entries" \
   test "$(sort "$T/etc/production.allow" | tr '\n' ' ')" = "103.109.222.166 db-4-extrem 103.109.223.110 db-5-The-IndiaNet 103.109.223.18 db-3-City-broadband 103.109.223.22 db-2-Boss-Net 198.51.100.9 hand-added 43.228.166.246 db-1-Bharta-Nas "
 ufwrun >/dev/null 2>&1 && rc=0 || rc=$?
 check "radius-ufw: second report is in sync (exit 0)" test "$rc" = 0
+# After standby-setup.sh clean: production.allow rebuilt without hand entries; they come back from --keep-file.
+grep ' db-' "$T/etc/production.allow" >"$T/allow.db" && mv "$T/allow.db" "$T/etc/production.allow"
+printf '198.51.100.9 hand-added\n103.170.81.119 owner-test\n43.228.166.246 db-1-ignored\n' >"$T/keep.txt"
+out="$(ufwrun 2>&1)" || true
+check "radius-ufw without --keep-file: lost hand entry reported as DEL" grep -q "DEL .* 198.51.100.9 " <<<"$out"
+out="$(ufwrun --keep-file "$T/keep.txt" 2>&1)" && rc=0 || rc=$?
+check "radius-ufw --keep-file: hand entry kept (OK), new one ADD" \
+  bash -c "grep -q 'OK    198.51.100.9 hand-added' <<<\"\$1\" && grep -q 'ADD   103.170.81.119 owner-test' <<<\"\$1\" && ! grep -q '^  DEL' <<<\"\$1\"" _ "$out"
+ufwrun --keep-file "$T/keep.txt" --apply >/dev/null 2>&1 && rc=0 || rc=$?
+check "radius-ufw --keep-file --apply: succeeds" test "$rc" = 0
+check "radius-ufw --keep-file --apply: hand entries written back to production.allow" \
+  bash -c "grep -qx '198.51.100.9 hand-added' '$T/etc/production.allow' && grep -qx '103.170.81.119 owner-test' '$T/etc/production.allow' && ! grep -q ignored '$T/etc/production.allow'"
 
 # ------------------------------------------------------------------ retire-stale.sh
 cat >"$T/bin/docker" <<'EOF'
@@ -127,10 +139,12 @@ esac
 EOF
 cat >"$T/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
+# Active + enabled: freeradius(-staging) and every isp-radius timer.
 echo "systemctl $*" >>"$DOCKER_CALLS"
+case "$2" in freeradius | freeradius-staging | isp-radius-*.timer) on=1 ;; *) on=0 ;; esac
 case "$1" in
-  is-active) [[ $2 == freeradius ]] && { echo active; exit 0; }; echo inactive; exit 3 ;;
-  is-enabled) [[ $2 == freeradius ]] && { echo enabled; exit 0; }; echo disabled; exit 1 ;;
+  is-active) ((on)) && { echo active; exit 0; }; echo inactive; exit 3 ;;
+  is-enabled) ((on)) && { echo enabled; exit 0; }; echo disabled; exit 1 ;;
 esac
 EOF
 printf '#!/usr/bin/env bash\necho acs-prod\n' >"$T/bin/hostname"
@@ -142,6 +156,10 @@ check "retire-stale dry run: lists the three containers for stopping" \
   test "$(grep -c 'stop, restart=no' <<<"$out")" = 3
 check "retire-stale dry run: freeradius to disable" grep -q 'freeradius .*disable --now' <<<"$out"
 check "retire-stale dry run: GenieACS shown as kept" grep -q '  acs-cwmp' <<<"$out"
+PROD_TIMERS="isp-radius-nas-watch@production.timer isp-radius-events@production.timer isp-radius-stale@production.timer"
+PROD_TIMERS+=" isp-radius-partitions@production.timer isp-radius-probe.timer"
+for t in $PROD_TIMERS; do check "retire-stale dry run: $t to disable" grep -q "$t .*disable --now" <<<"$out"; done
+check "retire-stale dry run: staging timers not listed for disabling" bash -c "! grep -q '@staging.timer .*disable' <<<\"\$1\"" _ "$out"
 check "retire-stale dry run: no stop/update/disable calls" bash -c "! grep -Eq 'docker (stop|update)|systemctl (disable|stop)' '$DOCKER_CALLS'"
 : >"$DOCKER_CALLS"
 PATH="$T/bin:$PATH" bash "$D/retire-stale.sh" --apply >"$T/retire.out" 2>&1 || true
@@ -153,8 +171,70 @@ check "retire-stale apply: never touches acs-*, walled garden, monitoring, mongo
 check "retire-stale apply: freeradius disabled, staging untouched" \
   bash -c "grep -q 'systemctl disable --now freeradius$' '$DOCKER_CALLS' && ! grep -q 'disable --now freeradius-staging' '$DOCKER_CALLS'"
 check "retire-stale apply: prints rollback" grep -q 'docker update --restart=unless-stopped isp-api && docker start isp-api' "$T/retire.out"
+for t in $PROD_TIMERS; do
+  check "retire-stale apply: disables $t" grep -qx "systemctl disable --now $t" "$DOCKER_CALLS"
+  check "retire-stale apply: rollback for $t" grep -q "systemctl enable --now $t\$" "$T/retire.out"
+done
+check "retire-stale apply: staging timers untouched" bash -c "! grep -q 'disable --now .*@staging' '$DOCKER_CALLS'"
+check "retire-stale apply: rollback file records the timers" bash -c "grep -q '^UNIT isp-radius-probe.timer enabled active' '$T'/state/retire-stale.*.env"
+: >"$DOCKER_CALLS"
+PATH="$T/bin:$PATH" bash "$D/retire-stale.sh" --apply --include-staging >/dev/null 2>&1 || true
+check "retire-stale --include-staging: freeradius-staging disabled" grep -qx 'systemctl disable --now freeradius-staging' "$DOCKER_CALLS"
+check "retire-stale --include-staging: its 4 timers disabled" \
+  test "$(grep -c 'disable --now isp-radius-.*@staging.timer' "$DOCKER_CALLS")" = 4
 printf '#!/usr/bin/env bash\necho br-prod\n' >"$T/bin/hostname"
 check "retire-stale refuses on another host" bash -c "! PATH='$T/bin:$PATH' bash '$D/retire-stale.sh' >/dev/null 2>&1"
+
+# ------------------------------------------------------------------ collation-migrate.sh: writers stop/start
+# Sourced up to its service functions (COLLATION_SOURCE_ONLY=1). Stand-in: production timers active except the
+# probe, freeradius active, the unit named in STUCK_SVC never finishes.
+cat >"$T/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+echo "systemctl $*" >>"$SC_CALLS"
+u="${*: -1}"; quiet=0; [[ ${2:-} == -q ]] && quiet=1
+if [[ $1 == is-active ]]; then
+  if [[ $u == "${STUCK_SVC:-}" ]]; then ((quiet)) || echo activating; exit 0; fi
+  case "$u" in
+    isp-radius-probe.timer) ;;
+    isp-radius-*.timer | freeradius) ((quiet)) || echo active; exit 0 ;;
+  esac
+  ((quiet)) || echo inactive; exit 3
+fi
+STUB
+printf '#!/usr/bin/env bash\nexit 1\n' >"$T/bin/docker"
+chmod +x "$T/bin/systemctl" "$T/bin/docker"
+export SC_CALLS="$T/sc.calls"
+cm() { # <instance> <commands>
+  PATH="$T/bin:$PATH" STANDBY_STATE_DIR="$T/state" COLLATION_SOURCE_ONLY=1 TIMER_WAIT_SECS=2 STUCK_SVC="${STUCK:-}" \
+    bash -c ". \"\$0\" --instance \"\$1\"; eval \"\$2\"" "$D/collation-migrate.sh" "$1" "$2"
+}
+line_of() { grep -nx "systemctl $1" "$SC_CALLS" | head -1 | cut -d: -f1; }
+: >"$SC_CALLS"
+out="$(cm production 'fr_stop; echo STOPPED; fr_start' 2>&1)" && rc=0 || rc=$?
+check "collation fr_stop/fr_start: succeeds" test "$rc" = 0
+for t in nas-watch events stale partitions; do
+  check "collation: stops and restarts isp-radius-$t@production.timer" \
+    bash -c "grep -qx 'systemctl stop isp-radius-$t@production.timer' '$SC_CALLS' && grep -qx 'systemctl start isp-radius-$t@production.timer' '$SC_CALLS'"
+done
+check "collation: inactive probe timer is neither stopped nor started" \
+  bash -c "! grep -Eq '^systemctl (stop|start) isp-radius-probe.timer' '$SC_CALLS'"
+check "collation: waits on each timer's service" grep -qx 'systemctl is-active isp-radius-events@production.service' "$SC_CALLS"
+check "collation: timers stopped before FreeRADIUS" \
+  test "$(line_of 'stop isp-radius-partitions@production.timer')" -lt "$(line_of 'stop freeradius')"
+check "collation: FreeRADIUS started again" grep -qx 'systemctl start freeradius' "$SC_CALLS"
+: >"$SC_CALLS"
+out="$(STUCK=isp-radius-stale@production.service cm production 'fr_stop; echo STOPPED' 2>&1)" && rc=0 || rc=$?
+check "collation: refuses when a timer's service does not finish" bash -c "test $rc != 0 && ! grep -q STOPPED <<<\"\$1\"" _ "$out"
+check "collation: says nothing changed" grep -q 'nothing changed, timers restarted' <<<"$out"
+check "collation: stuck case never stops FreeRADIUS" bash -c "! grep -qx 'systemctl stop freeradius' '$SC_CALLS'"
+check "collation: stuck case restarts the 4 timers it stopped" \
+  test "$(grep -c '^systemctl start isp-radius-.*@production.timer' "$SC_CALLS")" = 4
+check "collation --instance staging: 4 staging timers, no probe" \
+  test "$(cm staging 'radius_timers "$INSTANCE"' | tr '\n' ' ')" = "isp-radius-nas-watch@staging.timer isp-radius-events@staging.timer isp-radius-stale@staging.timer isp-radius-partitions@staging.timer "
+check "collation: ANALYZE before the swap" test "$(grep -n 'q "ANALYZE" "$NEW"' "$D/collation-migrate.sh" | cut -d: -f1)" \
+  -lt "$(grep -n 'RENAME TO \\"$OLD\\"' "$D/collation-migrate.sh" | head -1 | cut -d: -f1)"
+check "collation: rollback restores the recorded connection limit" \
+  bash -c "grep -q '\$DB.limit' '$D/collation-migrate.sh' && grep -q 'CONNECTION LIMIT \$limit' '$D/collation-migrate.sh'"
 
 # ------------------------------------------------------------------ syntax and help
 for s in collation-migrate retire-stale radius-ufw tunnel; do check "$s.sh parses" bash -n "$D/$s.sh"; done
