@@ -72,10 +72,13 @@ server key cannot destroy the history at once.
 
 ## Restore drill (monthly, and before each POP cutover)
 
+Runs on br-prod (production, V-Connect 151.158.118.179), where the backups are made. Not on acs-prod
+(154.49.142.251, NetForChoice): it is the standby and its PostgreSQL is a read-only replica.
+
 Restores the newest backup into throw-away databases (`restore_*`) next to the live ones, compares record counts, drops them. Live data is not touched.
 
 ```bash
-scp isp-backup.key deploy@154.49.142.251:/tmp/age.key          # from your computer (br-prod: -P 56767 admin@172.18.33.179, VPN on)
+scp -P 56767 isp-backup.key admin@172.18.33.179:/tmp/age.key   # from your computer, VPN on: br-prod (production, V-Connect)
 sudo install -m 0600 -o root /tmp/age.key /root/age.key && shred -u /tmp/age.key
 sudo AGE_IDENTITY=/root/age.key bash /opt/isp-backup/restore-test.sh
 sudo shred -u /root/age.key

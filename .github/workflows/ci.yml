@@ -121,6 +121,8 @@ jobs:
       - run: shellcheck -S warning radius/scripts/*.sh radius/tests/*.sh deploy/ubuntu/*.sh deploy/ubuntu/lab/*.sh deploy/ubuntu/backup/*.sh deploy/ubuntu/logs/*.sh deploy/ubuntu/disk/*.sh deploy/ubuntu/standby/*.sh
       - name: Disk guard levels
         run: bash deploy/ubuntu/disk/test-guard.sh
+      - name: Standby scripts (tunnel subnet, radius-ufw, retire-stale) against stand-ins
+        run: sudo bash deploy/ubuntu/standby/test-standby.sh
       - name: Caddy configs parse (edge, panel site, walled garden)
         run: |
           d=deploy/ubuntu
@@ -174,6 +176,41 @@ jobs:
         run: sudo INSTANCE=production DB_OUTAGE_TEST=1 bash radius/tests/e2e.sh
       - name: Load (regression guard; the real target is proven on the Ubuntu VPS, WP 1.9)
         run: sudo INSTANCE=staging USERS=20000 PARALLEL=200 TARGET=1000 bash radius/tests/load.sh
+      - name: Collation migration (libc en_US.UTF-8 → builtin C.UTF-8) on staging, then staging E2E again
+        if: matrix.pg == 18
+        run: |
+          q() { sudo -u postgres psql -XtA -v ON_ERROR_STOP=1 -d postgres -c "$1"; }
+          m() { sudo bash deploy/ubuntu/standby/collation-migrate.sh --instance staging "$@"; }
+          timers="isp-radius-nas-watch@staging.timer isp-radius-events@staging.timer isp-radius-stale@staging.timer isp-radius-partitions@staging.timer"
+          # Staging as br-prod has it today: libc en_US.UTF-8, a per-database role setting, a connection limit.
+          sudo locale-gen en_US.UTF-8 >/dev/null
+          sudo systemctl stop freeradius-staging $timers
+          sudo systemctl restart postgresql@18-main    # picks up the new OS locale
+          for _ in $(seq 1 30); do sudo -u postgres pg_isready -q && break; sleep 1; done
+          q "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = 'radius_staging' AND pid <> pg_backend_pid()"
+          q "ALTER DATABASE radius_staging RENAME TO radius_staging_src"
+          q "CREATE DATABASE radius_staging TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'en_US.UTF-8' CONNECTION LIMIT 70"
+          sudo -u postgres sh -c 'pg_dump -Fc -d radius_staging_src | pg_restore --exit-on-error -d radius_staging'
+          q "REVOKE ALL ON DATABASE radius_staging FROM PUBLIC"
+          q "GRANT CONNECT ON DATABASE radius_staging TO fr_radius_staging, app_radius_staging"
+          q "ALTER ROLE app_radius_staging IN DATABASE radius_staging SET work_mem = '16MB'"
+          q "DROP DATABASE radius_staging_src WITH (FORCE)"
+          [ "$(q "SELECT datlocprovider::text || datcollate FROM pg_database WHERE datname = 'radius_staging'")" = cen_US.UTF-8 ]
+          sudo systemctl start freeradius-staging $timers
+          m
+          m --apply | tee /tmp/collation.log
+          [ "$(q "SELECT datlocprovider::text || datlocale || ' ' || datconnlimit FROM pg_database WHERE datname = 'radius_staging'")" = "bC.UTF-8 70" ]
+          [ "$(q "SELECT s.setconfig[1] FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+                  WHERE d.datname = 'radius_staging' AND s.setrole = 'app_radius_staging'::regrole")" = work_mem=16MB ]
+          for t in $timers; do
+            grep -q "stopped $t" /tmp/collation.log && grep -q "started $t" /tmp/collation.log && systemctl is-active -q "$t" \
+              || { echo "timer $t was not stopped and restarted"; exit 1; }
+          done
+          [ "$(grep -n 'stopped isp-radius-partitions@staging.timer' /tmp/collation.log | cut -d: -f1)" -lt "$(grep -n 'pg_dump' /tmp/collation.log | cut -d: -f1)" ]
+          grep -q 'ANALYZE radius_staging_new' /tmp/collation.log
+          m --apply | grep 'nothing to do'
+          sudo INSTANCE=staging bash radius/tests/e2e.sh
+          sudo FORCE=1 bash deploy/ubuntu/standby/collation-migrate.sh --instance staging --drop-old --apply
       - name: Logs on failure
         if: failure()
         run: |

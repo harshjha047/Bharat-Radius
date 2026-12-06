@@ -5,7 +5,8 @@
 #  - rsyslog: UDP 514 listener for routers + archive rules (/etc/rsyslog.d/30-isp-archive.conf), syntax-checked first
 #  - journald forwards to rsyslog (so FreeRADIUS and Docker container logs reach the archive)
 #  - isp-logs-maint.timer: daily seal + 3-year prune + metrics
-# Routers still need UDP 514 opened at NetForChoice and in ufw (logs-allow.sh) before their logs arrive.
+# Routers still need UDP 514 opened at this server's provider firewall (br-prod: V-Connect; acs-prod: NetForChoice)
+# and in ufw (logs-allow.sh) before their logs arrive.
 set -Eeuo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ $EUID == 0 ]] || { echo "run as root" >&2; exit 1; }

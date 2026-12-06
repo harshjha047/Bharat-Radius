@@ -2,7 +2,8 @@
 
 For ISPs whose *When validity runs out* setting is **Slow speed + pay page**. Expired customers are accepted at the
 expired speed with address list `expired`; the router (`mikrotik/setup.rsc`) dst-nats their web traffic (TCP 80,
-any host) to `154.49.142.251:8089`.
+any host) to `<appIp>:8089`, the production server's public address: br-prod 151.158.118.179 (V-Connect).
+acs-prod (154.49.142.251, NetForChoice) is the standby and does not serve the pay page until HA Part 5.
 
 ## Flow
 
@@ -24,7 +25,8 @@ No OTP: the proof is being online behind that router. OTP lookup for any account
 
 ## Requirements
 
-- NetForChoice: TCP 8089 inbound open (O-12 ✅ 18 Nov).
+- Provider firewall, TCP 8089 inbound, per server: br-prod at V-Connect (ticket with the other br-prod ports,
+  `new-server.md` §1); acs-prod at NetForChoice (O-12 ✅ 18 Nov, kept for HA Part 5).
 - The router's public address (what the VPS sees) equals its NAS IP in the panel. A router that masquerades from
   another address gets the plain page (sign in to the portal instead).
 - Settings → *When validity runs out* = **Slow speed + pay page**.
@@ -34,6 +36,6 @@ No OTP: the proof is being online behind that router. OTP lookup for any account
 ## Checks
 
 ```bash
-curl -si http://154.49.142.251:8089/generate_204 | head -3     # from outside: 302 to https://new.bharatradius.com/pay
+curl -si http://151.158.118.179:8089/generate_204 | head -3    # from outside: 302 to the panel's /pay
 docker logs --since 10m isp-walled-garden
 ```

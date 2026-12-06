@@ -9,7 +9,8 @@
 | `isp-alertmanager` | container | Telegram; critical alerts after 10 s, others after 30 s; repeats every 4 h |
 | `isp-grafana` | https://new.bharatradius.com/grafana/ | dashboard "ISP RADIUS" (folder isp-platform); user `admin` |
 
-Exporter ports are reachable only from Docker networks (ufw `172.16.0.0/12`) and are closed at NetForChoice.
+Exporter ports are reachable only from Docker networks (ufw `172.16.0.0/12`) and are never opened at the provider
+firewall: br-prod (production, 151.158.118.179) is at V-Connect, acs-prod (standby, 154.49.142.251) at NetForChoice.
 
 ## Install
 

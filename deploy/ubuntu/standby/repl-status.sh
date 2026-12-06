@@ -9,7 +9,7 @@
 set -uo pipefail
 OUT_DIR="${TEXTFILE_DIR:-/var/lib/prometheus/node-exporter}"
 OUT="$OUT_DIR/isp_standby.prom"
-PEER="${PEER:-10.99.0.2}"
+PEER="${PEER:-10.98.0.2}"
 q() { runuser -u postgres -- psql -XtA -F' ' -c "$1" 2>/dev/null; }
 
 read -r connected lag <<<"$(q "SELECT count(*), coalesce(max(extract(epoch FROM replay_lag)), 0)

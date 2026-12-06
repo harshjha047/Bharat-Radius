@@ -111,7 +111,7 @@ Disconnect from the FreeRADIUS host got an authenticated NAK with no extra entry
   add-before-remove). A leftover fails the attempt (`final-coa-leftover` in the script, `coa-only-entry` in the
   readback).
 - The workers' CoA (UDP 3799) must leave from that address: run them on the RADIUS host with outbound NAT to it
-  (br-prod: needs the provider's 1:1 outbound NAT; until then CoA leaves from 43.227.186.101 and is ignored). A
+  (br-prod: 1:1 NAT is live since 6 Dec 2026, so CoA leaves from 151.158.118.179). A
   separate CoA host is not supported.
 - `EGRESS_CHECK_URL` (HTTP) is advisory only: UDP may be routed differently.
 - Automatic confirmation needs this attempt's test CoA answered with an authenticated reply (ACK or NAK; NAK
