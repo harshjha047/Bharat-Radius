@@ -181,23 +181,26 @@ jobs:
         run: |
           q() { sudo -u postgres psql -XtA -v ON_ERROR_STOP=1 -d postgres -c "$1"; }
           m() { sudo bash deploy/ubuntu/standby/collation-migrate.sh --instance staging "$@"; }
+          # FreeRADIUS runs under systemd on the runner (frctl.sh only without systemd).
+          fr() { if [ -d /run/systemd/system ]; then sudo systemctl "$1" freeradius-staging; else sudo /opt/isp-radius/scripts/frctl.sh staging "$1"; fi; }
           # Staging as br-prod has it today: same content, libc collation, a per-database role setting.
-          sudo /opt/isp-radius/scripts/frctl.sh staging stop
+          fr stop
+          q "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = 'radius_staging' AND pid <> pg_backend_pid()"
           q "ALTER DATABASE radius_staging RENAME TO radius_staging_src"
           q "CREATE DATABASE radius_staging TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C.UTF-8'"
           sudo -u postgres sh -c 'pg_dump -Fc -d radius_staging_src | pg_restore --exit-on-error -d radius_staging'
           q "REVOKE ALL ON DATABASE radius_staging FROM PUBLIC"
           q "GRANT CONNECT ON DATABASE radius_staging TO fr_radius_staging, app_radius_staging"
           q "ALTER ROLE app_radius_staging IN DATABASE radius_staging SET work_mem = '16MB'"
-          q "DROP DATABASE radius_staging_src"
-          sudo /opt/isp-radius/scripts/frctl.sh staging start
+          q "DROP DATABASE radius_staging_src WITH (FORCE)"
+          fr start
           m
           m --apply
           [ "$(q "SELECT datlocprovider FROM pg_database WHERE datname = 'radius_staging'")" = b ]
           [ "$(q "SELECT s.setconfig[1] FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
                   WHERE d.datname = 'radius_staging' AND s.setrole = 'app_radius_staging'::regrole")" = work_mem=16MB ]
           m --apply | grep 'nothing to do'
-          sudo /opt/isp-radius/scripts/frctl.sh staging restart
+          fr restart
           sudo INSTANCE=staging bash radius/tests/e2e.sh
           sudo FORCE=1 bash deploy/ubuntu/standby/collation-migrate.sh --instance staging --drop-old --apply
       - name: Logs on failure
