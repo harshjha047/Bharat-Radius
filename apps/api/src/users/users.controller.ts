@@ -139,12 +139,16 @@ export class UsersController {
   @Get(':id/password')
   @Endpoint({
     summary:
-      "A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it)",
+      "A reseller sign-in's current password (set by a parent, or chosen by the user), for its reseller and every parent above it",
     tags: ['users'],
     audit: 'user.password_view',
     permission: 'users.write',
     params: idParams,
-    response: z.object({ password: z.string().nullable(), setAt: z.string().nullable() }),
+    response: z.object({
+      password: z.string().nullable(),
+      setAt: z.string().nullable(),
+      source: z.enum(['temp', 'own']).nullable(),
+    }),
   })
   tempPassword(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.users.tempPassword(ctx, p.id);

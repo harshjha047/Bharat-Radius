@@ -1234,6 +1234,9 @@
                         "hasTempPassword": {
                           "type": "boolean"
                         },
+                        "passwordViewable": {
+                          "type": "boolean"
+                        },
                         "lockedUntil": {
                           "type": ["string", "null"]
                         },
@@ -1256,6 +1259,7 @@
                         "status",
                         "mfaEnabled",
                         "hasTempPassword",
+                        "passwordViewable",
                         "lockedUntil",
                         "lastLoginAt",
                         "createdAt"
@@ -4454,7 +4458,7 @@
     },
     "/api/v1/nas/{id}/secret": {
       "get": {
-        "summary": "Show the RADIUS secret (for router setup)",
+        "summary": "Show the saved RADIUS secret, RouterOS API password and fallback RADIUS secret",
         "tags": ["nas"],
         "security": [
           {
@@ -4484,9 +4488,15 @@
                   "properties": {
                     "radiusSecret": {
                       "type": "string"
+                    },
+                    "apiPassword": {
+                      "type": ["string", "null"]
+                    },
+                    "fallbackSecret": {
+                      "type": ["string", "null"]
                     }
                   },
-                  "required": ["radiusSecret"],
+                  "required": ["radiusSecret", "apiPassword", "fallbackSecret"],
                   "additionalProperties": false
                 }
               }
@@ -5159,6 +5169,9 @@
                             "hasTempPassword": {
                               "type": "boolean"
                             },
+                            "passwordViewable": {
+                              "type": "boolean"
+                            },
                             "lockedUntil": {
                               "type": ["string", "null"]
                             },
@@ -5181,6 +5194,7 @@
                             "status",
                             "mfaEnabled",
                             "hasTempPassword",
+                            "passwordViewable",
                             "lockedUntil",
                             "lastLoginAt",
                             "createdAt"
@@ -31441,6 +31455,9 @@
                           "hasTempPassword": {
                             "type": "boolean"
                           },
+                          "passwordViewable": {
+                            "type": "boolean"
+                          },
                           "lockedUntil": {
                             "type": ["string", "null"]
                           },
@@ -31463,6 +31480,7 @@
                           "status",
                           "mfaEnabled",
                           "hasTempPassword",
+                          "passwordViewable",
                           "lockedUntil",
                           "lastLoginAt",
                           "createdAt"
@@ -31617,6 +31635,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31639,6 +31660,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -31749,6 +31771,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31771,6 +31796,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -31925,6 +31951,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -31947,6 +31976,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -32057,6 +32087,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32079,6 +32112,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -32208,6 +32242,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32230,6 +32267,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"
@@ -32272,7 +32310,7 @@
         }
       },
       "get": {
-        "summary": "A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it)",
+        "summary": "A reseller sign-in's current password (set by a parent, or chosen by the user), for its reseller and every parent above it",
         "tags": ["users"],
         "security": [
           {
@@ -32305,9 +32343,20 @@
                     },
                     "setAt": {
                       "type": ["string", "null"]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["temp", "own"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
-                  "required": ["password", "setAt"],
+                  "required": ["password", "setAt", "source"],
                   "additionalProperties": false
                 }
               }
@@ -32414,6 +32463,9 @@
                     "hasTempPassword": {
                       "type": "boolean"
                     },
+                    "passwordViewable": {
+                      "type": "boolean"
+                    },
                     "lockedUntil": {
                       "type": ["string", "null"]
                     },
@@ -32436,6 +32488,7 @@
                     "status",
                     "mfaEnabled",
                     "hasTempPassword",
+                    "passwordViewable",
                     "lockedUntil",
                     "lastLoginAt",
                     "createdAt"

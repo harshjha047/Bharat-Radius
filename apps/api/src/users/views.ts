@@ -14,6 +14,8 @@ export const userView = z.object({
   mfaEnabled: z.boolean(),
   /** A parent-set password is still readable (GET /users/:id/password); false once they chose their own. */
   hasTempPassword: z.boolean(),
+  /** Reseller sign-ins: the current password can be shown (parent-set, or chosen by them since copies are kept). */
+  passwordViewable: z.boolean(),
   lockedUntil: z.string().nullable(),
   lastLoginAt: z.string().nullable(),
   createdAt: z.string(),
@@ -31,6 +33,7 @@ export const toUserView = (u: UserDoc): z.output<typeof userView> => ({
   status: u.status,
   mfaEnabled: u.totp?.enabled === true,
   hasTempPassword: !!u.tempPassword,
+  passwordViewable: !!(u.tempPassword || u.passwordCopy),
   lockedUntil: u.lockedUntil && u.lockedUntil > new Date() ? u.lockedUntil.toISOString() : null,
   lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
   createdAt: u.createdAt.toISOString(),

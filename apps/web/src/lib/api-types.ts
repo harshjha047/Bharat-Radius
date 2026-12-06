@@ -765,6 +765,7 @@ export interface paths {
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
                 hasTempPassword: boolean;
+                passwordViewable: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -2299,7 +2300,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Show the RADIUS secret (for router setup) */
+    /** Show the saved RADIUS secret, RouterOS API password and fallback RADIUS secret */
     get: {
       parameters: {
         query?: never;
@@ -2319,6 +2320,8 @@ export interface paths {
           content: {
             'application/json': {
               radiusSecret: string;
+              apiPassword: string | null;
+              fallbackSecret: string | null;
             };
           };
         };
@@ -2568,6 +2571,7 @@ export interface paths {
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
                 hasTempPassword: boolean;
+                passwordViewable: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -14344,6 +14348,7 @@ export interface paths {
                 status: 'active' | 'locked' | 'disabled';
                 mfaEnabled: boolean;
                 hasTempPassword: boolean;
+                passwordViewable: boolean;
                 lockedUntil: string | null;
                 lastLoginAt: string | null;
                 createdAt: string;
@@ -14414,6 +14419,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14483,6 +14489,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14555,6 +14562,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14622,6 +14630,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14659,7 +14668,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** A reseller sign-in's temporary password, for its reseller and every parent above it (null once they change it) */
+    /** A reseller sign-in's current password (set by a parent, or chosen by the user), for its reseller and every parent above it */
     get: {
       parameters: {
         query?: never;
@@ -14680,6 +14689,7 @@ export interface paths {
             'application/json': {
               password: string | null;
               setAt: string | null;
+              source: ('temp' | 'own') | null;
             };
           };
         };
@@ -14740,6 +14750,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;
@@ -14811,6 +14822,7 @@ export interface paths {
               status: 'active' | 'locked' | 'disabled';
               mfaEnabled: boolean;
               hasTempPassword: boolean;
+              passwordViewable: boolean;
               lockedUntil: string | null;
               lastLoginAt: string | null;
               createdAt: string;

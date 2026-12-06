@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ObjectId, type ClientSession, type Filter } from 'mongodb';
 import { FieldCrypto, RESELLER_PERMISSIONS, isPermission, type Permission } from '@isp/shared';
 import { ScopedDb, type MongoHandle, type ResellerDoc, type RoleDoc, type UserDoc } from '@isp/db-mongo';
-import { AuthService } from '../auth/auth.service.js';
+import { AuthService, passwordCopyAad } from '../auth/auth.service.js';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { hashPassword } from '../auth/passwords.js';
@@ -188,7 +188,14 @@ export class UsersService {
           },
           updatedAt: new Date(),
         },
-        $unset: { email: '', phone: '', tempPassword: '', tempPasswordSetAt: '' },
+        $unset: {
+          email: '',
+          phone: '',
+          tempPassword: '',
+          tempPasswordSetAt: '',
+          passwordCopy: '',
+          passwordCopySetAt: '',
+        },
         $inc: { tokenVersion: 1 },
       },
       session ? { session } : {},
@@ -447,7 +454,10 @@ export class UsersService {
           updatedAt: now,
           ...(target.type === 'reseller' ? this.temp(id, password, now) : {}),
         },
-        ...(target.type === 'reseller' ? {} : { $unset: { tempPassword: '', tempPasswordSetAt: '' } }),
+        $unset:
+          target.type === 'reseller'
+            ? { passwordCopy: '', passwordCopySetAt: '' }
+            : { tempPassword: '', tempPasswordSetAt: '', passwordCopy: '', passwordCopySetAt: '' },
       },
     );
     await this.auth.revokeAll(id, 'admin');
@@ -463,17 +473,26 @@ export class UsersService {
   }
 
   /**
-   * The password a parent set for a reseller sign-in, for its own reseller and every parent above it. Gone
-   * once the user changes it themselves (then: null).
+   * The current password of a reseller sign-in, for its own reseller and every parent above it: the one a parent
+   * set (temp), or the one the user chose (own). null only for passwords chosen before copies were kept.
    */
   async tempPassword(ctx: AuthContext, id: ObjectId) {
     const target = await this.get(ctx, id);
     if (target.type !== 'reseller') throw notFound('User');
     await this.assertNotMorePowerful(ctx, target);
-    return {
-      password: target.tempPassword ? this.crypto.decrypt(target.tempPassword, tempAad(id)) : null,
-      setAt: target.tempPasswordSetAt?.toISOString() ?? null,
-    };
+    if (target.tempPassword)
+      return {
+        password: this.crypto.decrypt(target.tempPassword, tempAad(id)),
+        setAt: target.tempPasswordSetAt?.toISOString() ?? null,
+        source: 'temp' as const,
+      };
+    if (target.passwordCopy)
+      return {
+        password: this.crypto.decrypt(target.passwordCopy, passwordCopyAad(id)),
+        setAt: target.passwordCopySetAt?.toISOString() ?? null,
+        source: 'own' as const,
+      };
+    return { password: null, setAt: null, source: null };
   }
 
   async reset2fa(ctx: AuthContext, id: ObjectId) {

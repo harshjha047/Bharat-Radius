@@ -1,9 +1,9 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
+import { CurrentSecret } from '@/components/current-secret';
 import { DeviceMac, normMac } from '@/components/device-mac';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,6 @@ import { useCan, useMe } from '@/lib/auth';
 import { applyServerErrors, endOfDayIst, istDateInput } from '@/lib/forms';
 import { planFitsOwner, usePlans, type Subscriber } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
-import { toast } from '@/lib/toast';
 
 const opt = z.string().trim();
 const CONNECTION_UI: Record<
@@ -210,46 +209,15 @@ export function toBody(
 
 /** Current PPPoE password, fetched on demand (each reveal is audit-logged), never sent back on save. */
 function CurrentPassword({ id }: { id: string }) {
-  const [shown, setShown] = useState<string | null>(null);
-  const reveal = useMutation({
-    mutationFn: () => unwrap(api.GET('/api/v1/subscribers/{id}/password', { params: { path: { id } } })),
-    onSuccess: (r) => setShown(r.pppoePassword),
-    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not show the password'),
-  });
-  const link = 'font-medium text-foreground underline underline-offset-2 hover:no-underline';
   return (
-    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span>Current:</span>
-      {shown === null ? (
-        <>
-          <span aria-hidden>••••••••</span>
-          <button type="button" className={link} disabled={reveal.isPending} onClick={() => reveal.mutate()}>
-            {reveal.isPending ? 'Showing…' : 'Show'}
-          </button>
-        </>
-      ) : (
-        <>
-          <span className="select-all font-mono text-foreground" data-testid="current-pppoe-password">
-            {shown}
-          </span>
-          <button
-            type="button"
-            className={link}
-            onClick={() =>
-              void navigator.clipboard
-                ?.writeText(shown)
-                .then(() => toast.success('Password copied'))
-                .catch(() => undefined)
-            }
-          >
-            Copy
-          </button>
-          <button type="button" className={link} onClick={() => setShown(null)}>
-            Hide
-          </button>
-        </>
-      )}
-    </span>
+    <CurrentSecret
+      testId="current-pppoe-password"
+      load={() =>
+        unwrap(api.GET('/api/v1/subscribers/{id}/password', { params: { path: { id } } })).then(
+          (r) => r.pppoePassword,
+        )
+      }
+    />
   );
 }
 
