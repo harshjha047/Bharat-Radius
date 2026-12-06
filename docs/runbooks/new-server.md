@@ -42,7 +42,9 @@ Inbound to 151.158.118.179 → 172.18.33.179, **router source IPs preserved** (F
 source address): UDP 1812/1813, TCP 80/443, TCP 8089; UDP 514 from router IPs at cutover.
 
 Check the outbound address too: `curl -4s https://ifconfig.me`. If it is not 151.158.118.179, routers must accept
-CoA (UDP 3799, `setup.rsc`) from that address instead.
+CoA (UDP 3799, `setup.rsc`) from that address instead. br-prod: 1:1 NAT is live (6 Dec 2026), so it is
+151.158.118.179 in and out; the earlier outbound 43.227.186.101 is obsolete. If `ROUTER_API_SOURCE_IPS` in
+`/etc/isp-app/settings.env` still lists it, set it to `151.158.118.179` and rerun `app-up.sh`.
 
 DNS: `bharatradius.com` A → 151.158.118.179 before step 4 (Caddy gets the certificate over port 80).
 
@@ -76,8 +78,8 @@ sudo EDGE=own RADIUS_INSTANCE=production RADIUS_PUBLIC_HOST=151.158.118.179 \
 stacking (`kernel.apparmor_restrict_unprivileged_unconfined=1`, step 0); `app-up.sh` creates the root user itself.
 
 `RADIUS_PUBLIC_HOST` must be given: behind NAT the host's own address is the private one. When outbound traffic
-leaves from another address (br-prod: 43.227.186.101 until 1:1 NAT), also pass
-`ROUTER_API_SOURCE_IPS=43.227.186.101,151.158.118.179`: the panel shows it as the router API allow-list and
+leaves from another address, also pass `ROUTER_API_SOURCE_IPS=<outbound>,<public>`: the panel shows it as the router
+API allow-list and
 `setup.rsc` (`apiIps`) adds it on each router. All five values are
 remembered in `/etc/isp-app/settings.env`; later deploys are `git pull && sudo bash deploy/ubuntu/app/app-up.sh`.
 `app-up.sh` also writes the non-secret values to `deploy/ubuntu/{app,monitoring}/.env` so hand-run

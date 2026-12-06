@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Primary side of the standby (run on br-prod, after `standby-setup.sh init` on the standby printed its keys):
-#   sudo bash deploy/ubuntu/standby/primary-setup.sh <standby-wg-pubkey> <standby-public-ip> <standby-age-pubkey>
-# 1. WireGuard tunnel to the standby (this side dials out, so NAT in front of it is fine).
+#   sudo [TUNNEL_MODE=primary-listens] bash deploy/ubuntu/standby/primary-setup.sh <standby-wg-pubkey> <standby-public-ip> <standby-age-pubkey>
+# 1. WireGuard tunnel to the standby. Default (standby-listens): this side dials out, so NAT in front of it is fine.
+#    primary-listens (NetForChoice blocks UDP 51820): this side listens on UDP 51820 for <standby-public-ip>;
+#    V-Connect must forward inbound UDP 51820 to br-prod.
 # 2. PostgreSQL accepts replication from the standby's tunnel address (slot "standby"). pg_hba change = reload only.
 #    install.sh restarts FreeRADIUS at the end (a few seconds): run in a quiet hour.
 # 3. Encrypted bundle of the secrets the standby needs, for the standby's age key only: ~/standby-bundle.tar.age.
@@ -22,8 +24,8 @@ valid_wg_key "$STANDBY_KEY" && valid_ipv4 "$STANDBY_IP" && [[ $STANDBY_AGE =~ ^a
 [[ "$(runuser -u postgres -- psql -XtAc 'SELECT pg_is_in_recovery()')" == f ]] || die "PostgreSQL here is a replica"
 command -v age >/dev/null || { apt-get update -qq; apt-get install -y -qq age >/dev/null; }
 
-log "WireGuard $PRIMARY_WG → $STANDBY_WG ($STANDBY_IP:$WG_PORT)"
-wg_up "$PRIMARY_WG" "$STANDBY_WG" "$STANDBY_KEY" "$STANDBY_IP"
+MODE="${TUNNEL_MODE:-$(tunnel_get TUNNEL_MODE)}"; MODE="${MODE:-standby-listens}"
+tunnel_apply primary "$PRIMARY_WG" "$STANDBY_WG" "$STANDBY_KEY" "$STANDBY_IP" "$MODE"
 set_role primary "$STANDBY_WG"
 if ufw_active; then
   ufw allow in on "$WG_IF" from "$STANDBY_WG" to any port 5432 proto tcp comment "isp-standby pg replication" >/dev/null
@@ -84,5 +86,5 @@ Primary ready. WireGuard public key of this host:
 
 Next, on the standby:
   1. copy $BUNDLE to the standby (e.g. scp), then
-  2. sudo bash deploy/ubuntu/standby/standby-setup.sh join <bundle> $(cat "$STATE/wg.pub")
+  2. sudo TUNNEL_MODE=$MODE bash deploy/ubuntu/standby/standby-setup.sh join <bundle> $(cat "$STATE/wg.pub") $PRIMARY_PUBLIC_IP
 EOF

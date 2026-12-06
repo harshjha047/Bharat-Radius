@@ -4,11 +4,13 @@
 #   sudo CONFIRM=yes bash standby-setup.sh clean           final local backup, then remove the old isp-platform data
 #                                                          (PostgreSQL clusters, "isp" containers + volumes, /etc/isp-*).
 #                                                          Other Docker projects (GenieACS) are not touched.
-#   sudo bash standby-setup.sh join <bundle> <primary-wg-pubkey> [primary-source-ip]
+#   sudo [TUNNEL_MODE=primary-listens] bash standby-setup.sh join <bundle> <primary-wg-pubkey> [primary-public-ip]
 #                                                          tunnel, PostgreSQL 18 streaming replica, FreeRADIUS standby
 #   sudo bash standby-setup.sh mongo                       start the empty MongoDB member; then mongo-join.sh on the primary
 #   sudo bash standby-setup.sh status
-# primary-source-ip: address the primary's tunnel arrives from (its outbound NAT); default 43.227.186.101.
+# primary-public-ip: br-prod's public address (1:1 NAT, in and out); default $PRIMARY_PUBLIC_IP (151.158.118.179).
+#   standby-listens (default): only this address may reach UDP 51820 here. primary-listens: this host dials it.
+# Before this script: retire-stale.sh (old stack off) and collation-migrate.sh on the primary. Order: docs/runbooks/standby.md.
 set -Eeuo pipefail
 LOG_TAG=standby
 # shellcheck source=deploy/ubuntu/standby/common.sh
@@ -50,7 +52,8 @@ cmd_init() {
 Standby keys ready. On the primary (br-prod), in ~/isp-platform:
   sudo bash deploy/ubuntu/standby/primary-setup.sh $(cat "$STATE/wg.pub") <this-host-public-ip> $pub
 
-This host's address on its default route is $ip (use the public IP routers and br-prod reach, e.g. 154.49.142.251).
+This host's address on its default route is $ip (use the public IP routers and br-prod reach: $STANDBY_PUBLIC_IP).
+Add TUNNEL_MODE=primary-listens in front of that command if NetForChoice still blocks inbound UDP $WG_PORT here.
 EOF
 }
 
@@ -91,9 +94,11 @@ cmd_clean() {
 }
 
 cmd_join() {
-  local bundle="${1:-}" pkey="${2:-}" psrc="${3:-43.227.186.101}"
+  local bundle="${1:-}" pkey="${2:-}" psrc="${3:-$PRIMARY_PUBLIC_IP}" mode
   [[ -s $bundle ]] && valid_wg_key "$pkey" && valid_ipv4 "$psrc" \
-    || die "usage: $0 join <standby-bundle.tar.age> <primary-wg-pubkey> [primary-source-ip]"
+    || die "usage: $0 join <standby-bundle.tar.age> <primary-wg-pubkey> [primary-public-ip]"
+  mode="${TUNNEL_MODE:-$(tunnel_get TUNNEL_MODE)}"; mode="${mode:-standby-listens}"
+  valid_tunnel_mode "$mode" || die "TUNNEL_MODE must be standby-listens or primary-listens"
   [[ -s $STATE/age.key ]] || die "run '$0 init' first"
   [[ ! -s /etc/isp-radius/production.env || -e $STATE/unpacked ]] \
     || die "/etc/isp-radius exists from an earlier install: run '$0 clean' first"
@@ -106,13 +111,9 @@ cmd_join() {
   chown 999:999 /etc/isp-app/mongo.keyfile /etc/isp-app/mongo_root_pw
   chmod 0400 /etc/isp-app/mongo.keyfile /etc/isp-app/mongo_root_pw
 
-  log "WireGuard $STANDBY_WG ← $PRIMARY_WG (listening on UDP $WG_PORT, from $psrc)"
-  if ufw_active; then
-    ufw allow from "$psrc" to any port "$WG_PORT" proto udp comment "isp-standby wireguard" >/dev/null
-  fi
-  wg_up "$STANDBY_WG" "$PRIMARY_WG" "$pkey"
+  tunnel_apply standby "$STANDBY_WG" "$PRIMARY_WG" "$pkey" "$psrc" "$mode"
   set_role standby "$PRIMARY_WG"
-  wg_wait_peer "$PRIMARY_WG" || die "primary $PRIMARY_WG not reachable through the tunnel (did primary-setup.sh run? UDP $WG_PORT open?)"
+  wg_wait_peer "$PRIMARY_WG" || die "primary $PRIMARY_WG not reachable through the tunnel ($mode: did primary-setup.sh run with the same TUNNEL_MODE? UDP $WG_PORT open at the listening side's provider?)"
   log "tunnel up"
 
   log "PostgreSQL $PG_VER + FreeRADIUS (install.sh, standby role)"
@@ -183,5 +184,5 @@ case "$CMD" in
   join) cmd_join "$@" ;;
   mongo) cmd_mongo ;;
   status) cmd_status ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

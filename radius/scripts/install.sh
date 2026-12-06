@@ -91,6 +91,11 @@ instance_vars() {
 
 psql_su() { runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -q "$@"; }
 
+# New databases sort the same on every OS: PostgreSQL's builtin C.UTF-8 provider (17+), else libc C.UTF-8 (code-point
+# order). Existing databases are never changed here (deploy/ubuntu/standby/collation-migrate.sh does that once).
+if ((PG_VER >= 17)); then DB_LOCALE_OPTS=(--locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C.UTF-8)
+else DB_LOCALE_OPTS=(--locale=C.UTF-8); fi
+
 # ---------------------------------------------------------------- packages
 log "installing packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -279,8 +284,11 @@ END \$\$;
 ALTER ROLE $FR_ROLE PASSWORD '$PGPASSWORD' CONNECTION LIMIT 80;
 ALTER ROLE $APP_ROLE PASSWORD '$APP_DB_PASSWORD' CONNECTION LIMIT 40;
 SQL
-  runuser -u postgres -- psql -XtAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1 \
-    || runuser -u postgres -- createdb -E UTF8 -T template0 "$DB"
+  if ! runuser -u postgres -- psql -XtAc "SELECT 1 FROM pg_database WHERE datname='$DB'" | grep -q 1; then
+    runuser -u postgres -- createdb -E UTF8 -T template0 "${DB_LOCALE_OPTS[@]}" "$DB"
+  elif ((PG_VER >= 17)) && [[ "$(runuser -u postgres -- psql -XtAc "SELECT datlocprovider FROM pg_database WHERE datname='$DB'")" != b ]]; then
+    log "[$inst] WARNING: $DB uses the OS (libc) collation; move it to builtin C.UTF-8 before building a replica: deploy/ubuntu/standby/collation-migrate.sh"
+  fi
   psql_su -d "$DB" -c "REVOKE ALL ON DATABASE $DB FROM PUBLIC; GRANT CONNECT ON DATABASE $DB TO $FR_ROLE, $APP_ROLE;"
   psql_su -d "$DB" -c "SET client_min_messages = warning; CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
   for f in "$SRC_DIR"/sql/0*.sql; do

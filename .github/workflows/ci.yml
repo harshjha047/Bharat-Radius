@@ -121,6 +121,8 @@ jobs:
       - run: shellcheck -S warning radius/scripts/*.sh radius/tests/*.sh deploy/ubuntu/*.sh deploy/ubuntu/lab/*.sh deploy/ubuntu/backup/*.sh deploy/ubuntu/logs/*.sh deploy/ubuntu/disk/*.sh deploy/ubuntu/standby/*.sh
       - name: Disk guard levels
         run: bash deploy/ubuntu/disk/test-guard.sh
+      - name: Standby scripts (tunnel subnet, radius-ufw, retire-stale) against stand-ins
+        run: sudo bash deploy/ubuntu/standby/test-standby.sh
       - name: Caddy configs parse (edge, panel site, walled garden)
         run: |
           d=deploy/ubuntu
@@ -174,6 +176,30 @@ jobs:
         run: sudo INSTANCE=production DB_OUTAGE_TEST=1 bash radius/tests/e2e.sh
       - name: Load (regression guard; the real target is proven on the Ubuntu VPS, WP 1.9)
         run: sudo INSTANCE=staging USERS=20000 PARALLEL=200 TARGET=1000 bash radius/tests/load.sh
+      - name: Collation migration (libc → builtin C.UTF-8) on staging, then staging E2E again
+        if: matrix.pg == 18
+        run: |
+          q() { sudo -u postgres psql -XtA -v ON_ERROR_STOP=1 -d postgres -c "$1"; }
+          m() { sudo bash deploy/ubuntu/standby/collation-migrate.sh --instance staging "$@"; }
+          # Staging as br-prod has it today: same content, libc collation, a per-database role setting.
+          sudo /opt/isp-radius/scripts/frctl.sh staging stop
+          q "ALTER DATABASE radius_staging RENAME TO radius_staging_src"
+          q "CREATE DATABASE radius_staging TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C.UTF-8'"
+          sudo -u postgres sh -c 'pg_dump -Fc -d radius_staging_src | pg_restore --exit-on-error -d radius_staging'
+          q "REVOKE ALL ON DATABASE radius_staging FROM PUBLIC"
+          q "GRANT CONNECT ON DATABASE radius_staging TO fr_radius_staging, app_radius_staging"
+          q "ALTER ROLE app_radius_staging IN DATABASE radius_staging SET work_mem = '16MB'"
+          q "DROP DATABASE radius_staging_src"
+          sudo /opt/isp-radius/scripts/frctl.sh staging start
+          m
+          m --apply
+          [ "$(q "SELECT datlocprovider FROM pg_database WHERE datname = 'radius_staging'")" = b ]
+          [ "$(q "SELECT s.setconfig[1] FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+                  WHERE d.datname = 'radius_staging' AND s.setrole = 'app_radius_staging'::regrole")" = work_mem=16MB ]
+          m --apply | grep 'nothing to do'
+          sudo /opt/isp-radius/scripts/frctl.sh staging restart
+          sudo INSTANCE=staging bash radius/tests/e2e.sh
+          sudo FORCE=1 bash deploy/ubuntu/standby/collation-migrate.sh --instance staging --drop-old --apply
       - name: Logs on failure
         if: failure()
         run: |

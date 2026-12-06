@@ -43,7 +43,9 @@ ls /var/log/isp-archive/app/                        # isp-api, isp-workers, … 
 
 ## Adding a router (at its cutover)
 
-1. NetForChoice: inbound **UDP 514** open (once, for the server).
+1. Provider firewall: inbound **UDP 514** from the router open (once per server): br-prod (production,
+   151.158.118.179) at V-Connect; acs-prod (standby, 154.49.142.251) at NetForChoice only once it also collects logs
+   (HA Part 5).
 2. Allow the router: `sudo /opt/isp-logs/logs-allow.sh add <router public IP> <pop-name>` (list / remove the same way).
 3. On the router: edit the top of `mikrotik/logging.rsc` (`syslogIp`, `srcAddress`, `natLog`), upload, `/import file-name=logging.rsc`.
    It sends PPP, account, system, warning/error logs, and with `natLog true` turns on `log=yes log-prefix=ISPNAT` on the router's existing srcnat masquerade/src-nat rules. Rollback: `/import remove.rsc`.
