@@ -3,9 +3,10 @@
 # that fall back to 154.49.142.251 and the old workers cannot act on live customers with stale data:
 #   sudo bash deploy/ubuntu/standby/retire-stale.sh                  dry run: shows what would stop, changes nothing
 #   sudo bash deploy/ubuntu/standby/retire-stale.sh --apply          stop + disable
-#   sudo bash deploy/ubuntu/standby/retire-stale.sh --apply --include-staging   also freeradius-staging
+#   sudo bash deploy/ubuntu/standby/retire-stale.sh --apply --include-staging   also freeradius-staging and its timers
 # Stops and disables (restart policy "no", so a reboot or Docker restart does not bring them back): containers
-# isp-api, isp-workers, isp-web; systemd unit freeradius. Nothing else: GenieACS (acs-*), isp-walled-garden,
+# isp-api, isp-workers, isp-web; systemd units freeradius, isp-radius-{nas-watch,events,stale,partitions}@production.timer
+# and isp-radius-probe.timer (staging ones only with --include-staging). Nothing else: GenieACS (acs-*), isp-walled-garden,
 # monitoring, isp-mongo and the old PostgreSQL stay as they are (standby-setup.sh clean removes the old data later).
 # Check routers' /radius lists for 154.49.142.251 first (task 1.1). Rollback commands are printed and saved.
 set -Eeuo pipefail
@@ -19,12 +20,15 @@ for a in "$@"; do
   case "$a" in
     --apply) APPLY=1 ;;
     --include-staging) STAGING=1 ;;
-    -h | --help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,11p' "$0"; exit 0 ;;
     *) die "unknown argument '$a' (see --help)" ;;
   esac
 done
 CONTAINERS=(isp-api isp-workers isp-web)
-UNITS=(freeradius); ((STAGING)) && UNITS+=(freeradius-staging)
+# The RADIUS housekeeping timers go with FreeRADIUS: the probe would hit a stopped server every minute and the old
+# monitoring would send RADIUS-down alerts; the others work on the stale database.
+mapfile -t UNITS < <(echo freeradius; radius_timers production)
+if ((STAGING)); then mapfile -t -O "${#UNITS[@]}" UNITS < <(echo freeradius-staging; radius_timers staging); fi
 # Never stopped here, whatever the lists above say.
 PROTECTED='^(acs-.*|isp-walled-garden|isp-prometheus|isp-alertmanager|isp-grafana|isp-blackbox|isp-mongo|edge-caddy)$'
 EXPECT_HOST="${EXPECT_HOST:-acs-prod}"
@@ -58,7 +62,7 @@ for u in "${UNITS[@]}"; do
   if [[ $active == active || $enabled == enabled ]]; then act="disable --now"; todo_u+=("$u"); else act="none"; fi
   printf '  %-22s %-10s %-16s %s\n' "$u" "${active:-unknown}" "${enabled:-unknown}" "$act"
 done
-((STAGING)) || echo "  freeradius-staging     $(systemctl is-active freeradius-staging 2>/dev/null || true) (left alone; --include-staging to stop)"
+((STAGING)) || echo "  freeradius-staging and isp-radius-*@staging.timer: left alone (CHR lab; --include-staging to stop)"
 echo "Kept running (not touched):"
 docker ps --format '{{.Names}}' | grep -vxF -f <(printf '%s\n' "${CONTAINERS[@]}") | sort | sed 's/^/  /' || true
 

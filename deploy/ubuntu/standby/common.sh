@@ -147,6 +147,41 @@ set_role() {
 
 role() { sed -n 's/^ROLE=//p' "$ROLE_FILE" 2>/dev/null; }
 
+# Housekeeping timers that write to the RADIUS database. Their jobs run as the postgres superuser (maint.sh,
+# log-events.sh, probe.sh), which ignores CONNECTION LIMIT, so they must be stopped, not just blocked.
+radius_timers() { # <instance>
+  local t
+  for t in nas-watch events stale partitions; do echo "isp-radius-$t@$1.timer"; done
+  [[ $1 != production ]] || echo isp-radius-probe.timer
+}
+
+# timers_stop <timer>...: stop the active ones (remembered in STOPPED_TIMERS), then wait up to TIMER_WAIT_SECS
+# (60) for every matching .service to finish. Returns 1 on timeout; the caller restarts them (timers_start).
+STOPPED_TIMERS=()
+timers_stop() {
+  local t svc st deadline
+  for t in "$@"; do
+    systemctl is-active -q "$t" 2>/dev/null || continue
+    systemctl stop "$t"; STOPPED_TIMERS+=("$t"); log "stopped $t"
+  done
+  deadline=$((SECONDS + ${TIMER_WAIT_SECS:-60}))
+  for t in "$@"; do
+    svc="${t%.timer}.service"
+    while :; do
+      st="$(systemctl is-active "$svc" 2>/dev/null || true)"
+      [[ $st == active || $st == activating || $st == deactivating || $st == reloading ]] || break
+      ((SECONDS < deadline)) || { log "$svc still $st after ${TIMER_WAIT_SECS:-60} s"; return 1; }
+      sleep 1
+    done
+  done
+}
+
+timers_start() {
+  local t
+  for t in "${STOPPED_TIMERS[@]}"; do systemctl start "$t" && log "started $t"; done
+  STOPPED_TIMERS=()
+}
+
 # set_kv <file> <key> <value>: replace or append KEY=value.
 set_kv() {
   local f=$1 k=$2 v=$3

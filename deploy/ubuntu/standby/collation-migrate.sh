@@ -7,11 +7,12 @@
 #   sudo bash deploy/ubuntu/standby/collation-migrate.sh --rollback [--apply]   put the old database back
 #   sudo bash deploy/ubuntu/standby/collation-migrate.sh --drop-old [--apply]   drop <db>_old (after 7 days)
 #   --instance staging   radius_staging instead of radius (default production)
-# --apply: preflight (PostgreSQL >= 17, disk, C.UTF-8, no replica attached) → record per-database settings → stop
-# FreeRADIUS (+ isp-workers) and block new connections → count rows → pg_dump → CREATE DATABASE <db>_new (builtin
-# C.UTF-8, template0) → pg_restore → re-apply owner, grants, ALTER DATABASE/ROLE … IN DATABASE settings
-# (pg_db_role_setting: pg_dump does not carry them) → compare row counts, functions, indexes → swap names
-# (<db> → <db>_old, <db>_new → <db>) → login test as the FreeRADIUS and app roles → start FreeRADIUS (+ workers).
+# --apply: preflight (PostgreSQL >= 17, disk, C.UTF-8, no replica attached) → stop the isp-radius-* housekeeping
+# timers (wait for running jobs), FreeRADIUS and isp-workers; block new connections → count rows → pg_dump →
+# CREATE DATABASE <db>_new (builtin C.UTF-8, template0) → pg_restore → re-apply owner, grants, ALTER DATABASE/ROLE …
+# IN DATABASE settings (pg_db_role_setting: pg_dump does not carry them) → compare row counts, functions, indexes →
+# ANALYZE → swap names (<db> → <db>_old, <db>_new → <db>) → login test as the FreeRADIUS and app roles → start
+# exactly what was stopped.
 # Any failure before the swap leaves <db> untouched and restarts what was stopped; a failed login test swaps back.
 # Idempotent: a database already on the builtin provider is left alone; a second migration is refused while <db>_old
 # exists. Sessions on the routers stay up; logins and accounting pause while FreeRADIUS is stopped.
@@ -46,6 +47,29 @@ KEEP_DAYS=7
 TS="$(date +%Y%m%d-%H%M%S)"
 PG_RUN=(runuser -u postgres --)
 
+# ------------------------------------------------------------------ services
+# Writers to stop: FreeRADIUS, isp-workers, and the housekeeping timers (they write as postgres, which ignores
+# CONNECTION LIMIT 0, so a write could land in the old database after pg_dump).
+WORKERS_STOPPED=0; FR_STOPPED=0
+fr_stop() {
+  # shellcheck disable=SC2046
+  if ! timers_stop $(radius_timers "$INSTANCE"); then
+    timers_start
+    die "a housekeeping job did not finish within ${TIMER_WAIT_SECS:-60} s: nothing changed, timers restarted; retry in a minute"
+  fi
+  if systemctl is-active -q "$SERVICE" 2>/dev/null; then systemctl stop "$SERVICE"; FR_STOPPED=1; log "stopped $SERVICE"; fi
+  if command -v docker >/dev/null && [[ "$(docker inspect -f '{{.State.Running}}' isp-workers 2>/dev/null)" == true ]]; then
+    docker stop isp-workers >/dev/null; WORKERS_STOPPED=1; log "stopped isp-workers (outbox retries what it missed)"
+  fi
+}
+fr_start() {
+  if ((FR_STOPPED)); then systemctl start "$SERVICE" && log "started $SERVICE"; FR_STOPPED=0; fi
+  if ((WORKERS_STOPPED)); then docker start isp-workers >/dev/null && log "started isp-workers"; WORKERS_STOPPED=0; fi
+  timers_start
+}
+# Tests source the script up to here to exercise fr_stop / fr_start with stand-ins.
+[[ ${COLLATION_SOURCE_ONLY:-0} != 1 ]] || return 0
+
 need_root
 
 q() { "${PG_RUN[@]}" psql -XtA -v ON_ERROR_STOP=1 -d "${2:-postgres}" -c "$1"; }
@@ -63,18 +87,6 @@ size_bytes() { q "SELECT pg_database_size('$1')"; }
 free_bytes() { df -PB1 "$1" | awk 'NR == 2 {print $4}'; }
 human() { numfmt --to=iec "$1" 2>/dev/null || echo "$1 B"; }
 
-# ------------------------------------------------------------------ services
-WORKERS_STOPPED=0; FR_STOPPED=0
-fr_stop() {
-  if systemctl is-active -q "$SERVICE" 2>/dev/null; then systemctl stop "$SERVICE"; FR_STOPPED=1; log "stopped $SERVICE"; fi
-  if command -v docker >/dev/null && [[ "$(docker inspect -f '{{.State.Running}}' isp-workers 2>/dev/null)" == true ]]; then
-    docker stop isp-workers >/dev/null; WORKERS_STOPPED=1; log "stopped isp-workers (outbox retries what it missed)"
-  fi
-}
-fr_start() {
-  if ((FR_STOPPED)); then systemctl start "$SERVICE" && log "started $SERVICE"; FR_STOPPED=0; fi
-  if ((WORKERS_STOPPED)); then docker start isp-workers >/dev/null && log "started isp-workers"; WORKERS_STOPPED=0; fi
-}
 block_connections() { # <db> <limit>
   q "ALTER DATABASE \"$1\" CONNECTION LIMIT $2" >/dev/null
   q "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = '$1' AND pid <> pg_backend_pid()" >/dev/null
@@ -191,7 +203,8 @@ migrate() {
   echo "  now: provider $(provider "$DB") ($(q "SELECT datcollate FROM pg_database WHERE datname = '$DB'")), $(q "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DB'") connection(s)"
   echo "  settings to carry over:"
   settings_report | sed 's/^/    /'
-  echo "  stop $SERVICE and isp-workers, dump to $DUMP_DIR/collation-$DB-$TS.pgdump, restore into $NEW (builtin C.UTF-8),"
+  echo "  housekeeping timers: $(radius_timers "$INSTANCE" | tr '\n' ' ')"
+  echo "  stop those timers, $SERVICE and isp-workers, dump to $DUMP_DIR/collation-$DB-$TS.pgdump, restore into $NEW (builtin C.UTF-8),"
   echo "  verify, rename $DB → $OLD and $NEW → $DB, login test, start $SERVICE. $OLD is kept $KEEP_DAYS days."
   if db_exists "$NEW"; then echo "  $NEW exists (an interrupted earlier run): it is dropped first"; fi
   if ((!APPLY)); then echo; log "dry run: nothing changed. Rerun with --apply in a quiet hour."; exit 0; fi
@@ -225,6 +238,8 @@ migrate() {
   [[ "$(db_settings_sql "$DB" x)" == "$(db_settings_sql "$NEW" x)" ]] || { log "settings differ after re-apply"; false; }
   [[ "$(q 'SELECT radius_nas_hash()' "$DB")" == "$(q 'SELECT radius_nas_hash()' "$NEW")" ]]
   log "rows: $(wc -l <<<"$after") tables match; $(objects "$NEW" | tr '\n' ' ')"
+  log "ANALYZE $NEW (planner statistics are not in the dump)"
+  q "ANALYZE" "$NEW" >/dev/null
 
   log "swapping: $DB → $OLD, $NEW → $DB"
   q "ALTER DATABASE \"$DB\" RENAME TO \"$OLD\"" >/dev/null
@@ -233,6 +248,7 @@ migrate() {
   q "ALTER DATABASE \"$DB\" CONNECTION LIMIT $OLD_LIMIT" >/dev/null
   q "COMMENT ON DATABASE \"$OLD\" IS 'collation-migrate $TS: libc original, drop after $(date -d "+$KEEP_DAYS days" +%F)'" >/dev/null
   printf '%s (dump %s)\n' "$TS" "$dump" >"$WORK_DIR/$DB.done"
+  echo "$OLD_LIMIT" >"$WORK_DIR/$DB.limit"
   trap - ERR
 
   if ! login_test "$ETC_DIR/$INSTANCE.env" PGPASSWORD "$FR_ROLE" \
@@ -243,7 +259,7 @@ migrate() {
     q "ALTER DATABASE \"$OLD\" RENAME TO \"$DB\"" >/dev/null
     q "ALTER DATABASE \"$DB\" CONNECTION LIMIT $OLD_LIMIT" >/dev/null
     q "COMMENT ON DATABASE \"$DB\" IS NULL" >/dev/null
-    rm -f "$WORK_DIR/$DB.done"
+    rm -f "$WORK_DIR/$DB.done" "$WORK_DIR/$DB.limit"
     fr_start
     die "rolled back; the new copy is kept as ${DB}_failed_$TS for inspection"
   fi
@@ -266,9 +282,12 @@ EOF
 # ------------------------------------------------------------------ rollback / drop-old
 rollback() {
   db_exists "$OLD" || die "$OLD does not exist: nothing to roll back to"
+  local limit; limit="$(cat "$WORK_DIR/$DB.limit" 2>/dev/null || echo -1)"
+  [[ $limit =~ ^-?[0-9]+$ ]] || limit=-1
   [[ "$(q 'SELECT count(*) FROM pg_stat_replication')" == 0 ]] \
     || log "WARNING: a replica is attached; it follows the rename (physical replication)"
-  echo "Rollback plan: stop $SERVICE, rename $DB → ${DB}_rolledback_$TS, $OLD → $DB, start $SERVICE."
+  echo "Rollback plan: stop $SERVICE, isp-workers and the housekeeping timers, rename $DB → ${DB}_rolledback_$TS,"
+  echo "  $OLD → $DB (connection limit $limit, as before the migration), start what was stopped."
   echo "Rows written to $DB since the migration (accounting, auth log) stay only in ${DB}_rolledback_$TS."
   ((APPLY)) || { log "dry run: rerun with --rollback --apply"; exit 0; }
   trap 'fr_start; die "rollback failed at line $LINENO: $BASH_COMMAND"' ERR
@@ -276,9 +295,9 @@ rollback() {
   block_connections "$DB" 0
   q "ALTER DATABASE \"$DB\" RENAME TO \"${DB}_rolledback_$TS\"" >/dev/null
   q "ALTER DATABASE \"$OLD\" RENAME TO \"$DB\"" >/dev/null
-  q "ALTER DATABASE \"$DB\" CONNECTION LIMIT -1" >/dev/null
+  q "ALTER DATABASE \"$DB\" CONNECTION LIMIT $limit" >/dev/null
   q "COMMENT ON DATABASE \"$DB\" IS NULL" >/dev/null
-  rm -f "$WORK_DIR/$DB.done"
+  rm -f "$WORK_DIR/$DB.done" "$WORK_DIR/$DB.limit"
   fr_start
   log "rolled back: $DB is the libc original again; the builtin copy is ${DB}_rolledback_$TS (drop it when done)"
 }
