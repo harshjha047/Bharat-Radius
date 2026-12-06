@@ -1,10 +1,14 @@
 import { Badge } from '@/components/ui/badge';
 import type { Reseller, Subscriber } from '@/lib/queries';
 
+/** `online` overrides `s.nas.online` (list rows carry it; the detail page passes the device lookup). */
 export function SubscriberState({
   s,
+  online,
 }: {
-  s: Pick<Subscriber, 'status' | 'radiusState' | 'suspendReason' | 'planId'>;
+  s: Pick<Subscriber, 'status' | 'radiusState' | 'suspendReason' | 'planId'> &
+    Partial<Pick<Subscriber, 'nas'>>;
+  online?: boolean;
 }) {
   if (s.status === 'suspended')
     return (
@@ -22,6 +26,12 @@ export function SubscriberState({
       </Badge>
     );
   if (s.radiusState === 'fup') return <Badge tone="info">FUP speed</Badge>;
+  if (online ?? s.nas?.online)
+    return (
+      <Badge tone="success" title={s.nas?.name ?? s.nas?.ip ?? 'Live session'}>
+        Online
+      </Badge>
+    );
   return <Badge tone="success">Active</Badge>;
 }
 
