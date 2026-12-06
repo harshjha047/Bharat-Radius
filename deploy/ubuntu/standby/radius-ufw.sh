@@ -6,6 +6,8 @@
 #              sudo bash deploy/ubuntu/standby/radius-ufw.sh --nas-file nas.txt --apply
 #              sudo bash deploy/ubuntu/standby/radius-ufw.sh [--apply]   after join: reads the live replica's nas table
 #   --instance staging   ports 11812,11813 and radius_staging (default production: 1812,1813, radius)
+#   --keep-file <path>   extra hand-added entries ("<ip> <name>"), e.g. the copy of production.allow saved before
+#                        standby-setup.sh clean (which deletes /etc/isp-radius); db-* lines in it are ignored
 # Managed rules = ufw rules on this instance's RADIUS ports whose comment starts with "isp-radius" (nas-allow.sh
 # format "isp-radius <instance>: <name>", older bare "isp-radius ..." too). --apply adds missing routers first, then
 # deletes managed rules for addresses no longer listed; other rules (pg, wireguard, syslog, hand-made) are never touched.
@@ -17,14 +19,15 @@ LOG_TAG=radius-ufw
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 trap 'die "failed at line $LINENO: $BASH_COMMAND"' ERR
 
-INSTANCE=production; MODE=report; NAS_FILE=""
+INSTANCE=production; MODE=report; NAS_FILE=""; KEEP_FILE=""
 while (($#)); do
   case "$1" in
     --apply) MODE=apply ;;
     --export) MODE="export" ;;
     --nas-file) NAS_FILE="${2:-}"; shift ;;
+    --keep-file) KEEP_FILE="${2:-}"; shift ;;
     --instance) INSTANCE="${2:-}"; shift ;;
-    -h | --help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "unknown argument '$1' (see --help)" ;;
   esac
   shift
@@ -61,8 +64,15 @@ else
     || die "the local nas table is not a live replica (stale data before join): export on br-prod and pass --nas-file"
   nas_rows >"$WANT"
 fi
-# Hand-added entries (not db-*) from the instance's allow file stay allowed.
-[[ -s $ALLOW_FILE ]] && awk '$2 !~ /^db-/ && $1 !~ /^#/ && NF' "$ALLOW_FILE" >>"$WANT"
+# Hand-added entries (not db-*) from the instance's allow file and --keep-file stay allowed.
+HAND="$(mktemp)"; trap 'rm -f "$WANT" "$HAND"' EXIT
+[[ -s $ALLOW_FILE ]] && awk '$2 !~ /^db-/ && $1 !~ /^#/ && NF' "$ALLOW_FILE" >>"$HAND"
+if [[ -n $KEEP_FILE ]]; then
+  [[ -r $KEEP_FILE ]] || die "--keep-file $KEEP_FILE not readable"
+  awk '$2 !~ /^db-/ && $1 !~ /^#/ && NF' "$KEEP_FILE" >>"$HAND"
+fi
+awk '!seen[$1]++' "$HAND" >"$HAND.u" && mv "$HAND.u" "$HAND"
+cat "$HAND" >>"$WANT"
 
 command -v ufw >/dev/null || die "ufw not installed"
 ufw status | grep -q "Status: active" || die "ufw is not active: nothing to compare"
@@ -132,10 +142,10 @@ done < <(plan | grep '^DEL ')
 
 if [[ -f $ALLOW_FILE ]]; then
   tmp="$(mktemp)"
-  { awk '$2 !~ /^db-/' "$ALLOW_FILE"; grep '^OK \|^ADD ' <<<"$P" | awk '$3 ~ /^db-/ {print $2, $3}'; } >"$tmp"
+  { grep -E '^\s*#' "$ALLOW_FILE" || true; cat "$HAND"; grep '^OK \|^ADD ' <<<"$P" | awk '$3 ~ /^db-/ {print $2, $3}'; } >"$tmp"
   cmp -s "$tmp" "$ALLOW_FILE" || install -m 0644 "$tmp" "$ALLOW_FILE"
   rm -f "$tmp"
-  log "$ALLOW_FILE updated (db-* entries), so nas-allow.sh apply keeps the same rules"
+  log "$ALLOW_FILE updated (hand-added + db-* entries), so nas-allow.sh apply keeps the same rules"
 fi
 P="$(plan)"
 if grep -q '^ADD \|^DEL ' <<<"$P"; then die "still out of sync after apply:"$'\n'"$P"; fi

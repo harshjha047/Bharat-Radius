@@ -63,14 +63,18 @@ sudo bash deploy/ubuntu/standby/retire-stale.sh            # shows what stops an
 sudo bash deploy/ubuntu/standby/retire-stale.sh --apply
 ```
 
-Stops and disables containers `isp-api`, `isp-workers`, `isp-web` (restart policy `no`) and unit `freeradius`.
+Stops and disables containers `isp-api`, `isp-workers`, `isp-web` (restart policy `no`), unit `freeradius` and the
+RADIUS timers `isp-radius-{nas-watch,events,stale,partitions}@production.timer` and `isp-radius-probe.timer` (the probe
+would otherwise hit the stopped FreeRADIUS every minute and the old monitoring would send RADIUS-down alerts).
 Never touches GenieACS (`acs-*`), `isp-walled-garden`, monitoring, `isp-mongo` or PostgreSQL; `freeradius-staging`
-(CHR lab) only with `--include-staging`. Refuses on any host not named `acs-prod` and on a host that already joined.
+and its `@staging` timers (CHR lab) only with `--include-staging`. Refuses on any host not named `acs-prod` and on a
+host that already joined.
 
 Verify: `docker ps --format '{{.Names}}'` shows only `acs-*`, `isp-walled-garden`, monitoring, `isp-mongo`;
-`systemctl is-active freeradius` → `inactive`.
+`systemctl is-active freeradius` → `inactive`; `systemctl list-timers 'isp-radius-*'` shows no `@production` timer.
 Rollback: the commands printed at the end (also in `/etc/isp-standby/retire-stale.<time>.env`), e.g.
-`docker update --restart=unless-stopped isp-api && docker start isp-api`, `systemctl enable --now freeradius`.
+`docker update --restart=unless-stopped isp-api && docker start isp-api`, `systemctl enable --now freeradius`,
+`systemctl enable --now isp-radius-probe.timer`.
 
 ### 2. br-prod — collation migration (before any replica exists)
 
@@ -79,9 +83,10 @@ sudo bash deploy/ubuntu/standby/collation-migrate.sh            # preflight + pl
 sudo bash deploy/ubuntu/standby/collation-migrate.sh --apply    # quiet hour
 ```
 
-See [Collation migration](#collation-migration) below. Verify: `sudo -u postgres psql -XtAc "SELECT datname,
+See [Collation migration](#collation-migration) below: silence Alertmanager first. Verify: `sudo -u postgres psql -XtAc "SELECT datname,
 datlocprovider, datlocale FROM pg_database WHERE datname LIKE 'radius%'"` → `radius|b|C.UTF-8`, `radius_old|c|`;
-`sudo /opt/isp-radius/scripts/probe.sh run` passes; new rows in `radacct` within 5 min.
+`sudo /opt/isp-radius/scripts/probe.sh run` passes; new rows in `radacct` within 5 min;
+`systemctl list-timers 'isp-radius-*'` shows the timers scheduled again.
 Rollback: `sudo bash deploy/ubuntu/standby/collation-migrate.sh --rollback --apply`.
 
 ### 3. acs-prod — keys and packages
@@ -109,7 +114,14 @@ Rollback: `systemctl disable --now wg-quick@isp-wg`; `SELECT pg_drop_replication
 
 ### 6. acs-prod — remove the old isp-platform data
 
-`sudo CONFIRM=yes bash deploy/ubuntu/standby/standby-setup.sh clean` (final backup in
+`clean` deletes `/etc/isp-*`, including `/etc/isp-radius/production.allow` with hand-added RADIUS allow entries (e.g.
+`103.170.81.119 owner-test`). Save them first; step 10 puts them back:
+
+```bash
+sudo awk '$2 !~ /^db-/ && $1 !~ /^#/ && NF' /etc/isp-radius/production.allow | tee ~/production.allow.keep
+```
+
+Then: `sudo CONFIRM=yes bash deploy/ubuntu/standby/standby-setup.sh clean` (final backup in
 `/var/backups/isp-standby-clean/`; other Docker projects such as GenieACS are not touched).
 Verify: `pg_lsclusters` empty; `docker ps` shows `acs-*` only (plus monitoring if separate).
 Rollback: restore from `/var/backups/isp-standby-clean/<time>/` (`pg_dumpall.sql.gz`, `mongo.archive.gz`, `etc.tgz`).
@@ -149,16 +161,21 @@ stop mongo`.
 
 ### 10. acs-prod — RADIUS firewall = current routers
 
-After `join` the replica's `nas` table is current, so:
+After `join` the replica's `nas` table is current. Report first, check that the hand-added entries saved before
+step 6 show as `ADD` (or `OK`), then apply:
 
 ```bash
-sudo bash deploy/ubuntu/standby/radius-ufw.sh             # report; exit 1 = out of sync
-sudo bash deploy/ubuntu/standby/radius-ufw.sh --apply
+sudo bash deploy/ubuntu/standby/radius-ufw.sh --keep-file ~/production.allow.keep            # report; exit 1 = out of sync
+sudo bash deploy/ubuntu/standby/radius-ufw.sh --keep-file ~/production.allow.keep --apply
 ```
+
+`--keep-file` entries are allowed and written back to `/etc/isp-radius/production.allow`, so later
+`nas-allow.sh` runs keep them. Without it, a hand entry missing from `production.allow` would be reported as `DEL`.
 
 Before `join` (stale local data), export the list on br-prod and pass it:
 `sudo bash deploy/ubuntu/standby/radius-ufw.sh --export > nas.txt` (br-prod), copy, then
-`sudo bash deploy/ubuntu/standby/radius-ufw.sh --nas-file nas.txt [--apply]` (acs-prod).
+`sudo bash deploy/ubuntu/standby/radius-ufw.sh --nas-file nas.txt --keep-file ~/production.allow.keep [--apply]`
+(acs-prod).
 Only rules on UDP 1812,1813 with an `isp-radius` comment are managed (added first, stale ones removed after); pg,
 WireGuard, syslog and hand-made rules are never touched. Hand-added entries in `/etc/isp-radius/production.allow` stay.
 Verify: report exits 0 and lists Bharta Nas, Boss Net, City broadband, extrem, The IndiaNet as `OK`.
@@ -202,22 +219,39 @@ time, on the primary, before `primary-setup.sh` (it refuses while a replica or r
 created by `install.sh` already use builtin `C.UTF-8` (PostgreSQL 17+).
 
 What `--apply` does: preflight (PostgreSQL ≥ 17, `C.UTF-8` OS locale, free disk ≥ 3 × database + 1 GB, no replica) →
-stop FreeRADIUS and `isp-workers`, block new connections → count rows per table → `pg_dump` to
+stop the active `isp-radius-{nas-watch,events,stale,partitions}@<instance>.timer` (and `isp-radius-probe.timer` for
+production) and wait up to 60 s for their running jobs — they write as the `postgres` superuser, which a connection
+limit does not stop; if a job does not finish, the script restarts the timers and stops before any change → stop
+FreeRADIUS and `isp-workers`, block new connections → count rows per table → `pg_dump` to
 `/var/backups/isp-radius/collation-radius-<time>.pgdump` → `CREATE DATABASE radius_new` (builtin `C.UTF-8`,
 `template0`) → `pg_restore` → re-apply owner, grants and per-database settings (`ALTER DATABASE … SET`,
 `ALTER ROLE … IN DATABASE … SET` from `pg_db_role_setting`; `pg_dump` carries none of them; the role-wide
 `app.pw_key` of `fr_radius` is unaffected) → compare row counts, functions, indexes, constraints, `radius_nas_hash()`
-→ rename `radius` → `radius_old`, `radius_new` → `radius` → log in as `fr_radius` (`radius_pw_key()`) and
-`app_radius` → start FreeRADIUS and workers.
+→ `ANALYZE` the new database (planner statistics are not in a dump) → rename `radius` → `radius_old`,
+`radius_new` → `radius` (the original connection limit is kept and recorded for rollback) → log in as `fr_radius`
+(`radius_pw_key()`) and `app_radius` → start FreeRADIUS, workers and exactly the timers that were running.
 
 Any failure before the rename leaves `radius` untouched and restarts what was stopped. A failed login test renames
 back (new copy kept as `radius_failed_<time>`). A second run does nothing (already builtin); it refuses while
 `radius_old` exists next to a non-builtin `radius`.
 
-Effect: `ORDER BY` on text is code-point order (capitals before lowercase) in SQL; the panel sorts in the API.
+**Behaviour change:** after the migration, `ORDER BY` on text in PostgreSQL is code-point order: all capitals before
+lowercase (`Zeta` before `alpha`), and accented letters after `z`. Equality, `LIKE`, unique indexes and logins are
+unaffected; only sort order changes. Check any panel list or report that is sorted by SQL on names (usernames, NAS
+names); sort case-insensitively in the API (or `ORDER BY lower(name)`) where users expect alphabetical order.
+
+**Alerts during the window:** FreeRADIUS is down for about 1–3 minutes, so `RadiusDown`, `RadiusLoginProbeFailing`
+and related alerts can fire. Silence them for the window before `--apply`:
 
 ```bash
-sudo bash deploy/ubuntu/standby/collation-migrate.sh --rollback [--apply]   # put radius_old back (writes since are kept aside)
+docker exec isp-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 silence add \
+  alertname=~'Radius.*|AppHealthFailing|OutboxErrors' --duration=20m --comment='collation migration'
+docker exec isp-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 silence query   # note the ID
+# afterwards, if done early: … silence expire <ID>
+```
+
+```bash
+sudo bash deploy/ubuntu/standby/collation-migrate.sh --rollback [--apply]   # put radius_old back with its connection limit (writes since are kept aside)
 sudo bash deploy/ubuntu/standby/collation-migrate.sh --drop-old [--apply]   # after 7 days
 ```
 
