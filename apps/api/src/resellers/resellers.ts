@@ -18,6 +18,7 @@ import {
   wallets,
   createResellerWallet,
   type MongoHandle,
+  type NasDeviceDoc,
   type ResellerDoc,
   type SubscriberDoc,
   type UserDoc,
@@ -32,6 +33,7 @@ import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { passwordSchema } from '../auth/passwords.js';
 import { SessionUsers } from '../auth/session-users.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import {
@@ -209,6 +211,7 @@ export class ResellersService {
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(SessionUsers) private readonly sessions: SessionUsers,
     @Inject(UsersService) private readonly users: UsersService,
+    @Inject(SessionsService) private readonly branches: SessionsService,
   ) {}
 
   private db(ctx: AuthContext) {
@@ -599,6 +602,14 @@ export class ResellersService {
           { $set: { ancestors: [...ancestors, r._id], updatedAt: now, updatedBy: actor } },
           { session },
         );
+        // Routers keep the owner's ancestors (not the owner): the new parents see them, the old ones stop.
+        await this.mongo.db
+          .collection<NasDeviceDoc>('nas_devices')
+          .updateMany(
+            { tenantId: target.tenantId, resellerId: r._id },
+            { $set: { ancestors, updatedAt: now, updatedBy: actor } },
+            { session },
+          );
         const parentWallet = isTarget
           ? await wallets(this.mongo.db).findOne({ ownerId: parentId ?? target.tenantId }, { session })
           : null;
@@ -618,6 +629,8 @@ export class ResellersService {
     });
     noteChange({ before: cur, after: moved, entityId: id });
     await this.invalidateBranchSessions(ctx, id);
+    // Old and new parents' cached customers and routers (live sessions, router visibility) are stale now.
+    this.branches.forgetBranches();
     return this.detail(ctx, moved);
   }
 

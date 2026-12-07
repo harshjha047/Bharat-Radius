@@ -10,13 +10,15 @@ import {
   Play,
   Plus,
   ScrollText,
+  Search,
   SquareTerminal,
   Trash2,
   TriangleAlert,
   Unplug,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { RouterForm } from '@/components/router-form';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
@@ -24,10 +26,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/dropdown';
 import { ConfirmDialog, ErrorState, PageHeader, SecretBox } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
+import { useDebounced } from '@/hooks/use-debounced';
 import { api, unwrap } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import type { Nas } from '@/lib/queries';
@@ -76,19 +80,28 @@ export default function RoutersPage() {
   const [setup, setSetup] = useState<Setup>(null);
   const [removing, setRemoving] = useState<Nas | null>(null);
   const [filter, setFilter] = useState<'all' | 'setup'>('all');
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q.trim(), 300);
 
   const mounted = useRef(0);
   useEffect(() => {
     mounted.current = Date.now();
   }, []);
   const list = useQuery({
-    queryKey: ['nas', 'all', filter],
+    queryKey: ['nas', 'all', filter, dq],
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/nas', {
-          params: { query: { limit: 200, ...(filter === 'setup' ? { needsSetup: 'true' as const } : {}) } },
+          params: {
+            query: {
+              limit: 200,
+              ...(filter === 'setup' ? { needsSetup: 'true' as const } : {}),
+              ...(dq ? { q: dq } : {}),
+            },
+          },
         }),
       ),
+    placeholderData: (prev) => prev,
     // "Syncing" until the worker has written it to RADIUS (~1 s). A running setup attempt is checked every 15 s for
     // at most 20 minutes after the page opened (the setup dialog follows its own attempt closely) (F6).
     refetchInterval: (q) =>
@@ -99,6 +112,17 @@ export default function RoutersPage() {
           ? 15_000
           : false,
   });
+  // Online per router, from the summary every Sessions view shares (resellers: only their customers).
+  const summary = useQuery({
+    queryKey: ['sessions', 'summary'],
+    queryFn: () => unwrap(api.GET('/api/v1/sessions/summary')),
+    enabled: can('sessions.read'),
+    refetchInterval: 30_000,
+  });
+  const onlineByIp = useMemo(
+    () => new Map(summary.data?.byNas.map((x) => [x.nasIp, x.online]) ?? []),
+    [summary.data],
+  );
   const target = useQuery({
     queryKey: ['radius-target'],
     queryFn: () => unwrap(api.GET('/api/v1/nas/radius-target')),
@@ -176,12 +200,28 @@ export default function RoutersPage() {
             </span>
           </p>
         ) : null}
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | 'setup')}>
-          <SegmentedList aria-label="Show routers">
-            <SegmentedTrigger value="all">All</SegmentedTrigger>
-            <SegmentedTrigger value="setup">Needs setup</SegmentedTrigger>
-          </SegmentedList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={filter} onValueChange={(v) => setFilter(v as 'all' | 'setup')}>
+            <SegmentedList aria-label="Show routers">
+              <SegmentedTrigger value="all">All</SegmentedTrigger>
+              <SegmentedTrigger value="setup">Needs setup</SegmentedTrigger>
+            </SegmentedList>
+          </Tabs>
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              aria-label="Search routers"
+              placeholder="Name, IP or POP (starts with)"
+              className="pl-9"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+        </div>
       </div>
       {list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -223,6 +263,27 @@ export default function RoutersPage() {
             },
             { key: 'ip', header: 'IP', cell: (n) => <span className="font-mono text-xs">{n.ip}</span> },
             { key: 'pop', header: 'POP', cell: (n) => n.location.popName ?? '—', hideOnMobile: true },
+            ...(can('sessions.read')
+              ? [
+                  {
+                    key: 'online',
+                    header: 'Online',
+                    cell: (n: Nas) =>
+                      summary.data ? (
+                        <Link
+                          href={`/admin/sessions?nas=${encodeURIComponent(n.ip)}`}
+                          className="tabular-nums underline-offset-2 hover:underline"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`${onlineByIp.get(n.ip) ?? 0} online on ${n.name}`}
+                        >
+                          {onlineByIp.get(n.ip) ?? 0}
+                        </Link>
+                      ) : (
+                        <Skeleton className="h-4 w-6" />
+                      ),
+                  },
+                ]
+              : []),
             {
               key: 'owner',
               header: reseller ? 'Access' : 'Owner',

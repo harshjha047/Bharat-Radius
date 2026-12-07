@@ -72,6 +72,8 @@ const updateBody = z
     status: z.enum(['active', 'disabled']).optional(),
     radiusSecret: NAS_SECRET.optional(),
     rotateSecret: z.literal(true).optional(),
+    /** Move the router to a reseller (its branch then sees and manages it); null = the ISP's own (staff only). */
+    resellerId: hexId.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change')
   .refine((b) => !(b.radiusSecret && b.rotateSecret), 'give a secret or ask to rotate, not both');
@@ -371,6 +373,11 @@ export class NasService {
     else if (b.description !== undefined) set.description = b.description;
     const plain = b.rotateSecret ? newSecret() : b.radiusSecret;
     if (plain) set.radiusSecret = this.crypto.encrypt(plain, aad(id));
+    if (b.resellerId !== undefined) {
+      const owner = await this.newOwner(ctx, current, b.resellerId);
+      if (owner) Object.assign(set, owner);
+      else Object.assign(unset, { resellerId: '', ancestors: '' });
+    }
 
     const updated = await this.outbox.tx(async (session) => {
       const u = await this.raw().findOneAndUpdate(
@@ -383,8 +390,36 @@ export class NasService {
       noteChange({ before: current, after: u, entityId: id });
       return u;
     });
-    if (b.ip) this.sessions.forgetBranches();
+    if (b.ip || b.resellerId !== undefined) this.sessions.forgetBranches();
     return this.one(ctx, updated, b.rotateSecret ? plain : undefined);
+  }
+
+  /**
+   * Owner for a router move. Staff: any reseller of the ISP, or null (back to the ISP). Resellers: themselves or a
+   * reseller below them, so a router never leaves the branch that manages it.
+   */
+  private async newOwner(
+    ctx: AuthContext,
+    current: NasDeviceDoc,
+    to: string | null,
+  ): Promise<Pick<NasDeviceDoc, 'resellerId' | 'ancestors'> | null> {
+    const branch = ctx.scope.kind === 'branch' ? ctx.scope.resellerId : null;
+    if (to === null) {
+      if (branch) throw forbidden('Only the ISP can take a router back');
+      return null;
+    }
+    const id = new ObjectId(to);
+    const r = await this.mongo.db.collection<ResellerDoc>('resellers').findOne(
+      {
+        _id: id,
+        tenantId: current.tenantId,
+        status: { $ne: 'deleted' },
+        ...(branch ? { $or: [{ _id: branch }, { ancestors: branch }] } : {}),
+      },
+      { projection: { ancestors: 1 } },
+    );
+    if (!r) throw notFound('Reseller');
+    return { resellerId: r._id, ancestors: r.ancestors };
   }
 
   async remove(ctx: AuthContext, id: ObjectId) {
@@ -498,7 +533,7 @@ export class NasController {
 
   @Patch(':id')
   @Endpoint({
-    summary: 'Edit, disable or rotate the secret of a router',
+    summary: 'Edit, disable, rotate the secret of, or move a router to another owner',
     tags: ['nas'],
     audit: 'nas.update',
     permission: 'nas.write',
