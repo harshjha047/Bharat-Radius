@@ -20,6 +20,18 @@ export interface LastEvent {
 export const isOnline = (sessions: readonly SessionEntry[]) => sessions.some((s) => !s.stoppedAt && !s.stale);
 
 /**
+ * Online when either source shows a live session; offline only when both have answered and neither does.
+ * `undefined` means that source has no answer (loading, failed or not permitted), so the result may be unknown.
+ */
+export function connectionState(
+  deviceOnline: boolean | undefined,
+  sessions: readonly SessionEntry[] | undefined,
+): 'online' | 'offline' | null {
+  if (deviceOnline || (sessions && isOnline(sessions))) return 'online';
+  return deviceOnline === false && sessions ? 'offline' : null;
+}
+
+/**
  * The newest thing RADIUS recorded for an offline customer: a session ending (or going quiet), or a login attempt.
  * `logins` is newest first. Sessions are ordered by start, so every one is compared by when it ended.
  * A rejection is history only: nothing here shows it is why the customer is offline now.

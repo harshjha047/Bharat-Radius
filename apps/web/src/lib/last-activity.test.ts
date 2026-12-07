@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOnline, lastEvent, type SessionEntry } from './last-activity';
+import { connectionState, isOnline, lastEvent, type SessionEntry } from './last-activity';
 
 const session = (o: Partial<SessionEntry> = {}): SessionEntry => ({
   stoppedAt: '2026-12-01T10:00:00.000Z',
@@ -14,6 +14,17 @@ describe('last activity', () => {
     expect(isOnline([session(), session({ stoppedAt: null })])).toBe(true);
     expect(isOnline([session(), session({ stoppedAt: null, stale: true })])).toBe(false);
     expect(isOnline([])).toBe(false);
+  });
+
+  it('states a connection only when the data establishes it', () => {
+    const open = [session({ stoppedAt: null })];
+    expect(connectionState(true, undefined)).toBe('online');
+    expect(connectionState(false, open)).toBe('online');
+    expect(connectionState(undefined, open)).toBe('online');
+    expect(connectionState(false, [session()])).toBe('offline');
+    expect(connectionState(false, [])).toBe('offline');
+    expect(connectionState(false, undefined)).toBeNull();
+    expect(connectionState(undefined, [session()])).toBeNull();
   });
 
   it('is null with no history', () => {
