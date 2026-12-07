@@ -18,7 +18,7 @@ import { fmtDateTime, newPassword } from '@/lib/utils';
 
 type Pending = { kind: 'reset' | 'disable' | 'enable'; user: StaffUser } | null;
 
-/** Sign-ins of one reseller: who can use its panel, with the temporary passwords its parents set. */
+/** Sign-ins of one reseller: who can use its panel, with their current passwords (parent-set or their own). */
 export function ResellerLogins({ resellerId }: { resellerId: string }) {
   const can = useCan();
   const me = useMe();
@@ -26,7 +26,7 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
-  const [shown, setShown] = useState<Record<string, string | null>>({});
+  const [shown, setShown] = useState<Record<string, { password: string | null; own: boolean }>>({});
   const [issued, setIssued] = useState<{ name: string; login: string; password: string } | null>(null);
   const key = ['users', { resellerId }];
   const users = useQuery({
@@ -44,7 +44,7 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
         id,
         ...r,
       })),
-    onSuccess: (r) => setShown((s) => ({ ...s, [r.id]: r.password })),
+    onSuccess: (r) => setShown((s) => ({ ...s, [r.id]: { password: r.password, own: r.source === 'own' } })),
   });
   const reset = useMutation({
     mutationFn: (u: StaffUser) => {
@@ -55,7 +55,7 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
     },
     onSuccess: ({ u, password }) => {
       setPending(null);
-      setShown((s) => ({ ...s, [u.id]: password }));
+      setShown((s) => ({ ...s, [u.id]: { password, own: false } }));
       setIssued({ name: u.name, login: loginOf(u), password });
       refresh();
     },
@@ -122,15 +122,20 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
                       header: 'Password',
                       cell: (u: StaffUser) =>
                         u.id in shown ? (
-                          shown[u.id] ? (
+                          shown[u.id]!.password ? (
                             <span className="flex items-center gap-1">
-                              <code className="font-mono text-sm">{shown[u.id]}</code>
-                              <CopyButton value={shown[u.id]!} label="Copy password" />
+                              <code className="font-mono text-sm">{shown[u.id]!.password}</code>
+                              <CopyButton value={shown[u.id]!.password!} label="Copy password" />
+                              {shown[u.id]!.own ? (
+                                <span className="text-xs text-muted-foreground">their own</span>
+                              ) : null}
                             </span>
                           ) : (
-                            <span className="text-xs text-muted-foreground">Changed by them</span>
+                            <span className="text-xs text-muted-foreground">
+                              Set before passwords were kept
+                            </span>
                           )
-                        ) : u.hasTempPassword ? (
+                        ) : u.passwordViewable ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -140,7 +145,12 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
                             <Eye /> Show
                           </Button>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Set by them</span>
+                          <span
+                            className="text-xs text-muted-foreground"
+                            title="Chosen before passwords were kept. Set a new temporary password to see it."
+                          >
+                            Not readable · reset to see
+                          </span>
                         ),
                     },
                   ]
@@ -212,7 +222,7 @@ export function ResellerLogins({ resellerId }: { resellerId: string }) {
           onClose={() => setAdding(false)}
           onCreated={(u, password) => {
             setAdding(false);
-            setShown((s) => ({ ...s, [u.id]: password }));
+            setShown((s) => ({ ...s, [u.id]: { password, own: false } }));
             setIssued({ name: u.name, login: loginOf(u), password });
             refresh();
           }}

@@ -156,6 +156,9 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
 
 const newSecret = () => randomBytes(18).toString('base64url');
 const aad = (id: ObjectId) => `nas.secret:${id.toHexString()}`;
+/** Same AADs as router-live (API login) and router-setup (fallback RADIUS). */
+const apiAad = (id: ObjectId) => `nas.api:${id.toHexString()}`;
+const fallbackAad = (id: ObjectId) => `nas.setup.fallback:${id.toHexString()}`;
 const ipTaken = () => conflict('Another router already uses this IP address');
 
 export type NasNeed = 'see' | 'manage';
@@ -409,10 +412,17 @@ export class NasService {
     this.sessions.forgetBranches();
   }
 
+  /** Every saved router credential: RADIUS secret, RouterOS API password, fallback RADIUS secret. */
   async revealSecret(ctx: AuthContext, id: ObjectId) {
     const n = await this.find(ctx, id);
     noteChange({ after: { name: n.name, ip: n.ip }, entityId: id });
-    return { radiusSecret: this.crypto.decrypt(n.radiusSecret, aad(n._id)) };
+    const api = n.api?.password ?? n.setup?.pendingApi?.password;
+    const fallback = n.setup?.options?.fallback?.secret;
+    return {
+      radiusSecret: this.crypto.decrypt(n.radiusSecret, aad(n._id)),
+      apiPassword: api ? this.crypto.decrypt(api, apiAad(n._id)) : null,
+      fallbackSecret: fallback ? this.crypto.decrypt(fallback, fallbackAad(n._id)) : null,
+    };
   }
 }
 
@@ -516,12 +526,16 @@ export class NasController {
 
   @Get(':id/secret')
   @Endpoint({
-    summary: 'Show the RADIUS secret (for router setup)',
+    summary: 'Show the saved RADIUS secret, RouterOS API password and fallback RADIUS secret',
     tags: ['nas'],
     audit: 'nas.secret_reveal',
     permission: 'nas.write',
     params: idParams,
-    response: z.object({ radiusSecret: z.string() }),
+    response: z.object({
+      radiusSecret: z.string(),
+      apiPassword: z.string().nullable(),
+      fallbackSecret: z.string().nullable(),
+    }),
   })
   secret(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.nas.revealSecret(ctx, p.id);

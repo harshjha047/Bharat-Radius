@@ -2,6 +2,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
@@ -130,6 +131,16 @@ export function RouterForm({
           >
             <Input id="n-secret" autoComplete="off" spellCheck={false} {...register('radiusSecret')} />
           </Field>
+        ) : nas.canManage ? (
+          <div className="space-y-1 text-sm sm:col-span-2">
+            <p className="font-medium">Radius secret</p>
+            <div className="text-xs text-muted-foreground">
+              <SavedRadiusSecret id={nas.id} />
+              <p className="mt-1">
+                To change it, use Rotate secret in the router’s menu: the router needs the new one.
+              </p>
+            </div>
+          </div>
         ) : null}
       </div>
       <div className={dialogActions}>
@@ -142,4 +153,9 @@ export function RouterForm({
       </div>
     </form>
   );
+}
+
+function SavedRadiusSecret({ id }: { id: string }) {
+  const secrets = useRouterSecrets(id);
+  return <CurrentSecret label="Saved" load={() => secrets().then((s) => s.radiusSecret)} />;
 }

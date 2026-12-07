@@ -502,17 +502,23 @@ describe('owner sign-in: contacts, duplicates and temporary passwords', () => {
         })
       ).status,
     ).toBe(200);
+    // Their own password stays readable to parents (encrypted copy, audited).
     const after = await admin.req('GET', `${U}/${grandOwner}/password`);
-    expect(after.body).toMatchObject({ password: null });
+    expect(after.body).toMatchObject({ password: 'Own-Secret-2026!', source: 'own' });
+    const owner = await admin.req('GET', `${U}/${grandOwner}`);
+    expect(owner.body).toMatchObject({ hasTempPassword: false, passwordViewable: true });
 
-    // A reset by a parent makes it readable again.
+    // A reset by a parent replaces it with the new temporary one.
     const reset = await (
       await login('maa@net.in')
     ).req('POST', `${U}/${grandOwner}/password`, {
       password: 'Reset-Fibre-2026',
     });
     expect(reset.status, JSON.stringify(reset.body)).toBe(200);
-    expect((await admin.req('GET', `${U}/${grandOwner}/password`)).body.password).toBe('Reset-Fibre-2026');
+    expect((await admin.req('GET', `${U}/${grandOwner}/password`)).body).toMatchObject({
+      password: 'Reset-Fibre-2026',
+      source: 'temp',
+    });
   });
 
   it('deleting a reseller frees its sign-ins’ mobile and email for reuse', async () => {

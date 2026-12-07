@@ -77,6 +77,12 @@ export interface UserDoc extends Standard {
    */
   tempPassword?: EncryptedField;
   tempPasswordSetAt?: Date;
+  /**
+   * Reseller sign-ins only: the password the user chose themselves, encrypted (AAD `users.passwordCopy:<id>`) so
+   * their reseller's owners and parents can still read it back. Replaced by `tempPassword` on a reset.
+   */
+  passwordCopy?: EncryptedField;
+  passwordCopySetAt?: Date;
   /** Email/phone freed when the sign-in's reseller was deleted, kept for the record. */
   releasedContact?: { email?: string; phone?: string; at: Date };
   /** Panel preferences (dashboard configuration). */

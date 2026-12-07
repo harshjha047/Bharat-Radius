@@ -56,7 +56,11 @@ describe('routers (NAS)', () => {
     expect(JSON.stringify(stored)).not.toContain(r.body.radiusSecret);
     expect(h.crypto.decrypt(stored!.radiusSecret, `nas.secret:${id}`)).toBe(r.body.radiusSecret);
     expect((await admin.req('GET', `/api/v1/nas/${id}`)).body.radiusSecret).toBeUndefined();
-    expect((await admin.req('GET', `/api/v1/nas/${id}/secret`)).body.radiusSecret).toBe(r.body.radiusSecret);
+    expect((await admin.req('GET', `/api/v1/nas/${id}/secret`)).body).toEqual({
+      radiusSecret: r.body.radiusSecret,
+      apiPassword: null,
+      fallbackSecret: null,
+    });
     expect(await outboxFor(id)).toHaveLength(1);
   });
 
@@ -182,6 +186,8 @@ describe('router live (RouterOS API)', () => {
       const stored = await h.db.collection<NasDeviceDoc>('nas_devices').findOne({ _id: new ObjectId(id) });
       expect(JSON.stringify(stored?.api)).not.toContain('"secret"');
       expect(await outboxFor(id)).toHaveLength(1); // only the create: API settings are not a RADIUS change
+      // The saved API password reads back (audited reveal), for routers the caller manages.
+      expect((await admin.req('GET', `/api/v1/nas/${id}/secret`)).body.apiPassword).toBe('secret');
 
       const info = await admin.req('GET', `/api/v1/nas/${id}/live/info`);
       expect(info.body).toMatchObject({

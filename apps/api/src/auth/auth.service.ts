@@ -14,6 +14,9 @@ import { RateLimiter } from './rate-limit.js';
 import { SessionUsers } from './session-users.js';
 import { REFRESH_TTL_SECS, Tokens } from './tokens.js';
 
+/** AAD of a reseller sign-in's own password copy (`UserDoc.passwordCopy`). */
+export const passwordCopyAad = (id: ObjectId) => `users.passwordCopy:${id.toHexString()}`;
+
 export interface ClientMeta {
   ip: string;
   userAgent?: string | undefined;
@@ -374,16 +377,26 @@ export class AuthService {
     if (!user || !(await verifyPassword(user.passwordHash, current))) throw invalidCredentials();
     if (current === next)
       throw new AppError(400, 'VALIDATION_FAILED', 'New password must differ from the current one');
+    const now = new Date();
     await this.users.updateOne(
       { _id: user._id },
       {
         $set: {
           passwordHash: await hashPassword(next),
-          passwordChangedAt: new Date(),
-          updatedAt: new Date(),
+          passwordChangedAt: now,
+          updatedAt: now,
+          // Reseller sign-ins: their reseller and parents may still read it back (audited, `user.password_view`).
+          ...(user.type === 'reseller'
+            ? {
+                passwordCopy: this.crypto.encrypt(next, passwordCopyAad(user._id)),
+                passwordCopySetAt: now,
+              }
+            : {}),
         },
-        // Their own password now: nobody else may read it back.
-        $unset: { tempPassword: '', tempPasswordSetAt: '' },
+        $unset:
+          user.type === 'reseller'
+            ? { tempPassword: '', tempPasswordSetAt: '' }
+            : { tempPassword: '', tempPasswordSetAt: '', passwordCopy: '', passwordCopySetAt: '' },
       },
     );
     const fresh = await this.revokeAll(user._id, 'password');

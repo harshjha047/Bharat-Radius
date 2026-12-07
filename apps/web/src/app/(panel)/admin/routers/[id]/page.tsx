@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from '@/lib/toast';
+import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
 import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
@@ -103,6 +104,7 @@ function ApiChecklist({
 }
 
 function ApiForm({ id }: { id: string }) {
+  const secrets = useRouterSecrets(id);
   const qc = useQueryClient();
   const can = useCan();
   const q = useQuery({
@@ -225,7 +227,18 @@ function ApiForm({ id }: { id: string }) {
               <Field
                 label="Password"
                 htmlFor="api-pw"
-                hint={a.hasPassword ? 'Saved. Leave empty to keep it.' : undefined}
+                hint={
+                  a.hasPassword ? (
+                    <>
+                      Leave empty to keep the saved one.
+                      <CurrentSecret
+                        label="Saved"
+                        missing="Not saved"
+                        load={() => secrets().then((s) => s.apiPassword)}
+                      />
+                    </>
+                  ) : undefined
+                }
               >
                 <Input id="api-pw" name="password" type="password" autoComplete="new-password" />
               </Field>

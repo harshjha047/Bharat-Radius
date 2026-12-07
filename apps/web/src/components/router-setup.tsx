@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -269,6 +270,7 @@ function useCountdown(until: string | undefined) {
  * Used right after adding a router, after a new secret, and for "Set up again".
  */
 export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated' | 'repair' }) {
+  const secrets = useRouterSecrets(id);
   const status = useStatus(id, false);
   const found = status.data?.discovered;
   const saved = status.data?.options;
@@ -498,9 +500,18 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
               <Field
                 label="Its secret"
                 hint={
-                  saved?.fallbackIp === o.fallbackIp
-                    ? 'Saved. Leave empty to keep it.'
-                    : 'Required for a new IP.'
+                  saved?.fallbackIp === o.fallbackIp ? (
+                    <>
+                      Leave empty to keep the saved one.
+                      <CurrentSecret
+                        label="Saved"
+                        missing="Not saved"
+                        load={() => secrets().then((s) => s.fallbackSecret)}
+                      />
+                    </>
+                  ) : (
+                    'Required for a new IP.'
+                  )
                 }
               >
                 <Input
