@@ -251,10 +251,21 @@ step('ISP switches bulk import on and off for a top-level reseller', async () =>
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Allow bulk import' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Allow bulk import' }).click();
-  await page.getByText(/Bulk import is on:/).waitFor();
+  // The warning lives behind the header's bell now, with its own switch-off button.
+  const bell = page.getByRole('button', { name: /^Notifications:/ });
+  await bell.click();
+  const alerts = page.getByRole('dialog', { name: 'Things to sort out' });
+  await alerts.getByText('Bulk import is on').waitFor();
+  await alerts.getByRole('button', { name: 'Stop bulk import' }).click();
+  await toastWith(/Bulk import is off/).waitFor();
+  await bell.click();
+  await alerts.waitFor();
+  assert.equal(await alerts.getByText('Bulk import is on').count(), 0);
+  await page.keyboard.press('Escape');
+  // The More actions menu still offers to switch it back on.
   await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Stop bulk import' }).click();
-  await page.getByText(/Bulk import is on:/).waitFor({ state: 'detached' });
+  await page.getByRole('menuitem', { name: 'Allow bulk import' }).waitFor();
+  await page.keyboard.press('Escape');
 });
 
 step('billing: top up a reseller, cash recharge, GST invoice', async () => {
