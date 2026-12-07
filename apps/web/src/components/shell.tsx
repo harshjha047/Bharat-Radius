@@ -90,7 +90,6 @@ const STAFF_NAV: NavGroup[] = [
         resellerOnly: true,
       },
       { href: '/admin/resellers', label: 'Resellers', icon: Network, any: ['resellers.read'] },
-      { href: '/admin/permissions', label: 'Permissions guide', icon: ShieldCheck, any: ['resellers.read'] },
     ],
   },
   {
