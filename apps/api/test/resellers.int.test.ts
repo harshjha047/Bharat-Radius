@@ -258,11 +258,18 @@ describe('reseller routers', () => {
 
 describe('reseller overview', () => {
   it('counts customers, online and routers per branch, only for resellers the caller may see', async () => {
-    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(1);
-    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l2}`)).body.total).toBe(2);
-    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(1);
-    // Above its branch: the caller's own scope still applies, so nothing leaks.
-    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l1}`)).body.total).toBe(0);
+    const inBranch = (r: string) =>
+      h.db
+        .collection<SubscriberDoc>('subscribers')
+        .countDocuments({ ancestors: new ObjectId(r), status: { $ne: 'deleted' } });
+    const [l2, l3] = [await inBranch(id.l2!), await inBranch(id.l3!)];
+    expect(l3).toBeGreaterThan(0);
+    expect(l2).toBeGreaterThan(l3);
+    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(l3);
+    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l2}`)).body.total).toBe(l2);
+    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(l3);
+    // Above its branch the caller's own scope still applies: it only ever counts its own branch.
+    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l1}`)).body.total).toBe(l2);
 
     expect((await rUser.req('GET', `/api/v1/sessions/summary?resellerId=${id.l1}`)).status).toBe(404);
     expect([200, 503]).toContain(

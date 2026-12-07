@@ -63,6 +63,7 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/subscribers/:id/usage': 'subA',
   '/api/v1/subscribers/imports/:id': 'importA',
   '/api/v1/resellers/:id': 'resellerA',
+  '/api/v1/resellers/:id/activity': 'resellerA',
   '/api/v1/resellers/:id/suspend': 'resellerA',
   '/api/v1/resellers/:id/activate': 'resellerA',
   '/api/v1/resellers/:id/move': 'resellerA',
