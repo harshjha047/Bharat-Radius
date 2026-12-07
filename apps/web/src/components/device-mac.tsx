@@ -95,13 +95,34 @@ export function DeviceMac({
   );
 }
 
-/** Edit / reset the MAC lock straight from the profile. A change reconnects the customer. */
+/**
+ * Add / edit, Reset and Delete the MAC binding straight from the profile, as separate actions (no swipe):
+ * Reset clears the saved MAC and binds to the next device that logs in; Delete removes the binding for good.
+ * Neither touches the subscriber account. A change reconnects the customer.
+ */
 export function useMacLockEditor(s: Subscriber) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  const [resetOpen, setResetOpen] = useState(false);
+  const [confirm, setConfirm] = useState<'reset' | 'delete' | null>(null);
   const isStatic = s.connectionType === 'static';
+  const saved = (next: Subscriber) => {
+    qc.setQueryData(['subscriber', s.id], next);
+    void qc.invalidateQueries({ queryKey: ['subscribers'] });
+    void qc.invalidateQueries({ queryKey: ['subscriber', s.id, 'device'] });
+    void qc.invalidateQueries({ queryKey: ['subscriber', s.id, 'history'] });
+  };
+  const reset = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      unwrap(api.POST('/api/v1/subscribers/{id}/mac-reset', { params: { path: { id: s.id } } })),
+    onSuccess: (next) => {
+      saved(next);
+      setConfirm(null);
+      toast.success('MAC ID reset. The next device that logs in is bound automatically.');
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not reset'),
+  });
   const save = useMutation({
     meta: { silent: true },
     mutationFn: (macLock: string | null) =>
@@ -112,15 +133,13 @@ export function useMacLockEditor(s: Subscriber) {
         }),
       ),
     onSuccess: (next, macLock) => {
-      qc.setQueryData(['subscriber', s.id], next);
-      void qc.invalidateQueries({ queryKey: ['subscribers'] });
-      void qc.invalidateQueries({ queryKey: ['subscriber', s.id, 'device'] });
+      saved(next);
       setDraft(null);
-      setResetOpen(false);
+      setConfirm(null);
       toast.success(
         macLock
           ? `Locked to ${macLock}. The customer is reconnected.`
-          : 'MAC lock removed. Any device can log in.',
+          : 'MAC ID deleted. Any device can log in; nothing is bound automatically.',
       );
     },
     onError: (e) => {
@@ -198,20 +217,34 @@ export function useMacLockEditor(s: Subscriber) {
         </DialogContent>
       </Dialog>
       <ConfirmDialog
-        open={resetOpen}
-        onOpenChange={setResetOpen}
-        title="Remove the MAC lock?"
-        description="Any device with the right username and password can log in. The customer is reconnected."
-        confirmLabel="Remove lock"
+        open={confirm === 'reset'}
+        onOpenChange={(o) => setConfirm(o ? 'reset' : null)}
+        title="Reset MAC ID?"
+        description="Clears the saved MAC. The next device that logs in with this username is bound automatically. The customer account is not changed; a live session is reconnected."
+        confirmLabel="Reset MAC ID"
+        loading={reset.isPending}
+        onConfirm={() => reset.mutate()}
+      />
+      <ConfirmDialog
+        open={confirm === 'delete'}
+        onOpenChange={(o) => setConfirm(o ? 'delete' : null)}
+        title="Delete MAC ID?"
+        description="Removes the MAC binding for good: any device with the right username and password can log in, and nothing is bound automatically. The customer account is not deleted."
+        confirmLabel="Delete MAC ID"
         loading={save.isPending}
         onConfirm={() => save.mutate(null)}
       />
     </>
   );
+  const pending = s.network.macBindPendingSince;
   return {
     openEdit,
-    openReset: () => setResetOpen(true),
-    canReset: !isStatic && !!s.network.macLock,
+    openReset: () => setConfirm('reset'),
+    openDelete: () => setConfirm('delete'),
+    /** Static IP logs in by MAC: edit only. */
+    canReset: !isStatic,
+    canDelete: !isStatic && (!!s.network.macLock || !!pending),
+    pendingSince: pending,
     dialogs,
   };
 }

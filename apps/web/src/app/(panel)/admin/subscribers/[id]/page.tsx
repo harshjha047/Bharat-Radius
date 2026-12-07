@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   Ban,
   Eye,
+  Fingerprint,
   KeyRound,
   LifeBuoy,
   Link2,
@@ -287,6 +288,7 @@ function Actions({ s }: { s: Subscriber }) {
 
   const write = can('subscribers.write');
   const del = can('subscribers.delete');
+  const mac = useMacLockEditor(s);
   const [billing, setBilling] = useState<'recharge' | 'link' | null>(null);
   const prepaid = s.billingType === 'prepaid';
   return (
@@ -348,6 +350,24 @@ function Actions({ s }: { s: Subscriber }) {
                 <KeyRound /> Reset portal password
               </MenuItem>
             ) : null}
+            {write ? (
+              <>
+                <MenuSeparator />
+                <MenuItem onSelect={() => mac.openEdit()}>
+                  <Fingerprint /> {s.network.macLock ? 'Edit MAC ID' : 'Add MAC ID'}
+                </MenuItem>
+                {mac.canReset ? (
+                  <MenuItem onSelect={mac.openReset}>
+                    <RotateCcw /> Reset MAC ID
+                  </MenuItem>
+                ) : null}
+                {mac.canDelete ? (
+                  <MenuItem onSelect={mac.openDelete}>
+                    <Trash2 /> Delete MAC ID
+                  </MenuItem>
+                ) : null}
+              </>
+            ) : null}
             {can('recharges.create') && prepaid ? (
               <MenuItem onSelect={() => setBilling('link')}>
                 <Link2 /> Send payment link
@@ -357,7 +377,7 @@ function Actions({ s }: { s: Subscriber }) {
               <>
                 <MenuSeparator />
                 <MenuItem destructive onSelect={() => setOpen('delete')}>
-                  <Trash2 /> Delete
+                  <Trash2 /> Delete subscriber
                 </MenuItem>
               </>
             ) : null}
@@ -370,6 +390,7 @@ function Actions({ s }: { s: Subscriber }) {
         </Button>
       ) : null}
 
+      {mac.dialogs}
       <ConfirmDialog
         open={open === 'portal'}
         onOpenChange={(o) => setOpen(o ? 'portal' : null)}
@@ -470,7 +491,18 @@ function Overview({ s }: { s: Subscriber }) {
                 [
                   s.connectionType === 'static' ? 'Router MAC' : 'MAC lock',
                   <span key="lock" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    {s.network.macLock ? <span className="font-mono">{s.network.macLock}</span> : 'Off'}
+                    {s.network.macLock ? (
+                      <span className="font-mono">{s.network.macLock}</span>
+                    ) : mac.pendingSince ? (
+                      <span
+                        className="text-info-text"
+                        title={`Reset ${new Date(mac.pendingSince).toLocaleString()}`}
+                      >
+                        Binds to the next device that logs in
+                      </span>
+                    ) : (
+                      'Off'
+                    )}
                     {write ? (
                       <>
                         <Button
@@ -488,11 +520,23 @@ function Overview({ s }: { s: Subscriber }) {
                             variant="ghost"
                             size="icon-sm"
                             className="size-7"
-                            aria-label="Reset MAC lock"
-                            title="Reset"
+                            aria-label="Reset MAC ID"
+                            title="Reset MAC ID: bind to the next device that logs in"
                             onClick={mac.openReset}
                           >
                             <RotateCcw className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {mac.canDelete ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7"
+                            aria-label="Delete MAC ID"
+                            title="Delete MAC ID: no binding"
+                            onClick={mac.openDelete}
+                          >
+                            <Trash2 className="size-3.5" />
                           </Button>
                         ) : null}
                       </>

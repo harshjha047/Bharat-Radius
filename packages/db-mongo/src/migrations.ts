@@ -1316,6 +1316,20 @@ const ipPools: Migration = {
   },
 };
 
+const macBind: Migration = {
+  id: '026_mac_bind',
+  async up(db) {
+    // The MAC bind sweep reads only subscribers waiting to bind (Reset MAC ID).
+    await ensureIndexes(db, 'subscribers', [
+      {
+        key: { 'network.macBindPending.since': 1 },
+        name: 'mac_bind_pending',
+        partialFilterExpression: { 'network.macBindPending': { $exists: true } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1342,4 +1356,5 @@ export const MIGRATIONS: readonly Migration[] = [
   coaByNas,
   setupAutoVerify,
   ipPools,
+  macBind,
 ];

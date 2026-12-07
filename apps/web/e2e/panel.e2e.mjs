@@ -343,7 +343,14 @@ step('Support sees only what the role allows', async () => {
     .waitFor();
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Reset portal password' }).waitFor();
-  assert.equal(await page.getByRole('menuitem', { name: 'Delete' }).count(), 0, 'Support must not delete');
+  assert.equal(
+    await page.getByRole('menuitem', { name: 'Delete subscriber' }).count(),
+    0,
+    'Support must not delete',
+  );
+  // MAC address management: separate Add, Reset and Delete actions, none of them deletes the account.
+  await page.getByRole('menuitem', { name: /^(Add|Edit) MAC ID$/ }).waitFor();
+  await page.getByRole('menuitem', { name: 'Reset MAC ID', exact: true }).waitFor();
   await page.keyboard.press('Escape');
 });
 

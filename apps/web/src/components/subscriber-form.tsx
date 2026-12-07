@@ -464,7 +464,7 @@ export function SubscriberForm({
                           form.setValue('macLock', '', { shouldDirty: true, shouldValidate: true })
                         }
                       >
-                        Reset
+                        Delete
                       </button>
                     ) : null}
                   </span>
