@@ -350,6 +350,11 @@ function Actions({ s }: { s: Subscriber }) {
                 <KeyRound /> Reset portal password
               </MenuItem>
             ) : null}
+            {can('recharges.create') && prepaid ? (
+              <MenuItem onSelect={() => setBilling('link')}>
+                <Link2 /> Send payment link
+              </MenuItem>
+            ) : null}
             {write ? (
               <>
                 <MenuSeparator />
@@ -357,21 +362,20 @@ function Actions({ s }: { s: Subscriber }) {
                   <Fingerprint /> {s.network.macLock ? 'Edit MAC ID' : 'Add MAC ID'}
                 </MenuItem>
                 {mac.canReset ? (
-                  <MenuItem onSelect={mac.openReset}>
-                    <RotateCcw /> Reset MAC ID
-                  </MenuItem>
-                ) : null}
-                {mac.canDelete ? (
-                  <MenuItem onSelect={mac.openDelete}>
-                    <Trash2 /> Delete MAC ID
-                  </MenuItem>
+                  <>
+                    <MenuItem onSelect={mac.openReset}>
+                      <RotateCcw /> Reset MAC ID
+                    </MenuItem>
+                    <MenuItem
+                      disabled={!mac.canDelete}
+                      title={mac.canDelete ? undefined : 'No MAC ID saved'}
+                      onSelect={mac.openDelete}
+                    >
+                      <Trash2 /> Delete MAC ID
+                    </MenuItem>
+                  </>
                 ) : null}
               </>
-            ) : null}
-            {can('recharges.create') && prepaid ? (
-              <MenuItem onSelect={() => setBilling('link')}>
-                <Link2 /> Send payment link
-              </MenuItem>
             ) : null}
             {del ? (
               <>
@@ -527,13 +531,14 @@ function Overview({ s }: { s: Subscriber }) {
                             <RotateCcw className="size-3.5" />
                           </Button>
                         ) : null}
-                        {mac.canDelete ? (
+                        {mac.canReset ? (
                           <Button
                             variant="ghost"
                             size="icon-sm"
                             className="size-7"
                             aria-label="Delete MAC ID"
-                            title="Delete MAC ID: no binding"
+                            title={mac.canDelete ? 'Delete MAC ID: no binding' : 'No MAC ID saved'}
+                            disabled={!mac.canDelete}
                             onClick={mac.openDelete}
                           >
                             <Trash2 className="size-3.5" />

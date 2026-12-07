@@ -351,6 +351,7 @@ step('Support sees only what the role allows', async () => {
   // MAC address management: separate Add, Reset and Delete actions, none of them deletes the account.
   await page.getByRole('menuitem', { name: /^(Add|Edit) MAC ID$/ }).waitFor();
   await page.getByRole('menuitem', { name: 'Reset MAC ID', exact: true }).waitFor();
+  await page.getByRole('menuitem', { name: 'Delete MAC ID', exact: true }).waitFor();
   await page.keyboard.press('Escape');
 });
 
