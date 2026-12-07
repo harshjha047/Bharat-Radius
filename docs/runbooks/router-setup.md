@@ -200,6 +200,29 @@ same check as the automatic one:
 States: attempt (issued / downloaded / ran / reported / confirmed / failed / expired after 2 h), link (unused /
 used / expired), and the router's own state are separate. A new link never makes a set-up router "Needs setup".
 
+## Manual configuration (configured by hand)
+
+Automatic setup and manual configuration are separate, first-class methods. Use **Verify manual configuration** on the
+router's Setup card when the router was configured by hand (e.g. the one-line install failed because the router has no
+trusted CA certificates and cannot verify the panel's HTTPS certificate).
+
+- Needs the router API login saved on the router page. The check uses that login and its saved transport: api-ssl, or
+  plain api only when the admin saved it as plain (shown as "api, unencrypted", never as secure). Custom ports work.
+- Read-only: `/radius print` (without the secret column), `/ppp aaa print`, `/radius incoming print`,
+  `/system resource print`. Nothing on the router is changed; no isp-radius comments, setup marks or report are needed.
+- Passes only when: an enabled RADIUS entry for `RADIUS_PUBLIC_HOST` with this server's auth/acct ports; its service
+  includes a customer service (ppp, hotspot, dhcp); where it serves PPP, `use-radius=yes accounting=yes` and
+  `interim-update` no longer than the ISP's interim interval; RADIUS incoming accepted on the router's CoA port; and
+  an authenticated reply (ACK or NAK) to a test CoA for a session that does not exist (no customer is affected).
+- Shown separately: configuration method (automatic / manual / none), manual verification status, the automatic
+  attempt status, and operational health. "Manually configured — Operational" appears only when every check passed.
+  A manually configured router is never shown as having passed automatic onboarding.
+- Starting a manual verification supersedes any older automatic attempt: its automatic verification stops and can no
+  longer write a result (a delayed job is ignored). **Cancel setup attempt** stops an obsolete attempt's link and checks;
+  its history (issued, downloaded, report, audit log) is kept. A new setup link starts a fresh automatic attempt.
+- Shares Re-test's one-check-per-minute limit. Audited as `nas.manual_verify`, `nas.manual_verify_result` and
+  `nas.setup_cancel`.
+
 ## Router API destinations
 
 The panel never connects router APIs to loopback, link-local (incl. 169.254.169.254), multicast, NAT64 prefixes, its

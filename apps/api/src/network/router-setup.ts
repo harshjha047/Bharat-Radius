@@ -25,6 +25,7 @@ import {
   type NasDeviceDoc,
   type NasDiscovered,
   type NasHealthDoc,
+  type NasManualConfig,
   type NasSetupOptions,
   type PlanDoc,
   type ResellerDoc,
@@ -57,21 +58,26 @@ import {
 } from './routeros/setup-script.js';
 import {
   ATTEMPT_MS,
+  COA_PROBE_STALE_MS,
   attemptState,
+  cancelledThis,
   completedAt,
   configCheck,
+  configMethod,
   confirmedThis,
   connectionSecurity,
   criticalErrors,
   linkWarnings,
+  manualConfigCheck,
+  manualOutcome,
+  manualProbeId,
   setupState,
+  supersededAttempt,
 } from './setup-state.js';
 
 /** The fetch link works once, for 15 minutes; the attempt (report) lasts ATTEMPT_MS. */
 const LINK_TTL_MS = 15 * 60_000;
 const VERIFY_EVERY_MS = 60_000;
-/** A test CoA the workers have not answered by then is reported as not run. */
-const COA_PROBE_STALE_MS = 2 * 60_000;
 /**
  * Automatic verification: tries and the wait before each retry (bounded; CHR-005). no-report starts when the link is
  * issued (one-line install or file upload) and ends ~1.5 h later, inside the attempt's ATTEMPT_MS.
@@ -92,6 +98,14 @@ export const AUTO_VERIFY = {
 /** A running job not finished by then (crashed instance) may be claimed again. */
 const AUTO_RECLAIM_MS = 5 * 60_000;
 const AUTO_TICK_MS = 10_000;
+/**
+ * Writes of automatic verification for an attempt: never once it is cancelled or a manual verification started after
+ * it was issued (a delayed job cannot overwrite a manual result).
+ */
+const autoGuard = (issuedAt: Date) => ({
+  'setup.cancelledAt': { $exists: false },
+  'manualConfig.requestedAt': { $not: { $gte: issuedAt } },
+});
 
 /** RouterOS names as the script quotes them; no quotes or backslashes. */
 const rosName = z.string().regex(/^[^"\\$\r\n]{1,64}$/, 'not a RouterOS name');
@@ -141,6 +155,35 @@ const issueView = z.object({
   warnings: z.array(z.string()),
 });
 
+const manualView = z.object({
+  /** checking: configuration read back, test CoA not answered yet. */
+  state: z.enum(['checking', 'verified', 'failed']),
+  method: z.enum(['automatic', 'manual', 'none']),
+  message: z.string(),
+  requestedAt: z.string(),
+  finishedAt: z.string().nullable(),
+  lastVerifiedAt: z.string().nullable(),
+  checks: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      state: z.enum(['ok', 'fail', 'skip', 'pending']),
+      detail: z.string(),
+    }),
+  ),
+  /** What the API connection used for the check verified (unencrypted is never described as secure). */
+  connection: z.object({ port: z.number(), tls: z.boolean(), security: z.string() }).nullable(),
+  routerOs: z.string().nullable(),
+});
+const MANUAL_LABELS: Record<string, string> = {
+  api: 'Panel logs in to the router API',
+  radius: 'RADIUS server entry',
+  services: 'RADIUS used for customer services',
+  'ppp-aaa': 'PPP AAA and accounting',
+  'coa-config': 'CoA (RADIUS incoming) enabled',
+  coa: 'Router answers an authenticated test CoA',
+};
+
 /** pending = the panel is actively checking · waiting = nothing to do until outside traffic arrives (no polling). */
 const stepState = z.enum(['ok', 'pending', 'waiting', 'warn', 'fail', 'skip']);
 const statusView = z.object({
@@ -164,7 +207,19 @@ const statusView = z.object({
   /** The current / last setup attempt. */
   attempt: z
     .object({
-      state: z.enum(['issued', 'downloaded', 'ran', 'reported', 'confirmed', 'failed', 'expired']),
+      state: z.enum([
+        'issued',
+        'downloaded',
+        'ran',
+        'reported',
+        'confirmed',
+        'failed',
+        'expired',
+        'cancelled',
+      ]),
+      /** Cancelled, or older than a manual verification: kept as history, no longer verified automatically. */
+      superseded: z.boolean(),
+      cancelledAt: z.string().nullable(),
       link: z.enum(['unused', 'used', 'expired']),
       issuedAt: z.string(),
       linkExpiresAt: z.string(),
@@ -185,6 +240,10 @@ const statusView = z.object({
         .nullable(),
     })
     .nullable(),
+  /** How the router was configured (apart from attempts, verification and health). */
+  method: z.enum(['automatic', 'manual', 'none']),
+  /** The last manual configuration verification (null: never run). */
+  manual: manualView.nullable(),
   /** Connectivity (an authenticated reply) is not the same as a disconnect that worked. */
   coa: z.object({
     connectivity: z.enum(['verified', 'failed', 'unknown']),
@@ -538,6 +597,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           'setup.reportedAt': '',
           'setup.errors': '',
           'setup.configCheck': '',
+          'setup.cancelledAt': '',
+          'setup.cancelledBy': '',
           ...(apiPassword ? {} : { 'setup.pendingApi': '' }),
         },
       },
@@ -1004,21 +1065,31 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     return { api, apiSkipped, ran, config, coaProbe: 'queued', transient };
   }
 
-  /** Queues one harmless test CoA (the workers send it; result on nas_devices.coaProbe). */
-  private async sendProbe(n: NasDeviceDoc, attemptId: string | null) {
-    const now = new Date();
-    await this.outbox.tx(async (session) => {
-      await this.nas
+  /**
+   * Queues one harmless test CoA (the workers send it; result on nas_devices.coaProbe). With a guard, nothing is
+   * queued unless the router still matches it (false).
+   */
+  private async sendProbe(
+    n: NasDeviceDoc,
+    attemptId: string | null,
+    guard: Record<string, unknown> = {},
+    extra: Record<string, unknown> = {},
+    now = new Date(),
+  ): Promise<boolean> {
+    return this.outbox.tx(async (session) => {
+      const u = await this.nas
         .raw()
         .updateOne(
-          { _id: n._id },
-          { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) } } },
+          { _id: n._id, ...guard },
+          { $set: { coaProbe: { requestedAt: now, ...(attemptId ? { attemptId } : {}) }, ...extra } },
           { session },
         );
+      if (!u.matchedCount) return false;
       await this.outbox.enqueue(session, n.tenantId, 'nas', n._id, undefined, {
         coaProbe: true,
         coaProbeRequestedAt: now,
       });
+      return true;
     });
   }
 
@@ -1035,6 +1106,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const s = n.setup!;
     const attemptId = s.attemptId;
     if (!attemptId) return { outcome: 'unconfirmed', message: 'No setup attempt.', retry: false };
+    if (supersededAttempt(s, n.manualConfig))
+      return {
+        outcome: 'unconfirmed',
+        message: cancelledThis(s)
+          ? 'This setup attempt was cancelled.'
+          : 'This setup attempt is older than the manual configuration verification; not checked any more.',
+        retry: false,
+      };
+    const guard = autoGuard(s.issuedAt);
     const now = new Date();
     const reported = !!s.reportedAt && s.ranAttemptId === attemptId && s.ranEvidence === 'report';
     const evidence = reported || r.ran === true || s.ranAttemptId === attemptId;
@@ -1045,7 +1125,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       const check = { attemptId, at: now, ok: cfg.ok, mismatches: cfg.mismatches };
       await this.nas
         .raw()
-        .updateOne({ _id: n._id, 'setup.attemptId': attemptId }, { $set: { 'setup.configCheck': check } });
+        .updateOne(
+          { _id: n._id, 'setup.attemptId': attemptId, ...guard },
+          { $set: { 'setup.configCheck': check } },
+        );
       if (!cfg.ok) await note(null, { configCheck: { ok: false, mismatches: cfg.mismatches } });
     }
     if (critical.length)
@@ -1077,7 +1160,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       const p = (await this.nas.raw().findOne({ _id: n._id }, { projection: { coaProbe: 1 } }))?.coaProbe;
       // Sent once the attempt's settings are on the router, so the answer is about this setup.
       if (!p || p.attemptId !== attemptId) {
-        await this.sendProbe(n, attemptId);
+        if (!(await this.sendProbe(n, attemptId, guard)))
+          return {
+            outcome: 'unconfirmed',
+            message: 'Superseded before the test CoA was sent.',
+            retry: false,
+          };
         return {
           outcome: 'unconfirmed',
           message: `Settings confirmed; test CoA sent, waiting for the router's answer from ${src}.`,
@@ -1101,7 +1189,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       const u = await this.nas
         .raw()
         .updateOne(
-          { _id: n._id, 'setup.attemptId': attemptId },
+          { _id: n._id, 'setup.attemptId': attemptId, ...guard },
           { $set: { 'setup.completedAt': now, updatedAt: now } },
         );
       if (u.modifiedCount === 1) await note(null, { confirmed: how });
@@ -1172,7 +1260,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       noteChange({ ...(before ? { before } : {}), after, entityId: n._id });
     };
     const r = await this.check(n, { enqueueCoa: true, note });
-    const settled = n.setup?.attemptId ? await this.settle(n, r, note) : null;
+    const settled =
+      n.setup?.attemptId && !supersededAttempt(n.setup, n.manualConfig)
+        ? await this.settle(n, r, note)
+        : null;
     // The test CoA is answered by the workers after this returns: an automatic check finishes the confirmation.
     if (settled?.outcome === 'unconfirmed' && settled.retry && /test CoA/.test(settled.message))
       await this.nas.raw().updateOne(
@@ -1243,7 +1334,18 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             'setup.autoVerify.state': { $in: ['scheduled', 'running'] },
             'setup.autoVerify.nextAt': { $lte: now },
             'setup.issuedAt': { $gt: new Date(now.getTime() - ATTEMPT_MS - 3_600_000) },
-            $expr: { $eq: ['$setup.autoVerify.attemptId', '$setup.attemptId'] },
+            'setup.cancelledAt': { $exists: false },
+            $expr: {
+              $and: [
+                { $eq: ['$setup.autoVerify.attemptId', '$setup.attemptId'] },
+                {
+                  $or: [
+                    { $eq: [{ $type: '$manualConfig.requestedAt' }, 'missing'] },
+                    { $gt: ['$setup.issuedAt', '$manualConfig.requestedAt'] },
+                  ],
+                },
+              ],
+            },
           },
           {
             $set: {
@@ -1312,7 +1414,12 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     // Only this claim of this attempt may write: a newer attempt or a reclaim wins (stale guard).
     await this.nas.raw().updateOne(
-      { _id: n._id, 'setup.attemptId': attemptId, 'setup.autoVerify.claimId': claimId },
+      {
+        _id: n._id,
+        'setup.attemptId': attemptId,
+        'setup.autoVerify.claimId': claimId,
+        ...autoGuard(n.setup!.issuedAt),
+      },
       {
         $set: {
           'setup.autoVerify.state': next.state,
@@ -1474,7 +1581,11 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           .toArray()
       : [];
     const p =
-      n.coaProbe && (!n.setup?.attemptId || n.coaProbe.attemptId === n.setup.attemptId)
+      n.coaProbe &&
+      (!n.setup?.attemptId ||
+        n.coaProbe.attemptId === n.setup.attemptId ||
+        // A manual verification's test after the attempt is current evidence too.
+        (n.coaProbe.attemptId?.startsWith('manual:') && n.coaProbe.requestedAt >= n.setup.issuedAt))
         ? n.coaProbe
         : undefined;
     const probe: z.output<typeof statusView>['coa']['probe'] = !p
@@ -1559,6 +1670,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const s = n.setup;
     const d = n.discovered;
     const now = Date.now();
+    // Read-only toward the router; stores a manual run's answered test CoA (DB only).
+    const m = await this.finalizeManual(n);
+    const manual = m ? this.manualViewOf({ ...n, manualConfig: m }, m) : null;
+    const superseded = supersededAttempt(s, m);
     const state = setupState(s, now);
     const done0 = completedAt(s);
     const active = state === 'pending';
@@ -1568,6 +1683,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       s && astate !== 'none'
         ? {
             state: astate,
+            superseded,
+            cancelledAt: s.cancelledAt?.toISOString() ?? null,
             link: (s.fetchedAt ? 'used' : s.expiresAt.getTime() < now ? 'expired' : 'unused') as
               'unused' | 'used' | 'expired',
             issuedAt: s.issuedAt.toISOString(),
@@ -1602,6 +1719,16 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           state: 'skip',
           label,
           detail: 'Not set up from the panel (configured by hand, or not yet).',
+        };
+      // Kept as history; it does not judge a router configured or verified another way.
+      if (attempt.superseded && attempt.state !== 'confirmed')
+        return {
+          key: 'script',
+          state: 'skip',
+          label,
+          detail: attempt.cancelledAt
+            ? `The automatic setup attempt was cancelled ${attempt.cancelledAt} (kept in the history).`
+            : `The automatic setup attempt (${attempt.state}) is older than the manual configuration verification: kept in the history, not checked any more.${attempt.link === 'unused' ? ' Its link still works until it expires; cancel it if it is not needed.' : ''}`,
         };
       const active = av?.state === 'scheduled' || av?.state === 'running';
       const soft = attempt.errors.filter((x) => !criticalErrors([x]).length);
@@ -1755,13 +1882,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       done,
       configured,
       waiting:
-        (active && astate !== 'ran') ||
-        av?.state === 'scheduled' ||
-        av?.state === 'running' ||
+        (active && astate !== 'ran' && !superseded) ||
+        (!superseded && (av?.state === 'scheduled' || av?.state === 'running')) ||
+        manual?.state === 'checking' ||
         coa.coa.probe === 'queued' ||
         n.radiusId == null,
       completedAt: done0?.toISOString() ?? null,
       attempt,
+      method: configMethod(s, m, manual?.state ?? 'none'),
+      manual,
       coa: coa.coa,
       discovered: d
         ? {
@@ -1794,6 +1923,279 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         fallbackAcctPort: o?.fallback?.acctPort ?? null,
       },
     };
+  }
+
+  // ---- Manual configuration: a router configured by hand, verified read-only (no script, marks or report)
+
+  /** Stores the result of a run whose test CoA was answered, replaced or not run in time (once, by run id). */
+  private async finalizeManual(n: NasDeviceDoc): Promise<NasManualConfig | undefined> {
+    const m = n.manualConfig;
+    if (!m || m.state !== 'checking') return m;
+    const o = manualOutcome(m, n.coaProbe);
+    if (o.state !== 'verified' && o.state !== 'failed') return m;
+    const next: NasManualConfig = {
+      ...m,
+      state: o.state,
+      checks: [
+        ...m.checks.filter((c) => c.key !== 'coa'),
+        {
+          key: 'coa',
+          state: o.coa === 'ok' ? 'ok' : 'fail',
+          detail:
+            o.coa === 'ok'
+              ? `Authenticated reply (${n.coaProbe?.result}) to a test for a session that does not exist: path and secret work; no customer was affected.`
+              : o.message,
+        },
+      ],
+      finishedAt: new Date(),
+      message: o.message,
+      ...(o.state === 'verified' ? { lastVerifiedAt: m.requestedAt } : {}),
+    };
+    const u = await this.nas
+      .raw()
+      .updateOne(
+        { _id: n._id, 'manualConfig.id': m.id, 'manualConfig.state': 'checking' },
+        { $set: { manualConfig: next } },
+      );
+    if (u.modifiedCount === 1)
+      await this.audit.record({
+        tenantId: n.tenantId,
+        actor: { id: 'system:router-setup', type: 'system', name: 'Router setup' },
+        action: 'nas.manual_verify_result',
+        entity: { type: 'nas', id: n._id.toHexString() },
+        after: { runId: m.id, result: o.state, coa: n.coaProbe?.result ?? null },
+      });
+    return next;
+  }
+
+  private manualViewOf(n: NasDeviceDoc, m: NasManualConfig): z.output<typeof manualView> {
+    const o = manualOutcome(m, n.coaProbe);
+    const state = o.state === 'none' ? 'failed' : o.state;
+    const last = state === 'verified' ? m.requestedAt : m.lastVerifiedAt;
+    return {
+      state,
+      method: configMethod(n.setup, m, state),
+      message: o.message || m.message || '',
+      requestedAt: m.requestedAt.toISOString(),
+      finishedAt: m.finishedAt?.toISOString() ?? null,
+      lastVerifiedAt: last?.toISOString() ?? null,
+      checks: m.checks.map((c) => ({ ...c, label: MANUAL_LABELS[c.key] ?? c.key })),
+      connection: m.transport
+        ? {
+            port: m.transport.port,
+            tls: m.transport.tls,
+            security: connectionSecurity(m.transport, m.transport.tls),
+          }
+        : null,
+      routerOs: m.routerOs ?? null,
+    };
+  }
+
+  /**
+   * Verify manual configuration (POST, nas.write, audited, shares Re-test's once-a-minute limit). Reads the router over
+   * the saved API login and its saved transport (plain only when the admin saved it so), checks the RADIUS entry,
+   * services, PPP AAA and CoA settings, then sends a harmless test CoA. Never writes to the router, never changes the
+   * saved login, needs no setup attempt. Stops automatic verification of an older attempt so it cannot overwrite this.
+   */
+  async manualVerify(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof manualView>> {
+    const n0 = await this.nas.doc(ctx, id, 'manage');
+    if ((n0.vendor ?? 'mikrotik') !== 'mikrotik')
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'Manual verification reads RouterOS settings: MikroTik routers only.',
+      );
+    if (!n0.api?.password)
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'Save the router API login first (API login on the router page). Verification only reads the router with it.',
+      );
+    if (!n0.api.enabled)
+      throw new AppError(409, 'CONFLICT', 'The router API login is turned off. Turn it on to verify.');
+    const t = this.config.radiusTarget;
+    if (!t.host || !isIPv4(t.host))
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'RADIUS_PUBLIC_HOST must be this server’s IPv4 address to check the router’s RADIUS entry.',
+      );
+    const now = new Date();
+    const n = await this.nas.raw().findOneAndUpdate(
+      {
+        _id: id,
+        tenantId: n0.tenantId,
+        status: 'active',
+        $or: [
+          { verifyAt: { $exists: false } },
+          { verifyAt: { $lt: new Date(now.getTime() - VERIFY_EVERY_MS) } },
+        ],
+      },
+      { $set: { verifyAt: now } },
+      { returnDocument: 'after' },
+    );
+    if (!n?.api?.password)
+      throw new AppError(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        'A check ran less than a minute ago. Try again shortly.',
+        undefined,
+        { 'retry-after': '60' },
+      );
+    const prev = await this.finalizeManual(n);
+    const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
+    const pw = this.crypto.decrypt(n.api.password, apiAad(n._id));
+    // Read-only, and without the secret column (never read, logged or stored).
+    const c = await this.live.checkAndRead(n, n.api.username, pw, transport(n.api)!, [
+      ['/radius/print', '=.proplist=address,service,authentication-port,accounting-port,disabled'],
+      ['/ppp/aaa/print'],
+      ['/radius/incoming/print'],
+      ['/system/resource/print', '=.proplist=version'],
+    ]);
+    await this.live.noteHealth(
+      n._id,
+      c.ok
+        ? { ok: true, tls: c.tls!, pinned: c.pinned, port: c.port! }
+        : { ok: false, kind: c.kind ?? 'offline', message: c.message },
+      true,
+    );
+    const label = (k: string) => MANUAL_LABELS[k] ?? k;
+    const checks: NasManualConfig['checks'] = [];
+    const conn = c.ok ? { port: c.port!, tls: c.tls!, pinned: c.pinned } : undefined;
+    let state: NasManualConfig['state'] = 'failed';
+    let message: string;
+    let routerOs: string | undefined;
+    if (conn) {
+      checks.push({
+        key: 'api',
+        state: 'ok',
+        detail: `Connected on port ${conn.port}: ${connectionSecurity(conn, conn.tls)}`,
+      });
+      routerOs = c.reads[3]?.[0]?.version?.slice(0, 64);
+      const r = manualConfigCheck(
+        { radius: c.reads[0] ?? null, pppAaa: c.reads[1] ?? null, incoming: c.reads[2] ?? null },
+        {
+          radiusIp: t.host,
+          authPort: t.authPort,
+          acctPort: t.acctPort,
+          coaPort: n.coaPort,
+          interimMax: pg?.interim ?? 300,
+        },
+      );
+      checks.push(...r.checks);
+      if (r.ok) {
+        state = 'checking';
+        message = 'Configuration read back; waiting for the router to answer the test CoA.';
+        checks.push({
+          key: 'coa',
+          state: 'pending',
+          detail: `Test CoA sent from ${this.coaSources().join(', ') || 'RADIUS_PUBLIC_HOST'}; waiting for the router’s answer.`,
+        });
+      } else {
+        const bad = r.checks.filter((x) => x.state === 'fail').map((x) => label(x.key).toLowerCase());
+        message = `Not verified: the router’s configuration does not match (${bad.join('; ')}).`;
+        checks.push({ key: 'coa', state: 'skip', detail: 'Not tested: fix the configuration first.' });
+      }
+    } else {
+      checks.push({ key: 'api', state: 'fail', detail: c.message });
+      for (const k of ['radius', 'services', 'ppp-aaa', 'coa-config', 'coa'])
+        checks.push({ key: k, state: 'skip', detail: 'Not checked: no API connection.' });
+      message = `Not verified: the panel could not log in to the router API. ${c.message}`;
+    }
+    const lastVerifiedAt = prev?.state === 'verified' ? prev.requestedAt : prev?.lastVerifiedAt;
+    const probeAt = new Date();
+    const m: NasManualConfig = {
+      id: randomBytes(6).toString('hex'),
+      requestedAt: now,
+      requestedBy: ctx.userId.toHexString(),
+      state,
+      checks,
+      message,
+      ...(conn ? { transport: conn } : {}),
+      ...(routerOs ? { routerOs } : {}),
+      ...(state === 'checking' ? { probeRequestedAt: probeAt } : { finishedAt: probeAt }),
+      ...(lastVerifiedAt ? { lastVerifiedAt } : {}),
+    };
+    // The admin's newer decision: an older attempt's automatic job stops (its history is kept).
+    const av = n.setup?.autoVerify;
+    const stop =
+      av && (av.state === 'scheduled' || av.state === 'running')
+        ? {
+            'setup.autoVerify.state': 'failed',
+            'setup.autoVerify.message': 'Stopped: the router’s configuration was verified manually.',
+          }
+        : {};
+    const write = { manualConfig: m, ...stop };
+    if (state === 'checking') await this.sendProbe(n, manualProbeId(m), {}, write, probeAt);
+    else await this.nas.raw().updateOne({ _id: n._id, tenantId: n.tenantId }, { $set: write });
+    noteChange({
+      after: {
+        manualVerification: {
+          runId: m.id,
+          state,
+          checks: Object.fromEntries(checks.map((x) => [x.key, x.state])),
+          connection: conn ? { port: conn.port, tls: conn.tls, pinned: conn.pinned } : null,
+          routerOs: routerOs ?? null,
+        },
+        ...(av && 'setup.autoVerify.state' in stop ? { stoppedAutoVerify: av.attemptId } : {}),
+      },
+      entityId: n._id,
+    });
+    return this.manualViewOf(
+      {
+        ...n,
+        manualConfig: m,
+        ...(state === 'checking' ? { coaProbe: { requestedAt: probeAt, attemptId: manualProbeId(m) } } : {}),
+      },
+      m,
+    );
+  }
+
+  /**
+   * Cancels an obsolete setup attempt (POST, nas.write, audited): its link stops working and it is no longer verified
+   * automatically; its record (issued, downloaded, report, errors) is kept as history. A confirmed attempt is the
+   * router's setup history and is not cancelled.
+   */
+  async cancelAttempt(ctx: AuthContext, id: ObjectId) {
+    const n = await this.nas.doc(ctx, id, 'manage');
+    const s = n.setup;
+    const st = attemptState(s);
+    if (!s?.attemptId || st === 'none')
+      throw new AppError(409, 'CONFLICT', 'There is no setup attempt to cancel.');
+    if (st === 'confirmed')
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'This setup attempt was confirmed on the router; it is the router’s setup history and is not cancelled.',
+      );
+    if (st !== 'cancelled') {
+      const av = s.autoVerify;
+      const u = await this.nas.raw().updateOne(
+        {
+          _id: n._id,
+          tenantId: n.tenantId,
+          'setup.attemptId': s.attemptId,
+          'setup.cancelledAt': { $exists: false },
+        },
+        {
+          $set: {
+            'setup.cancelledAt': new Date(),
+            'setup.cancelledBy': ctx.userId.toHexString(),
+            ...(av && (av.state === 'scheduled' || av.state === 'running')
+              ? { 'setup.autoVerify.state': 'failed', 'setup.autoVerify.message': 'Cancelled by an admin.' }
+              : {}),
+          },
+          $unset: { 'setup.tokenHash': '', 'setup.pendingApi': '' },
+        },
+      );
+      if (u.modifiedCount === 1)
+        noteChange({
+          before: { setupAttempt: { id: s.attemptId, state: st } },
+          after: { setupAttempt: { id: s.attemptId, state: 'cancelled' } },
+          entityId: n._id,
+        });
+    }
+    return { attempt: 'cancelled' as const };
   }
 
   async removeScript(ctx: AuthContext, id: ObjectId) {
@@ -1847,6 +2249,34 @@ export class RouterSetupController {
   })
   verify(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.s.verify(ctx, p.id);
+  }
+
+  @Post('nas/:id/setup/manual-verify')
+  @Endpoint({
+    summary:
+      'Verify manual configuration: read-only check of a router configured by hand over the saved API login, then a test CoA (no setup attempt needed; changes nothing on the router)',
+    tags: ['nas'],
+    audit: 'nas.manual_verify',
+    permission: 'nas.write',
+    params: idParams,
+    response: manualView,
+  })
+  manualVerify(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.manualVerify(ctx, p.id);
+  }
+
+  @Post('nas/:id/setup/cancel')
+  @Endpoint({
+    summary:
+      'Cancel the current (obsolete) automatic setup attempt: its link and automatic verification stop; its history is kept',
+    tags: ['nas'],
+    audit: 'nas.setup_cancel',
+    permission: 'nas.write',
+    params: idParams,
+    response: z.object({ attempt: z.literal('cancelled') }),
+  })
+  cancel(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.cancelAttempt(ctx, p.id);
   }
 
   @Get('nas/:id/setup/remove-script')

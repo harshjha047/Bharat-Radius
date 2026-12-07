@@ -23,7 +23,14 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService, type BranchNet } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { EgressService } from './egress.js';
-import { attemptState, completedAt, setupState } from './setup-state.js';
+import {
+  attemptState,
+  completedAt,
+  configMethod,
+  manualOutcome,
+  setupState,
+  supersededAttempt,
+} from './setup-state.js';
 
 /** RouterOS major version; spreadsheets and staff write "v6", "6", "6.49.20" or "RouterOS 7" interchangeably. */
 const routerOsVersion = z.preprocess(
@@ -130,7 +137,23 @@ const nasView = z.object({
    * (not yet confirmed) · confirmed (config read back, or a clean report without API) · failed (critical section or
    * readback mismatch) · expired.
    */
-  setupAttempt: z.enum(['none', 'issued', 'downloaded', 'ran', 'reported', 'confirmed', 'failed', 'expired']),
+  setupAttempt: z.enum([
+    'none',
+    'issued',
+    'downloaded',
+    'ran',
+    'reported',
+    'confirmed',
+    'failed',
+    'expired',
+    'cancelled',
+  ]),
+  /** The latest attempt is cancelled or older than a manual verification: history only, it judges nothing. */
+  setupAttemptSuperseded: z.boolean(),
+  /** How the router was configured: automatic (setup confirmed) · manual (manual verification passed) · none. */
+  configMethod: z.enum(['automatic', 'manual', 'none']),
+  /** The last manual configuration verification. */
+  manualVerification: z.enum(['none', 'checking', 'verified', 'failed']),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
   routerOsBuild: z.string().nullable(),
   monitorPorts: z.array(z.object({ interface: z.string(), label: z.string().nullable() })),
@@ -172,6 +195,11 @@ const person = (id: string | undefined, people?: Map<string, string>): Person | 
   return name ? { id, name } : null;
 };
 
+const manualFields = (n: NasDeviceDoc) => {
+  const manualVerification = manualOutcome(n.manualConfig, n.coaProbe).state;
+  return { manualVerification, configMethod: configMethod(n.setup, n.manualConfig, manualVerification) };
+};
+
 const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => ({
   id: n._id.toHexString(),
   name: n.name,
@@ -190,6 +218,8 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
   setupState: setupState(n.setup),
   setupCompletedAt: completedAt(n.setup)?.toISOString() ?? null,
   setupAttempt: attemptState(n.setup),
+  setupAttemptSuperseded: supersededAttempt(n.setup, n.manualConfig),
+  ...manualFields(n),
   routerOsBuild: n.discovered?.version ?? null,
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
   owner: o.owner ?? null,

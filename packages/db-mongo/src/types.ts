@@ -189,7 +189,31 @@ export interface NasDeviceDoc extends Standard {
   coaProbe?: NasCoaProbe;
   /** Last setup verification (rate limit: one per minute per router). */
   verifyAt?: Date;
+  /** Last manual configuration verification: read-only check of a router configured by hand (no setup script). */
+  manualConfig?: NasManualConfig;
   version: number;
+}
+
+/**
+ * Verification of a router configured by hand: read back over the saved API login, then a test CoA. Independent of
+ * setup attempts (no isp-radius comments, marks or reports). Never written by automatic verification.
+ */
+export interface NasManualConfig {
+  /** This run; the test CoA carries `manual:<id>` as its attemptId. */
+  id: string;
+  requestedAt: Date;
+  requestedBy: string;
+  /** checking: readback passed, test CoA not answered yet. */
+  state: 'checking' | 'verified' | 'failed';
+  checks: { key: string; state: 'ok' | 'fail' | 'skip' | 'pending'; detail: string }[];
+  /** The API connection that was used (what it verified, never claimed beyond that). */
+  transport?: { port: number; tls: boolean; pinned: boolean };
+  routerOs?: string;
+  probeRequestedAt?: Date;
+  finishedAt?: Date;
+  message?: string;
+  /** requestedAt of the last run that passed (kept across later runs). */
+  lastVerifiedAt?: Date;
 }
 
 export interface NasCoaProbe {
@@ -267,6 +291,9 @@ export interface NasSetup {
   ranEvidence?: 'report' | 'router-mark';
   /** Automatic verification after the report (or after a download with no report): bounded retries. */
   autoVerify?: NasSetupAutoVerify;
+  /** The admin cancelled this attempt as obsolete (its link and automatic verification stop; history is kept). */
+  cancelledAt?: Date;
+  cancelledBy?: string;
   options: NasSetupOptions;
   /** API login the script creates; becomes `api` when the router reports back (AAD `nas.api:<id>`). */
   pendingApi?: { username: string; password: EncryptedField };

@@ -95,6 +95,70 @@ export function useVerify(id: string) {
   });
 }
 
+/** Verify manual configuration (nas.write): read-only check over the saved API login, then a test CoA. */
+function useManualVerify(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/setup/manual-verify', { params: { path: { id } } })),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['nas', id], exact: false }),
+  });
+}
+
+/** Cancel an obsolete automatic setup attempt (its history is kept). */
+function useCancelAttempt(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { silent: true },
+    mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/setup/cancel', { params: { path: { id } } })),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['nas', id], exact: false }),
+  });
+}
+
+type ManualResult = NonNullable<NonNullable<ReturnType<typeof useStatus>['data']>['manual']>;
+
+/** The manual verification result: method, verification status and each check, apart from automatic setup. */
+function ManualVerification({ m }: { m: ManualResult }) {
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">Manual configuration</span>
+        {m.state === 'verified' ? (
+          <Badge tone="success">Manually configured — Operational</Badge>
+        ) : m.state === 'checking' ? (
+          <Badge tone="info">Verifying</Badge>
+        ) : (
+          <Badge tone="danger">Not verified</Badge>
+        )}
+        <span className="text-xs text-muted-foreground">
+          {new Date(m.requestedAt).toLocaleString()}
+          {m.state !== 'verified' && m.lastVerifiedAt
+            ? ` · last verified ${new Date(m.lastVerifiedAt).toLocaleString()}`
+            : ''}
+        </span>
+      </div>
+      <ol className="space-y-1.5">
+        {m.checks.map((c) => (
+          <li key={c.key} className="flex items-start gap-2.5 text-sm">
+            <StepIcon state={c.state} className="mt-0.5" />
+            <span>
+              <span className={cn('font-medium', c.state === 'skip' && 'text-muted-foreground')}>
+                {c.label}
+              </span>
+              <span className="block text-xs text-muted-foreground">{c.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted-foreground">
+        {m.message}
+        {m.routerOs ? ` RouterOS ${m.routerOs}.` : ''} Read-only: nothing on the router was changed. This is
+        not automatic onboarding.
+      </p>
+    </div>
+  );
+}
+
 /** Script ran · Radius hears the router · API reachable · CoA; with what the router reported. */
 export function SetupChecklist({ id, live = false }: { id: string; live?: boolean }) {
   const can = useCan();
@@ -102,6 +166,8 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
   const q = useStatus(id, live || polling);
   const qc = useQueryClient();
   const verify = useVerify(id);
+  const manualVerify = useManualVerify(id);
+  const cancel = useCancelAttempt(id);
   const reported = q.data?.attempt?.reportedAt ?? null;
   const adopted = q.data?.attempt?.verification?.state ?? null;
   const seen = useRef<string | null>(null);
@@ -137,12 +203,13 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           </li>
         ))}
       </ol>
+      {s.manual ? <ManualVerification m={s.manual} /> : null}
       {s.configured && !s.done ? (
         <p className="text-sm text-success-text">
           The router is set up. Radius readiness shows once the first customer connects.
         </p>
       ) : null}
-      {s.attempt?.verification && s.attempt.verification.state !== 'done' ? (
+      {s.attempt?.verification && s.attempt.verification.state !== 'done' && !s.attempt.superseded ? (
         <p className="text-xs text-muted-foreground">
           {s.attempt.verification.state === 'failed'
             ? `Automatic check stopped after ${s.attempt.verification.tries} tries: ${s.attempt.verification.message ?? ''}`
@@ -184,10 +251,39 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           >
             Re-test router
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={manualVerify.isPending}
+            title="For a router configured by hand: reads its RADIUS, PPP AAA and CoA settings with the saved API login and sends a harmless test CoA. Changes nothing on the router."
+            onClick={() => {
+              setPolling(true);
+              manualVerify.mutate();
+            }}
+          >
+            Verify manual configuration
+          </Button>
+          {s.attempt && s.attempt.state !== 'confirmed' && s.attempt.state !== 'cancelled' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              loading={cancel.isPending}
+              title="Stops this automatic setup attempt (its link and automatic checks). Its history is kept."
+              onClick={() => cancel.mutate()}
+            >
+              Cancel setup attempt
+            </Button>
+          ) : null}
           <span className="text-xs text-muted-foreground">
-            Troubleshooting only: the panel checks by itself after setup.
+            Re-test is troubleshooting only: the panel checks by itself after setup.
           </span>
           {verify.error ? <span className="text-xs text-danger-text">{errorText(verify.error)}</span> : null}
+          {manualVerify.error ? (
+            <span className="text-xs text-danger-text">{errorText(manualVerify.error)}</span>
+          ) : null}
+          {cancel.error ? <span className="text-xs text-danger-text">{errorText(cancel.error)}</span> : null}
           {verify.data?.api?.promoted ? (
             <span className="text-xs text-success-text">The login the setup created is now in use.</span>
           ) : null}
@@ -620,11 +716,24 @@ export function SetupBadge({
     status: string;
     radiusId: number | null;
     setupCompletedAt: string | null;
-    setupAttempt: 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+    setupAttempt:
+      | 'none'
+      | 'issued'
+      | 'downloaded'
+      | 'ran'
+      | 'reported'
+      | 'confirmed'
+      | 'failed'
+      | 'expired'
+      | 'cancelled';
+    setupAttemptSuperseded: boolean;
+    configMethod: 'automatic' | 'manual' | 'none';
+    manualVerification: 'none' | 'checking' | 'verified' | 'failed';
     lastSeenAt: string | null;
     apiHealth: { ok: boolean } | null;
   };
 }) {
+  const manual = n.configMethod === 'manual' || n.manualVerification !== 'none';
   const op =
     n.status === 'disabled' ? (
       <Badge tone="danger">Disabled</Badge>
@@ -632,7 +741,7 @@ export function SetupBadge({
       <Badge title="Waiting for the sync worker">Syncing</Badge>
     ) : n.lastSeenAt ? (
       <Badge tone="success">Active</Badge>
-    ) : n.setupCompletedAt ? (
+    ) : n.setupCompletedAt || n.configMethod === 'manual' ? (
       <Badge tone="info" title="Set up; no Radius packet yet">
         No traffic yet
       </Badge>
@@ -660,11 +769,30 @@ export function SetupBadge({
     expired: n.setupCompletedAt
       ? null
       : ['Setup not completed', 'warning', 'The last link was not confirmed'],
+    cancelled: null,
   };
-  const a = n.status === 'disabled' ? null : attempt[n.setupAttempt];
+  // A cancelled attempt, or one older than a manual verification, is history only.
+  const a = n.status === 'disabled' || n.setupAttemptSuperseded ? null : attempt[n.setupAttempt];
+  const m: [string, 'success' | 'info' | 'danger', string] | null =
+    n.status === 'disabled' || !manual
+      ? null
+      : n.manualVerification === 'verified'
+        ? [
+            'Manually configured — Operational',
+            'success',
+            'Configured by hand; RADIUS, PPP AAA and CoA settings read back and an authenticated test CoA answered',
+          ]
+        : n.manualVerification === 'checking'
+          ? ['Verifying manual configuration', 'info', 'Waiting for the router to answer the test CoA']
+          : ['Manual verification failed', 'danger', 'Open the router to see which check failed'];
   return (
     <span className="flex flex-wrap gap-1">
       {op}
+      {m ? (
+        <Badge tone={m[1]} title={m[2]}>
+          {m[0]}
+        </Badge>
+      ) : null}
       {a ? (
         <Badge tone={a[1]} title={a[2]}>
           {a[0]}

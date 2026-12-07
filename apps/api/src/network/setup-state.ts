@@ -1,5 +1,8 @@
 import { isIP } from 'node:net';
-import type { NasSetup } from '@isp/db-mongo';
+import type { NasCoaProbe, NasManualConfig, NasSetup } from '@isp/db-mongo';
+
+/** A test CoA the workers have not answered by then is reported as not run. */
+export const COA_PROBE_STALE_MS = 2 * 60_000;
 
 /** A setup attempt accepts its report this long after the link was issued (a downloaded file runs later). */
 export const ATTEMPT_MS = 2 * 3_600_000;
@@ -50,8 +53,9 @@ export const confirmedThis = (s: NasSetup | undefined) =>
 export function attemptState(
   s: NasSetup | undefined,
   now = Date.now(),
-): 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired' {
+): 'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired' | 'cancelled' {
   if (!s?.attemptId && !s?.issuedAt) return 'none';
+  if (cancelledThis(s)) return 'cancelled';
   const check = s.attemptId && s.configCheck?.attemptId === s.attemptId ? s.configCheck : null;
   if ((check && !check.ok) || (s.reportedAt && criticalErrors(s.errors).length)) return 'failed';
   if (confirmedThis(s) && (s.reportedAt || (s.attemptId && s.ranAttemptId === s.attemptId)))
@@ -61,6 +65,19 @@ export function attemptState(
   if (!s.tokenHash || s.issuedAt.getTime() + ATTEMPT_MS <= now) return 'expired';
   return s.fetchedAt ? 'downloaded' : 'issued';
 }
+
+/** The admin cancelled the current attempt as obsolete (kept as history; no longer verified). */
+export const cancelledThis = (s: NasSetup | undefined) =>
+  !!s?.cancelledAt && s.cancelledAt.getTime() >= s.issuedAt.getTime();
+
+/**
+ * The current attempt no longer decides anything: cancelled, or issued before a manual verification started (that
+ * run is the newer decision). Automatic verification never writes for it (CHR-005 stale guard).
+ */
+export const supersededAttempt = (
+  s: NasSetup | undefined,
+  m: Pick<NasManualConfig, 'requestedAt'> | undefined,
+) => !!s && (cancelledThis(s) || (!!m && m.requestedAt.getTime() >= s.issuedAt.getTime()));
 
 /** Records written before attempts existed counted a report as completion; attempt-based ones need confirmation. */
 export const completedAt = (s: NasSetup | undefined) =>
@@ -155,4 +172,176 @@ export function linkWarnings(base: string): string[] {
         `The link uses ${host}: the router needs a route to it (VPN or LAN) to download the setup and report back.`,
       ]
     : [];
+}
+
+/** Test CoA id of a manual verification run (kept apart from setup attempt ids). */
+export const manualProbeId = (m: Pick<NasManualConfig, 'id'>) => `manual:${m.id}`;
+
+const yes = (v: string | undefined) => v === 'true' || v === 'yes';
+const services = (v: string | undefined) =>
+  (v ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+export type ManualCheck = { key: string; state: 'ok' | 'fail' | 'skip'; detail: string };
+
+/**
+ * Read-only check of a router configured by hand (no isp-radius comments or setup marks needed): an enabled /radius
+ * entry for this server with its ports and a service RADIUS is used for; PPP AAA with accounting and an interim
+ * update no longer than the ISP's interval where the entry serves PPP; /radius incoming accepting CoA on the router's
+ * CoA port. Unreadable menus fail (never counted as matching). Secrets are not read or compared: the test CoA proves
+ * the secret.
+ */
+export function manualConfigCheck(
+  r: ConfigReads,
+  want: { radiusIp: string; authPort: number; acctPort: number; coaPort: number; interimMax: number },
+): { ok: boolean; checks: ManualCheck[] } {
+  const checks: ManualCheck[] = [];
+  let svc: string[] = [];
+  if (!r.radius) checks.push({ key: 'radius', state: 'fail', detail: 'Could not read /radius.' });
+  else {
+    const forUs = r.radius.filter((x) => x.address === want.radiusIp);
+    const on = forUs.filter((x) => !yes(x.disabled));
+    const portOk = (x: Record<string, string>) =>
+      (!x['authentication-port'] || Number(x['authentication-port']) === want.authPort) &&
+      (!x['accounting-port'] || Number(x['accounting-port']) === want.acctPort);
+    const good = on.filter(portOk);
+    if (good.length) {
+      svc = [...new Set(good.flatMap((x) => services(x.service)))];
+      checks.push({
+        key: 'radius',
+        state: 'ok',
+        detail: `Enabled RADIUS entry for ${want.radiusIp} (ports ${want.authPort}/${want.acctPort}).`,
+      });
+    } else
+      checks.push({
+        key: 'radius',
+        state: 'fail',
+        detail: on.length
+          ? `The RADIUS entry for ${want.radiusIp} uses ports ${on[0]!['authentication-port'] ?? '?'}/${on[0]!['accounting-port'] ?? '?'}; this server listens on ${want.authPort}/${want.acctPort}.`
+          : forUs.length
+            ? `The RADIUS entry for ${want.radiusIp} is disabled.`
+            : `No RADIUS entry for ${want.radiusIp} on the router.`,
+      });
+  }
+  const used = svc.filter((x) => x === 'ppp' || x === 'hotspot' || x === 'dhcp' || x === 'login');
+  const subscriber = used.filter((x) => x !== 'login');
+  if (checks[0]?.state === 'ok')
+    checks.push(
+      subscriber.length
+        ? { key: 'services', state: 'ok', detail: `RADIUS is used for ${svc.join(', ')}.` }
+        : {
+            key: 'services',
+            state: 'fail',
+            detail: `The RADIUS entry is not used for customers (service: ${svc.join(', ') || 'none'}); set service=ppp (and hotspot / dhcp where used).`,
+          },
+    );
+  else checks.push({ key: 'services', state: 'skip', detail: 'Needs the RADIUS entry.' });
+  if (!svc.includes('ppp'))
+    checks.push({ key: 'ppp-aaa', state: 'skip', detail: 'Not applicable: RADIUS is not used for PPP.' });
+  else {
+    const p = r.pppAaa?.[0];
+    if (!p) checks.push({ key: 'ppp-aaa', state: 'fail', detail: 'Could not read /ppp aaa.' });
+    else {
+      const bad: string[] = [];
+      if (!yes(p['use-radius'])) bad.push(`use-radius=${p['use-radius'] ?? '?'}`);
+      if (!yes(p.accounting)) bad.push(`accounting=${p.accounting ?? '?'}`);
+      const iv = durationSeconds(p['interim-update']);
+      if (!iv || iv > want.interimMax) bad.push(`interim-update=${p['interim-update'] ?? '?'}`);
+      checks.push(
+        bad.length
+          ? {
+              key: 'ppp-aaa',
+              state: 'fail',
+              detail: `PPP AAA: ${bad.join(', ')}. Needs use-radius=yes accounting=yes and interim-update of at most ${want.interimMax} s.`,
+            }
+          : {
+              key: 'ppp-aaa',
+              state: 'ok',
+              detail: `PPP uses RADIUS with accounting every ${iv} s.`,
+            },
+      );
+    }
+  }
+  const i = r.incoming?.[0];
+  if (!i) checks.push({ key: 'coa-config', state: 'fail', detail: 'Could not read /radius incoming.' });
+  else if (!yes(i.accept))
+    checks.push({ key: 'coa-config', state: 'fail', detail: 'RADIUS incoming (CoA) is not accepted.' });
+  else if (i.port && Number(i.port) !== want.coaPort)
+    checks.push({
+      key: 'coa-config',
+      state: 'fail',
+      detail: `RADIUS incoming listens on ${i.port}; this router is saved with CoA port ${want.coaPort}.`,
+    });
+  else checks.push({ key: 'coa-config', state: 'ok', detail: `CoA accepted on port ${want.coaPort}.` });
+  return { ok: checks.every((c) => c.state !== 'fail'), checks };
+}
+
+/**
+ * A manual verification run as it stands: final states are stored; a run waiting for its test CoA is decided by that
+ * CoA's answer (an authenticated ACK/NAK proves path and secret), and fails when the test was replaced by a newer
+ * one or the workers did not answer in time.
+ */
+export function manualOutcome(
+  m: NasManualConfig | undefined,
+  p: NasCoaProbe | undefined,
+  now = Date.now(),
+  staleMs = COA_PROBE_STALE_MS,
+): { state: 'none' | 'checking' | 'verified' | 'failed'; coa: 'ok' | 'fail' | 'pending'; message: string } {
+  if (!m) return { state: 'none', coa: 'pending', message: '' };
+  if (m.state !== 'checking')
+    return {
+      state: m.state,
+      coa: m.checks.find((c) => c.key === 'coa')?.state === 'ok' ? 'ok' : 'fail',
+      message: m.message ?? '',
+    };
+  const mine =
+    !!p &&
+    p.attemptId === manualProbeId(m) &&
+    !!m.probeRequestedAt &&
+    p.requestedAt.getTime() === m.probeRequestedAt.getTime();
+  if (!mine)
+    return {
+      state: 'failed',
+      coa: 'fail',
+      message: 'The test CoA was replaced by a newer test before it was answered. Verify again.',
+    };
+  if (p.at && p.at >= p.requestedAt) {
+    if (p.result === 'ack' || p.result === 'nak')
+      return {
+        state: 'verified',
+        coa: 'ok',
+        message:
+          'Configuration read back and the router answered the test CoA (authenticated reply: path and secret work).',
+      };
+    return {
+      state: 'failed',
+      coa: 'fail',
+      message: `The router did not answer the test CoA (${p.result ?? 'error'}${p.message ? `: ${p.message}` : ''}).`,
+    };
+  }
+  if (now - p.requestedAt.getTime() > staleMs)
+    return {
+      state: 'failed',
+      coa: 'fail',
+      message: 'The workers did not run the test CoA. Check that isp-workers is up, then verify again.',
+    };
+  return { state: 'checking', coa: 'pending', message: 'Waiting for the router to answer the test CoA.' };
+}
+
+/**
+ * How the router was configured, apart from attempts, verification and health: manual once a manual verification has
+ * passed (kept when a later run fails: that is its verification status), unless an automatic attempt issued after it
+ * was confirmed; automatic once an attempt was confirmed; else none.
+ */
+export function configMethod(
+  s: NasSetup | undefined,
+  m: NasManualConfig | undefined,
+  manual: 'none' | 'checking' | 'verified' | 'failed',
+): 'automatic' | 'manual' | 'none' {
+  const verifiedAt = manual === 'verified' ? m!.requestedAt : m?.lastVerifiedAt;
+  if (verifiedAt && !(s && confirmedThis(s) && s.issuedAt.getTime() > verifiedAt.getTime())) return 'manual';
+  if (completedAt(s)) return 'automatic';
+  return 'none';
 }
