@@ -26222,6 +26222,12 @@
                         },
                         "fallbackIp": {
                           "type": ["string", "null"]
+                        },
+                        "fallbackAuthPort": {
+                          "type": ["number", "null"]
+                        },
+                        "fallbackAcctPort": {
+                          "type": ["number", "null"]
                         }
                       },
                       "required": [
@@ -26232,7 +26238,9 @@
                         "apiTls",
                         "allowPlainApi",
                         "restrictApiService",
-                        "fallbackIp"
+                        "fallbackIp",
+                        "fallbackAuthPort",
+                        "fallbackAcctPort"
                       ],
                       "additionalProperties": false
                     }

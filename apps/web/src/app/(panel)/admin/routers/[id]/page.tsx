@@ -7,6 +7,7 @@ import { useParams } from 'next/navigation';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from '@/lib/toast';
 import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
+import { RadiusTarget } from '@/components/radius-target';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
 import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
@@ -739,6 +740,9 @@ export default function RouterPage() {
         </Card>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <RadiusTarget router={{ ip: n.ip, coaPort: n.coaPort }} />
+          </div>
           <SetupCard id={id} name={n.name} state={n.setupState} />
           <ApiForm id={id} />
           {n?.apiEnabled ? (
