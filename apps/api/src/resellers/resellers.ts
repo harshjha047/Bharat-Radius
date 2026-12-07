@@ -33,6 +33,7 @@ import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { passwordSchema } from '../auth/passwords.js';
 import { SessionUsers } from '../auth/session-users.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import {
@@ -210,6 +211,7 @@ export class ResellersService {
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(SessionUsers) private readonly sessions: SessionUsers,
     @Inject(UsersService) private readonly users: UsersService,
+    @Inject(SessionsService) private readonly branches: SessionsService,
   ) {}
 
   private db(ctx: AuthContext) {
@@ -627,6 +629,8 @@ export class ResellersService {
     });
     noteChange({ before: cur, after: moved, entityId: id });
     await this.invalidateBranchSessions(ctx, id);
+    // Old and new parents' cached customers and routers (live sessions, router visibility) are stale now.
+    this.branches.forgetBranches();
     return this.detail(ctx, moved);
   }
 
