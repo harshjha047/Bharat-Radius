@@ -93,7 +93,7 @@ const STAFF_NAV: NavGroup[] = [
     ],
   },
   {
-    label: 'Customers',
+    label: 'Subscriber Management',
     icon: Users,
     items: [
       { href: '/admin/subscribers', label: 'Subscribers', icon: Users, any: ['subscribers.read'] },
@@ -323,7 +323,7 @@ function NavLinks({
       className="relative -mx-1 flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-1 pb-6 [mask-image:linear-gradient(180deg,#000_calc(100%-24px),transparent)]"
     >
       {groups.map((g) => {
-        const id = g.label ? `nav-${g.label.toLowerCase()}` : undefined;
+        const id = g.label ? `nav-${g.label.toLowerCase().replace(/\s+/g, '-')}` : undefined;
         return (
           <section key={g.label || 'home'} aria-labelledby={id} className="flex flex-col gap-0.5">
             {g.label ? (
