@@ -24,7 +24,7 @@ import { CONNECTION_LABEL } from '@/lib/connection';
 import { toast } from '@/lib/toast';
 import { actionLabel, AuditChanges } from '@/components/audit-changes';
 import { PaymentLinkDialog, RechargeDialog, SubscriberBilling } from '@/components/billing';
-import { ConnectionStatus } from '@/components/connection-status';
+import { ConnectionBadge, ConnectionDetails } from '@/components/connection-status';
 import { DeviceMac, useMacLockEditor } from '@/components/device-mac';
 import { SubscriberConsent } from '@/components/privacy';
 import { PageSkeleton } from '@/components/shell';
@@ -208,9 +208,12 @@ function Hero({ s }: { s: Subscriber }) {
         <div className="mr-auto flex min-w-60 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[26px] font-extrabold tracking-[-0.03em]">{s.name}</h1>
-            {/* Account status only; the connection has its own line below. */}
-            <SubscriberState s={s} online={false} />
+            <ConnectionBadge id={s.id} />
             <SyncState s={s} />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="eyebrow tracking-[0.08em]">Account status</span>
+            <SubscriberState s={s} online={false} />
           </div>
           <span className="font-mono text-[13px] text-muted-foreground">
             {s.customerNo} · {s.username} · {s.phone}
@@ -231,7 +234,7 @@ function Hero({ s }: { s: Subscriber }) {
           </div>
         ))}
       </dl>
-      <ConnectionStatus id={s.id} />
+      <ConnectionDetails id={s.id} />
     </section>
   );
 }
