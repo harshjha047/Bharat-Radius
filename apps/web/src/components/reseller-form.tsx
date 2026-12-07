@@ -1,6 +1,6 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { PermissionPicker } from '@/components/reseller-permissions';
 import { isL1Only } from '@/lib/permission-info';
 import type { Reseller } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
-import { newPassword } from '@/lib/utils';
+import { cn, newPassword } from '@/lib/utils';
 
 const optional = (re: RegExp, msg: string) => z.union([z.literal(''), z.string().trim().regex(re, msg)]);
 const phoneRe = /^(\+?[0-9][0-9\s-]{7,16})$/;
@@ -166,32 +166,22 @@ export function ResellerForm({
     <form onSubmit={submit} className="space-y-4" noValidate>
       {parentLabel ? <p className="text-sm text-muted-foreground">Under {parentLabel}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
+        <Group first>Business</Group>
         <Field label="Business name" htmlFor="r-name" error={err('name')}>
           <Input id="r-name" {...register('name')} />
         </Field>
         <Field label="Owner" htmlFor="r-owner" error={err('ownerName')}>
           <Input id="r-owner" {...register('ownerName')} />
         </Field>
+        <Group>Contact</Group>
         <Field label="Mobile" htmlFor="r-phone" error={err('phone')}>
           <Input id="r-phone" inputMode="tel" {...register('phone')} />
         </Field>
         <Field label="Email" htmlFor="r-email" error={err('email')}>
           <Input id="r-email" type="email" {...register('email')} />
         </Field>
-        <Field label="GSTIN" htmlFor="r-gstin" error={err('gstin')} hint="If GST-registered.">
-          <Input id="r-gstin" className="uppercase" maxLength={15} {...register('gstin')} />
-        </Field>
-        {staff ? (
-          <Field
-            label="Credit limit (₹)"
-            htmlFor="r-credit"
-            error={err('creditLimit')}
-            hint="0 = the wallet can never go below zero."
-          >
-            <Input id="r-credit" inputMode="decimal" {...register('creditLimit')} />
-          </Field>
-        ) : null}
-        <Field label="Address" htmlFor="r-line1" error={err('line1')} className="sm:col-span-2">
+        <Group>Address</Group>
+        <Field label="Street / area" htmlFor="r-line1" error={err('line1')} className="sm:col-span-2">
           <Input id="r-line1" {...register('line1')} />
         </Field>
         <Field label="PIN code" htmlFor="r-pin" error={err('pincode')} hint={pinHint}>
@@ -205,8 +195,38 @@ export function ResellerForm({
             <Input id="r-state" {...register('state')} />
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <Checkbox {...register('canCreateSubResellers')} /> May add its own sub-resellers
+        <Group>Tax &amp; limits</Group>
+        <Field label="GSTIN" htmlFor="r-gstin" error={err('gstin')} hint="Only if GST-registered.">
+          <Input id="r-gstin" className="uppercase" maxLength={15} {...register('gstin')} />
+        </Field>
+        {staff ? (
+          <Field
+            label="Credit limit"
+            htmlFor="r-credit"
+            error={err('creditLimit')}
+            hint="How far below zero its wallet may go. 0 = it must top up before recharging."
+          >
+            <div className="relative">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-sm font-semibold text-muted-foreground"
+              >
+                ₹
+              </span>
+              <Input id="r-credit" inputMode="decimal" className="pl-7" {...register('creditLimit')} />
+            </div>
+          </Field>
+        ) : null}
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border bg-subtle p-3.5 sm:col-span-2">
+          <Checkbox className="mt-0.5" {...register('canCreateSubResellers')} />
+          <span>
+            <span className="block text-sm font-semibold text-foreground">May add its own sub-resellers</span>
+            <span className="block text-xs text-muted-foreground">
+              {editing && reseller?.counts.subResellers
+                ? `It has ${reseller.counts.subResellers} now. Turning this off keeps them but stops new ones.`
+                : 'It can build its own branch below it.'}
+            </span>
+          </span>
         </label>
         {!editing && grantable ? (
           <fieldset className="space-y-3 rounded-xl border p-4 sm:col-span-2">
@@ -281,5 +301,12 @@ export function ResellerForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Small heading that splits the form into parts; spans both columns. */
+function Group({ children, first }: { children: ReactNode; first?: boolean }) {
+  return (
+    <h3 className={cn('eyebrow sm:col-span-2', !first && 'mt-1 border-t border-divider pt-4')}>{children}</h3>
   );
 }

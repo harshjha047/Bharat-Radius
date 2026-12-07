@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   Ban,
   ChevronRight,
+  X,
   FileUp,
   LogIn,
   MoreHorizontal,
@@ -24,7 +25,8 @@ import { ResellerRates, ResellerWallet } from '@/components/reseller-billing';
 import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
-import { ResellerOverview } from '@/components/reseller-overview';
+import { ResellerAlerts, ResellerProfileLine, initials } from '@/components/reseller-header';
+import { ResellerOverview, type CustomerFilter } from '@/components/reseller-overview';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { PageSkeleton } from '@/components/shell';
 import { ResellerState, SubscriberState } from '@/components/status';
@@ -35,7 +37,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { Dialog, DialogContent, dialogActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/components/ui/dropdown';
 import { Checkbox, Input } from '@/components/ui/input';
-import { ConfirmDialog, ErrorState, Field, KeyValue, PageHeader, Stat } from '@/components/ui/misc';
+import { ConfirmDialog, ErrorState, Field, KeyValue } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, unwrap } from '@/lib/api';
 import { useCan, useMe, type Permission } from '@/lib/auth';
@@ -59,9 +61,12 @@ function Reseller() {
   const params = useSearchParams();
   const asked = params.get('tab') as Tab | null;
   const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : 'overview');
+  const [filter, setFilter] = useState<CustomerFilter | undefined>();
+  const [action, setAction] = useState<Action>(null);
   // Keep the open tab in the address (shareable, survives reload) without a navigation.
-  const pick = (t: string) => {
+  const pick = (t: string, f?: CustomerFilter) => {
     setTab(t as Tab);
+    setFilter(t === 'customers' ? f : undefined);
     const u = new URL(window.location.href);
     if (t === 'overview') u.searchParams.delete('tab');
     else u.searchParams.set('tab', t);
@@ -77,58 +82,65 @@ function Reseller() {
   if (r.isError) return <ErrorState error={r.error} onRetry={() => void r.refetch()} />;
   const d = r.data!;
 
+  const staff = me.data?.user.type !== 'reseller';
+  const self = me.data?.user.resellerId === d.id;
+  const canManage = can('resellers.write') && !self;
+  const parent = d.path.at(-1);
+
   return (
     <>
-      <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            {d.name} <ResellerState r={d} />
-          </span>
-        }
-        description={
-          <nav aria-label="Reseller path" className="flex flex-wrap items-center gap-1">
-            <Link href="/admin/resellers" className="hover:underline">
-              Resellers
-            </Link>
-            {d.path.map((x) => (
-              <span key={x.id} className="flex items-center gap-1">
-                <ChevronRight className="size-3" aria-hidden />
-                <Link href={`/admin/resellers/${x.id}`} className="hover:underline">
-                  {x.name}
-                </Link>
-              </span>
-            ))}
+      <nav
+        aria-label="Reseller path"
+        className="mb-3 flex flex-wrap items-center gap-1 text-[13px] text-muted-foreground"
+      >
+        <Link href="/admin/resellers" className="font-semibold hover:underline">
+          Resellers
+        </Link>
+        {d.path.map((x) => (
+          <span key={x.id} className="flex items-center gap-1">
             <ChevronRight className="size-3" aria-hidden />
-            <span>
-              {d.code} · level {d.level}
+            <Link href={`/admin/resellers/${x.id}`} className="hover:underline">
+              {x.name}
+            </Link>
+          </span>
+        ))}
+        <ChevronRight className="size-3" aria-hidden />
+        <span>{d.code}</span>
+      </nav>
+      <section aria-label="Reseller" className="mb-5 rounded-2xl border bg-card p-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <span
+              aria-hidden
+              className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-primary text-lg font-extrabold text-primary-foreground sm:size-14 sm:text-xl"
+            >
+              {initials(d.name)}
             </span>
-          </nav>
-        }
-        actions={can('resellers.write') ? <Actions d={d} /> : null}
-      />
-      {d.importEnabled && me.data?.user.type !== 'reseller' ? (
-        <p
-          role="status"
-          className="mb-4 rounded-xl border border-[#f5d9a8] bg-warning-bg text-warning-text font-semibold px-3 py-2 text-sm"
-        >
-          Bulk import is on: this reseller can import customers from Excel without wallet charges. Switch it
-          off (More actions → Stop bulk import) once its customers are moved in.
-        </p>
-      ) : null}
-      {d.blockedBy ? (
-        <p
-          role="status"
-          className="mb-4 rounded-xl border border-[#f5d9a8] bg-warning-bg text-warning-text font-semibold px-3 py-2 text-sm"
-        >
-          {d.blockedBy.name} ({d.blockedBy.code}) above this reseller is suspended, so this branch cannot sign
-          in or recharge.
-        </p>
-      ) : null}
-      <div className="mb-5 grid grid-cols-3 gap-3">
-        <Stat label="Sub-resellers" value={fmtNum(d.counts.subResellers)} />
-        <Stat label="Own customers" value={fmtNum(d.counts.directCustomers)} />
-        <Stat label="Customers in branch" value={fmtNum(d.counts.totalCustomers)} />
-      </div>
+            <div className="min-w-0">
+              <h1 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[21px] font-extrabold tracking-[-0.03em] sm:text-[26px]">
+                <span className="min-w-0 break-words">{d.name}</span> <ResellerState r={d} />
+              </h1>
+              <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+                <span className="font-mono font-medium text-foreground">{d.code}</span>
+                <span>
+                  Level {d.level} · {parent ? `under ${parent.name}` : 'directly under the ISP'}
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <ResellerAlerts
+              d={d}
+              staff={staff}
+              canManage={canManage}
+              onEdit={() => setAction('edit')}
+              onAssignPlans={() => pick('rates')}
+            />
+            {can('resellers.write') ? <Actions d={d} open={action} setOpen={setAction} /> : null}
+          </div>
+        </div>
+        <ResellerProfileLine d={d} onEdit={canManage ? () => setAction('edit') : undefined} />
+      </section>
       <Tabs value={tab} onValueChange={pick}>
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -140,13 +152,18 @@ function Reseller() {
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="overview">
-          <ResellerOverview d={d} onTab={pick} />
+          <ResellerOverview d={d} onTab={pick} showAccount={false} />
         </TabsContent>
         <TabsContent value="children">
           <Children id={id} />
         </TabsContent>
         <TabsContent value="customers">
-          <Customers d={d} />
+          <Customers
+            key={JSON.stringify(filter ?? {})}
+            d={d}
+            filter={filter}
+            onClear={() => setFilter(undefined)}
+          />
         </TabsContent>
         <TabsContent value="wallet">
           <ResellerWallet walletId={d.walletId} />
@@ -168,13 +185,12 @@ function Reseller() {
   );
 }
 
-function Actions({ d }: { d: ResellerDetail }) {
+function Actions({ d, open, setOpen }: { d: ResellerDetail; open: Action; setOpen: (a: Action) => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const me = useMe();
   const staff = me.data?.user.type !== 'reseller';
   const self = me.data?.user.resellerId === d.id;
-  const [open, setOpen] = useState<Action>(null);
   const [reason, setReason] = useState('');
   const [target, setTarget] = useState<ResellerRef | null>(null);
   const [toTop, setToTop] = useState(false);
@@ -452,11 +468,23 @@ function Children({ id }: { id: string }) {
   );
 }
 
-function Customers({ d }: { d: ResellerDetail }) {
+const FILTER_LABEL = (f: CustomerFilter) =>
+  f.expiry === '7d' ? 'Expiring in 7 days' : f.status ? f.status[0]!.toUpperCase() + f.status.slice(1) : '';
+
+function Customers({
+  d,
+  filter,
+  onClear,
+}: {
+  d: ResellerDetail;
+  /** Picked from a count on the overview; those counts cover the whole branch. */
+  filter?: CustomerFilter | undefined;
+  onClear: () => void;
+}) {
   const router = useRouter();
-  const [branch, setBranch] = useState(false);
+  const [branch, setBranch] = useState(!!filter || (!d.counts.directCustomers && !!d.counts.subResellers));
   const q = useInfiniteQuery({
-    queryKey: ['subscribers', { reseller: d.id, branch }],
+    queryKey: ['subscribers', { reseller: d.id, branch, ...filter }],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       unwrap(
@@ -465,6 +493,8 @@ function Customers({ d }: { d: ResellerDetail }) {
             query: {
               limit: 50,
               ...(branch ? { under: d.id } : { resellerId: d.id }),
+              ...(filter?.status ? { status: filter.status } : {}),
+              ...(filter?.expiry ? { expiry: filter.expiry } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -475,12 +505,27 @@ function Customers({ d }: { d: ResellerDetail }) {
   });
   return (
     <div className="space-y-3">
-      {d.counts.subResellers ? (
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Checkbox checked={branch} onChange={(e) => setBranch(e.target.checked)} /> Include customers of
-          sub-resellers
-        </label>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {filter && FILTER_LABEL(filter) ? (
+          <span className="inline-flex h-8 items-center gap-1 rounded-full bg-accent pr-1 pl-3 text-[13px] font-semibold text-accent-foreground">
+            {FILTER_LABEL(filter)}
+            <button
+              type="button"
+              onClick={onClear}
+              aria-label={`Clear filter: ${FILTER_LABEL(filter)}`}
+              className="grid size-6 place-items-center rounded-full hover:bg-accent-border"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </span>
+        ) : null}
+        {d.counts.subResellers ? (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Checkbox checked={branch} onChange={(e) => setBranch(e.target.checked)} /> Include customers of
+            sub-resellers
+          </label>
+        ) : null}
+      </div>
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : (
