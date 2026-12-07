@@ -1,19 +1,29 @@
 'use client';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
+import { useState, type ReactNode } from 'react';
+import { TopUpDialog, WalletStateBadge } from '@/components/billing';
 import { actionLabel } from '@/components/audit-changes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
-import { ErrorState, KeyValue, Stat } from '@/components/ui/misc';
+import { ErrorState, KeyValue } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import type { ResellerDetail } from '@/lib/queries';
-import { fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
+import { cn, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
 
 type Tab = 'children' | 'customers' | 'wallet' | 'rates' | 'account' | 'history';
+
+/** A customer filter the Customers tab opens with, picked from a count on the overview. */
+export type CustomerFilter = {
+  status?: 'active' | 'expired' | 'suspended' | 'disabled';
+  expiry?: '7d';
+};
+type OnTab = (t: Tab, filter?: CustomerFilter) => void;
 
 /** First day of the current IST month, as YYYY-MM-DD. */
 const istMonthStart = () => `${new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7)}-01`;
@@ -24,14 +34,23 @@ const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
  * sign-ins and what its branch did. Staff see it as the first tab of a reseller; a reseller sees its own as
  * My business. Each part loads on its own and shows only with the permission it needs.
  */
-export function ResellerOverview({ d, onTab }: { d: ResellerDetail; onTab?: (t: Tab) => void }) {
+export function ResellerOverview({
+  d,
+  onTab,
+  showAccount = true,
+}: {
+  d: ResellerDetail;
+  onTab?: OnTab;
+  /** Off where the page header already shows the account details. */
+  showAccount?: boolean;
+}) {
   const can = useCan();
   return (
     <div className="space-y-5">
       {can('subscribers.read') ? <Customers id={d.id} onTab={onTab} /> : null}
+      {can('billing.read') && d.walletId ? <WalletSummary walletId={d.walletId} onTab={onTab} /> : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Account d={d} onTab={onTab} />
-        {can('billing.read') && d.walletId ? <WalletMonth walletId={d.walletId} onTab={onTab} /> : null}
+        {showAccount ? <Account d={d} onTab={onTab} /> : null}
         {can('nas.read') ? <Routers id={d.id} /> : null}
         {can('users.read') ? <SignIns id={d.id} onTab={onTab} /> : null}
       </div>
@@ -49,7 +68,72 @@ function More({ onClick, children }: { onClick?: () => void; children: string })
   );
 }
 
-function Customers({ id, onTab }: { id: string; onTab?: (t: Tab) => void }) {
+/** One count in a segmented strip: a button when it opens something, plain text when it does not. */
+function Cell({
+  label,
+  value,
+  dot,
+  ring,
+  tone,
+  note,
+  onClick,
+}: {
+  label: string;
+  value: ReactNode;
+  dot?: string;
+  ring?: boolean;
+  tone?: 'warning' | 'muted';
+  note?: string;
+  onClick?: (() => void) | undefined;
+}) {
+  const body = (
+    <>
+      <span className="flex items-center gap-2 text-[13px] text-body">
+        {dot ? (
+          <span
+            className={cn(
+              'size-2 shrink-0 rounded-full',
+              ring ? cn('border-[1.5px] border-current', dot) : dot,
+            )}
+            aria-hidden
+          />
+        ) : null}
+        {label}
+      </span>
+      <span
+        className={cn(
+          'mt-1 block text-[clamp(20px,2vw,24px)] leading-tight font-extrabold tracking-[-0.02em] text-foreground tabular-nums',
+          tone === 'warning' && 'text-warning-text',
+        )}
+      >
+        {value}
+        {note ? <span className="ml-1.5 text-xs font-medium text-muted-foreground">{note}</span> : null}
+      </span>
+    </>
+  );
+  const base = cn(
+    // The inset shadows draw the dividers, so they stay right however the cells wrap.
+    'block min-w-0 px-4 py-3.5 text-left shadow-[1px_0_0_var(--divider),0_1px_0_var(--divider)] sm:px-5',
+    tone === 'warning' && 'bg-[#fffaf0]',
+    tone === 'muted' && 'bg-subtle',
+  );
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        base,
+        'cursor-pointer transition-[box-shadow,filter] hover:shadow-[1px_0_0_var(--divider),inset_0_-3px_0_var(--primary)] hover:brightness-[0.97] focus-visible:relative',
+      )}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={base}>{body}</div>
+  );
+}
+
+function Customers({ id, onTab }: { id: string; onTab?: OnTab | undefined }) {
   const can = useCan();
   const s = useQuery({
     queryKey: ['subscribers', 'summary', { resellerId: id }],
@@ -65,28 +149,62 @@ function Customers({ id, onTab }: { id: string; onTab?: (t: Tab) => void }) {
   if (s.isError) return <ErrorState error={s.error} onRetry={() => void s.refetch()} />;
   const v = s.data;
   const n = (x: number | undefined) => (x === undefined ? <Skeleton className="h-7 w-12" /> : fmtNum(x));
+  const open = (f?: CustomerFilter) => (onTab ? () => onTab('customers', f) : undefined);
   return (
-    <section aria-label="Customers in this branch">
-      <div className="mb-2 flex items-center">
-        <h2 className="text-sm font-semibold">Customers (whole branch)</h2>
-        <More onClick={onTab ? () => onTab('customers') : undefined}>Open customers</More>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        <Stat label="Total" value={n(v?.total)} />
-        <Stat label="Active" value={n(v?.active)} dot="success" />
-        {can('sessions.read') ? (
-          <Stat label="Online now" value={online.isError ? '—' : n(online.data?.onlineUsers)} dot="teal" />
+    <section aria-labelledby="ov-customers" className="overflow-hidden rounded-2xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-3">
+        <h2 id="ov-customers" className="text-base font-bold">
+          Customers <span className="text-sm font-medium text-muted-foreground">· whole branch</span>
+        </h2>
+        {onTab ? (
+          <p className="hidden text-xs text-muted-foreground sm:block">
+            Click a count to open those customers
+          </p>
         ) : null}
-        <Stat label="Expired" value={n(v?.expired)} dot="danger" />
-        <Stat label="Expiring in 7 days" value={n(v?.expiring7d)} dot="warning" />
-        <Stat label="Suspended" value={n(v?.suspended)} />
-        <Stat label="Disabled" value={n(v?.disabled)} />
+      </div>
+      <div className="grid grid-cols-2 border-t sm:grid-cols-[repeat(auto-fit,minmax(140px,1fr))]">
+        <Cell label="Total" value={n(v?.total)} tone="muted" onClick={open()} />
+        <Cell label="Active" value={n(v?.active)} dot="bg-success" onClick={open({ status: 'active' })} />
+        {can('sessions.read') ? (
+          <Cell
+            label="Online now"
+            value={online.isError ? '—' : n(online.data?.onlineUsers)}
+            note={v && online.data ? `of ${fmtNum(v.active)} active` : undefined}
+            dot="bg-chart-4"
+          />
+        ) : null}
+        <Cell
+          label="Expiring in 7 days"
+          value={n(v?.expiring7d)}
+          dot="bg-warning"
+          tone={v?.expiring7d ? 'warning' : undefined}
+          onClick={open({ expiry: '7d' })}
+        />
+        <Cell
+          label="Expired"
+          value={n(v?.expired)}
+          dot="bg-destructive"
+          onClick={open({ status: 'expired' })}
+        />
+        <Cell
+          label="Suspended"
+          value={n(v?.suspended)}
+          dot="bg-chart-6"
+          onClick={open({ status: 'suspended' })}
+        />
+        <Cell
+          label="Disabled"
+          value={n(v?.disabled)}
+          dot="text-chart-6"
+          ring
+          onClick={open({ status: 'disabled' })}
+        />
       </div>
     </section>
   );
 }
 
-function Account({ d, onTab }: { d: ResellerDetail; onTab?: (t: Tab) => void }) {
+function Account({ d, onTab }: { d: ResellerDetail; onTab?: OnTab | undefined }) {
   const parent = d.path.at(-1);
   const a = d.address;
   const address = a ? [a.line1, a.city, a.district, a.state, a.pincode].filter(Boolean).join(', ') : '';
@@ -149,7 +267,8 @@ function Account({ d, onTab }: { d: ResellerDetail; onTab?: (t: Tab) => void }) 
   );
 }
 
-function WalletMonth({ walletId, onTab }: { walletId: string; onTab?: (t: Tab) => void }) {
+function WalletSummary({ walletId, onTab }: { walletId: string; onTab?: OnTab | undefined }) {
+  const [topUp, setTopUp] = useState(false);
   const from = istMonthStart();
   const to = istToday();
   const w = useQuery({
@@ -166,29 +285,90 @@ function WalletMonth({ walletId, onTab }: { walletId: string; onTab?: (t: Tab) =
   });
   const rows = rep.data?.rows ?? [];
   const sum = (k: 'creditsPaise' | 'debitsPaise' | 'count') => rows.reduce((n, r) => n + r[k], 0);
-  const busy = (x: unknown) => (x === undefined ? <Skeleton className="h-5 w-20" /> : null);
+  const d = w.data;
+  const busy = <Skeleton className="h-7 w-24" />;
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center">
-        <CardTitle>Wallet</CardTitle>
-        <More onClick={onTab ? () => onTab('wallet') : undefined}>Open wallet</More>
-      </CardHeader>
-      <CardContent>
-        {w.isError || rep.isError ? (
-          <p className="text-sm text-muted-foreground">Wallet details are not available.</p>
-        ) : (
-          <KeyValue
-            items={[
-              ['Balance', busy(w.data) ?? fmtRupees(w.data!.balancePaise)],
-              ['Credit limit', busy(w.data) ?? fmtRupees(w.data!.creditLimitPaise)],
-              ['Added this month', busy(rep.data) ?? fmtRupees(sum('creditsPaise'))],
-              ['Spent this month', busy(rep.data) ?? fmtRupees(sum('debitsPaise'))],
-              ['Entries this month', busy(rep.data) ?? fmtNum(sum('count'))],
-            ]}
-          />
-        )}
-      </CardContent>
-    </Card>
+    <section aria-labelledby="ov-wallet" className="overflow-hidden rounded-2xl border bg-card">
+      <div className="flex flex-wrap items-center gap-2 px-5 py-3.5">
+        <h2 id="ov-wallet" className="text-base font-bold">
+          Wallet
+        </h2>
+        {d ? <WalletStateBadge state={d.state} /> : null}
+        <div className="ml-auto flex flex-wrap gap-2">
+          {d?.canTopUp && d.state !== 'frozen' ? (
+            <Button size="sm" onClick={() => setTopUp(true)}>
+              Send money
+            </Button>
+          ) : null}
+          {onTab ? (
+            <Button size="sm" variant="outline" onClick={() => onTab('wallet')}>
+              Wallet details
+            </Button>
+          ) : d ? (
+            <Button size="sm" variant="outline" asChild>
+              <Link href={`/admin/wallets/${d.id}`}>
+                Wallet page <ArrowUpRight />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {w.isError ? (
+        <p className="border-t px-5 py-4 text-sm text-muted-foreground">Wallet details are not available.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 border-t lg:grid-cols-4">
+            <div className="min-w-0 bg-accent px-4 py-3.5 text-accent-foreground shadow-[1px_0_0_var(--divider),0_1px_0_var(--divider)] sm:px-5">
+              <p className="eyebrow !text-accent-foreground">Balance</p>
+              <p className="mt-1 text-[clamp(20px,2vw,24px)] font-extrabold tracking-[-0.02em] tabular-nums">
+                {d ? (d.unlimited ? 'Unlimited' : fmtRupees(d.balancePaise)) : busy}
+              </p>
+              {d ? (
+                <p className="mt-0.5 text-xs">
+                  {d.unlimited ? 'Level 1: never debited' : `Low at ${fmtRupees(d.lowBalanceThresholdPaise)}`}
+                </p>
+              ) : null}
+            </div>
+            <Figure label="Received" value={d ? fmtRupees(d.totals.receivedPaise) : busy} />
+            <Figure
+              label="Recharges"
+              value={d ? fmtRupees(d.totals.rechargedPaise - d.totals.refundedPaise) : busy}
+              hint={d?.totals.refundedPaise ? `${fmtRupees(d.totals.refundedPaise)} refunded` : undefined}
+            />
+            <Figure
+              label="Sent down"
+              value={d ? fmtRupees(d.totals.allocatedPaise) : busy}
+              hint={
+                d
+                  ? `To ${fmtNum(d.children)} below · ${
+                      d.creditLimitPaise ? `${fmtRupees(d.creditLimitPaise)} credit` : 'no credit limit'
+                    }`
+                  : undefined
+              }
+            />
+          </div>
+          {rep.data ? (
+            <p className="bg-subtle px-5 py-2.5 text-xs text-muted-foreground">
+              This month: {fmtRupees(sum('creditsPaise'))} added · {fmtRupees(sum('debitsPaise'))} spent ·{' '}
+              {fmtNum(sum('count'))} entries
+            </p>
+          ) : null}
+        </>
+      )}
+      {d ? <TopUpDialog wallet={d} open={topUp} onOpenChange={setTopUp} /> : null}
+    </section>
+  );
+}
+
+function Figure({ label, value, hint }: { label: string; value: ReactNode; hint?: string | undefined }) {
+  return (
+    <div className="min-w-0 px-4 py-3.5 shadow-[1px_0_0_var(--divider),0_1px_0_var(--divider)] sm:px-5">
+      <p className="eyebrow">{label}</p>
+      <p className="mt-1 text-[clamp(20px,2vw,24px)] font-extrabold tracking-[-0.02em] break-words text-foreground tabular-nums">
+        {value}
+      </p>
+      {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }
 
@@ -251,7 +431,7 @@ function Routers({ id }: { id: string }) {
   );
 }
 
-function SignIns({ id, onTab }: { id: string; onTab?: (t: Tab) => void }) {
+function SignIns({ id, onTab }: { id: string; onTab?: OnTab | undefined }) {
   const users = useQuery({
     queryKey: ['users', { resellerId: id }],
     queryFn: () => unwrap(api.GET('/api/v1/users', { params: { query: { resellerId: id, limit: 100 } } })),
