@@ -24,6 +24,7 @@ import { ResellerRates, ResellerWallet } from '@/components/reseller-billing';
 import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
+import { ResellerOverview } from '@/components/reseller-overview';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { PageSkeleton } from '@/components/shell';
 import { ResellerState, SubscriberState } from '@/components/status';
@@ -42,7 +43,7 @@ import type { ResellerDetail, Subscriber } from '@/lib/queries';
 import { createdMessage, fmtDate, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
 
 type Action = 'edit' | 'add' | 'suspend' | 'activate' | 'move' | 'delete' | 'import' | null;
-const TABS = ['children', 'customers', 'wallet', 'rates', 'account', 'history'] as const;
+const TABS = ['overview', 'children', 'customers', 'wallet', 'rates', 'account', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ResellerPage() {
@@ -57,12 +58,12 @@ function Reseller() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
   const asked = params.get('tab') as Tab | null;
-  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : 'children');
+  const [tab, setTab] = useState<Tab>(asked && TABS.includes(asked) ? asked : 'overview');
   // Keep the open tab in the address (shareable, survives reload) without a navigation.
   const pick = (t: string) => {
     setTab(t as Tab);
     const u = new URL(window.location.href);
-    if (t === 'children') u.searchParams.delete('tab');
+    if (t === 'overview') u.searchParams.delete('tab');
     else u.searchParams.set('tab', t);
     window.history.replaceState(window.history.state, '', u);
   };
@@ -130,6 +131,7 @@ function Reseller() {
       </div>
       <Tabs value={tab} onValueChange={pick}>
         <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="children">Sub-resellers</TabsTrigger>
           {can('subscribers.read') ? <TabsTrigger value="customers">Customers</TabsTrigger> : null}
           {can('billing.read') ? <TabsTrigger value="wallet">Wallet</TabsTrigger> : null}
@@ -137,6 +139,9 @@ function Reseller() {
           <TabsTrigger value="account">Account</TabsTrigger>
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
         </TabsList>
+        <TabsContent value="overview">
+          <ResellerOverview d={d} onTab={pick} />
+        </TabsContent>
         <TabsContent value="children">
           <Children id={id} />
         </TabsContent>

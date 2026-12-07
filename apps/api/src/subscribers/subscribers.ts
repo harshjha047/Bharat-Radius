@@ -197,6 +197,8 @@ const summaryView = z.object({
   }),
 });
 type SubscriberSummary = z.output<typeof summaryView>;
+/** Only this reseller's branch (it and every reseller below it). */
+const summaryQuery = z.object({ resellerId: hexId.optional() });
 
 const DAY_MS = 86_400_000;
 const IST_MS = 330 * 60_000;
@@ -497,14 +499,14 @@ export class SubscribersService {
    * Status and renewal counts for the dashboard: one grouped aggregate (per plan, so renewal value
    * comes from plan prices), scoped like the list, cached per scope for a minute.
    */
-  async summary(ctx: AuthContext): Promise<SubscriberSummary> {
+  async summary(ctx: AuthContext, resellerId?: ObjectId): Promise<SubscriberSummary> {
     const s = ctx.scope;
     const key =
-      s.kind === 'branch'
+      (s.kind === 'branch'
         ? `b:${s.tenantId.toHexString()}:${s.resellerId.toHexString()}`
         : s.kind === 'tenant'
           ? `t:${s.tenantId.toHexString()}`
-          : 'all';
+          : 'all') + (resellerId ? `:r:${resellerId.toHexString()}` : '');
     const hit = this.summaryCache.get(key);
     if (hit && Date.now() - hit.at < SUMMARY_TTL_MS) return hit.v;
 
@@ -531,7 +533,8 @@ export class SubscribersService {
         hotspot: number;
         staticConn: number;
       }>([
-        { $match: { status: { $ne: 'deleted' } } },
+        // One reseller's branch (its customers carry it in `ancestors`); still within the caller's scope.
+        { $match: { status: { $ne: 'deleted' }, ...(resellerId ? { ancestors: resellerId } : {}) } },
         {
           $group: {
             _id: '$planId',
@@ -853,10 +856,11 @@ export class SubscribersController {
     summary: 'Status and renewal counts (IST days) with what renewing each group is worth; cached ~60 s',
     tags: ['subscribers'],
     permission: 'subscribers.read',
+    query: summaryQuery,
     response: summaryView,
   })
-  summary(@Ctx() ctx: AuthContext) {
-    return this.subs.summary(ctx);
+  summary(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof summaryQuery>) {
+    return this.subs.summary(ctx, q.resellerId ? new ObjectId(q.resellerId) : undefined);
   }
 
   @Get('expiring')
