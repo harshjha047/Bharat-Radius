@@ -7603,6 +7603,9 @@
                               "macLock": {
                                 "type": ["string", "null"]
                               },
+                              "macBindPendingSince": {
+                                "type": ["string", "null"]
+                              },
                               "simUse": {
                                 "type": ["number", "null"]
                               },
@@ -7610,7 +7613,7 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "simUse", "popName"],
+                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -8011,6 +8014,9 @@
                         "macLock": {
                           "type": ["string", "null"]
                         },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
                         "simUse": {
                           "type": ["number", "null"]
                         },
@@ -8018,7 +8024,7 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "simUse", "popName"],
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -8446,6 +8452,9 @@
                               "macLock": {
                                 "type": ["string", "null"]
                               },
+                              "macBindPendingSince": {
+                                "type": ["string", "null"]
+                              },
                               "simUse": {
                                 "type": ["number", "null"]
                               },
@@ -8453,7 +8462,7 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "simUse", "popName"],
+                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -8700,6 +8709,9 @@
                         "macLock": {
                           "type": ["string", "null"]
                         },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
                         "simUse": {
                           "type": ["number", "null"]
                         },
@@ -8707,7 +8719,7 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "simUse", "popName"],
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -9138,6 +9150,9 @@
                         "macLock": {
                           "type": ["string", "null"]
                         },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
                         "simUse": {
                           "type": ["number", "null"]
                         },
@@ -9145,7 +9160,7 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "simUse", "popName"],
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -9477,6 +9492,9 @@
                         "macLock": {
                           "type": ["string", "null"]
                         },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
                         "simUse": {
                           "type": ["number", "null"]
                         },
@@ -9484,7 +9502,7 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "simUse", "popName"],
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -9726,6 +9744,9 @@
                         "macLock": {
                           "type": ["string", "null"]
                         },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
                         "simUse": {
                           "type": ["number", "null"]
                         },
@@ -9733,7 +9754,259 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "simUse", "popName"],
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscribers/{id}/mac-reset": {
+      "post": {
+        "summary": "Reset MAC ID: clear the MAC binding (the account stays) and bind to the next device that logs in. Delete is PATCH network.macLock = null",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "suspended", "disabled"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
                       "additionalProperties": false
                     },
                     "fupActive": {

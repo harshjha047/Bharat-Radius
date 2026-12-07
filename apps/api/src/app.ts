@@ -61,6 +61,7 @@ import { PortalAuth } from './portal/portal-auth.js';
 import { guardFlag, openDuringMaintenance } from './guard.js';
 import { PayPageController, PayPageService } from './portal/pay-page.js';
 import { PortalAdminController, PortalController, PortalService } from './portal/portal.js';
+import { MacBindService } from './subscribers/mac-bind.js';
 import { SubscribersController, SubscribersService } from './subscribers/subscribers.js';
 import { Outbox } from './sync/outbox.js';
 import { PortalTicketsController, TicketsController, TicketsService } from './tickets/tickets.js';
@@ -155,6 +156,7 @@ class AppModule {
         WebhooksService,
         BillingSettingsService,
         SubscribersService,
+        MacBindService,
         SessionsService,
         RadiusLogService,
         RouterLiveService,

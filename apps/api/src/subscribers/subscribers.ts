@@ -244,6 +244,8 @@ const subscriberView = z.object({
   network: z.object({
     staticIp: z.string().nullable(),
     macLock: z.string().nullable(),
+    /** Reset MAC ID: waiting to bind to the first device that logs in after this time (null: not waiting). */
+    macBindPendingSince: z.string().nullable(),
     simUse: z.number().nullable(),
     popName: z.string().nullable(),
   }),
@@ -288,6 +290,7 @@ const toView = (
   network: {
     staticIp: s.network.staticIp ?? null,
     macLock: s.network.macLock ?? null,
+    macBindPendingSince: s.network.macBindPending?.since.toISOString() ?? null,
     simUse: s.network.simUse ?? null,
     popName: s.network.popName ?? null,
   },
@@ -744,6 +747,9 @@ export class SubscribersService {
       }
     }
     if (b.connectionType) set.connectionType = b.connectionType;
+    // Adding, editing or deleting the MAC (or making it the static IP login) ends a pending Reset MAC ID bind.
+    if (cur.network.macBindPending && (b.network?.macLock !== undefined || b.connectionType === 'static'))
+      unset['network.macBindPending'] = '';
     const pick = (k: 'staticIp' | 'macLock') =>
       b.network?.[k] === null ? undefined : (b.network?.[k] ?? cur.network[k]);
     const problem = connectionProblem(b.connectionType ?? connectionTypeOf(cur), {
@@ -796,6 +802,30 @@ export class SubscribersService {
         // Frees the MAC for another static IP subscriber (unique per ISP while in use).
         ...(connectionTypeOf(cur) === 'static' ? { 'network.macLock': '' } : {}),
       },
+    );
+  }
+
+  /**
+   * Reset MAC ID: clears the saved MAC binding (the account and everything else stay) and binds to the first device
+   * that logs in afterwards. A live session from the old binding is disconnected so the customer logs in again.
+   * Not for static IP, where the MAC is the login itself (edit it instead).
+   */
+  async resetMac(ctx: AuthContext, id: ObjectId) {
+    const cur = await this.find(ctx, id);
+    if (connectionTypeOf(cur) === 'static')
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'Static IP customers log in by their router MAC: edit the MAC instead of resetting it.',
+      );
+    return this.view(
+      ctx,
+      await this.apply(
+        ctx,
+        cur,
+        { 'network.macBindPending': { since: new Date(), by: ctx.userId.toHexString() } },
+        cur.network.macLock ? { 'network.macLock': '' } : {},
+      ),
     );
   }
 
@@ -956,6 +986,21 @@ export class SubscribersController {
   async remove(@Ctx() ctx: AuthContext, @Param() p: Id) {
     await this.subs.remove(ctx, p.id);
     return { ok: true as const };
+  }
+
+  @Post(':id/mac-reset')
+  @HttpCode(200)
+  @Endpoint({
+    summary:
+      'Reset MAC ID: clear the MAC binding (the account stays) and bind to the next device that logs in. Delete is PATCH network.macLock = null',
+    tags: ['subscribers'],
+    audit: 'subscriber.mac_reset',
+    permission: 'subscribers.write',
+    params: idParams,
+    response: subscriberView,
+  })
+  resetMac(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.subs.resetMac(ctx, p.id);
   }
 
   @Post(':id/kick')

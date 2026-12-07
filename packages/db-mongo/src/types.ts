@@ -510,7 +510,17 @@ export interface SubscriberDoc extends Standard {
   suspendReason?: string;
   /** Absent = `pppoe` (see connectionTypeOf). */
   connectionType?: ConnectionType;
-  network: { staticIp?: string; macLock?: string; simUse?: number; popName?: string };
+  network: {
+    staticIp?: string;
+    macLock?: string;
+    simUse?: number;
+    popName?: string;
+    /**
+     * Reset MAC ID: the lock was cleared and binds to the MAC of the first login accepted after `since` (learned
+     * from RADIUS by the API's MAC bind sweep). Removed once bound, or when the lock is edited or deleted.
+     */
+    macBindPending?: { since: Date; by: string };
+  };
   fup?: { active: boolean; cycleStart?: Date; usedBytes?: number };
   kyc: {
     status: 'pending' | 'verified' | 'rejected';

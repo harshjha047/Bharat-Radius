@@ -3497,6 +3497,7 @@ export interface paths {
                 network: {
                   staticIp: string | null;
                   macLock: string | null;
+                  macBindPendingSince: string | null;
                   simUse: number | null;
                   popName: string | null;
                 };
@@ -3632,6 +3633,7 @@ export interface paths {
               network: {
                 staticIp: string | null;
                 macLock: string | null;
+                macBindPendingSince: string | null;
                 simUse: number | null;
                 popName: string | null;
               };
@@ -3815,6 +3817,7 @@ export interface paths {
                 network: {
                   staticIp: string | null;
                   macLock: string | null;
+                  macBindPendingSince: string | null;
                   simUse: number | null;
                   popName: string | null;
                 };
@@ -3919,6 +3922,7 @@ export interface paths {
               network: {
                 staticIp: string | null;
                 macLock: string | null;
+                macBindPendingSince: string | null;
                 simUse: number | null;
                 popName: string | null;
               };
@@ -4090,6 +4094,7 @@ export interface paths {
               network: {
                 staticIp: string | null;
                 macLock: string | null;
+                macBindPendingSince: string | null;
                 simUse: number | null;
                 popName: string | null;
               };
@@ -4195,6 +4200,7 @@ export interface paths {
               network: {
                 staticIp: string | null;
                 macLock: string | null;
+                macBindPendingSince: string | null;
                 simUse: number | null;
                 popName: string | null;
               };
@@ -4298,6 +4304,111 @@ export interface paths {
               network: {
                 staticIp: string | null;
                 macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/subscribers/{id}/mac-reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset MAC ID: clear the MAC binding (the account stays) and bind to the next device that logs in. Delete is PATCH network.macLock = null */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'suspended' | 'disabled';
+              suspendReason: string | null;
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
                 simUse: number | null;
                 popName: string | null;
               };
