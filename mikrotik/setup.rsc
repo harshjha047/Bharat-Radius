@@ -452,7 +452,7 @@
 }
 :if ($svcMissing) do={ :set errors ($errors . "api-service,") }
 
-# ---- Read-only API user for the panel (updated in place when it exists)
+# ---- API user for the panel: read-only, plus write only when the admin let the panel manage IP pools
 :if ($apiUser != "") do={
   :do {
     :local apiGroup "isp-radius-api"

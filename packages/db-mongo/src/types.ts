@@ -124,6 +124,26 @@ export interface RateLimitDoc {
   expiresAt: Date;
 }
 
+/** An address pool on one router (H8 "Add IP Pool"); pushed to RouterOS /ip pool when the panel may write. */
+export interface IpPoolDoc extends Standard {
+  _id: ObjectId;
+  tenantId: ObjectId;
+  nasId: ObjectId;
+  /** RouterOS pool name, also the plans' Framed-Pool. Unique per router. */
+  name: string;
+  /** Normalised network/prefix. */
+  cidr: string;
+  /** Hand out the network and broadcast addresses too (routed public blocks). */
+  allIps: boolean;
+  tag: 'private' | 'public';
+  status: 'active' | 'inactive';
+  /** Offered to plans and customers. */
+  provisioning: boolean;
+  remark?: string;
+  /** Last push to the router. manual: the panel cannot write there (paste the commands). */
+  sync?: { state: 'synced' | 'manual' | 'failed'; at: Date; message?: string };
+}
+
 export interface NasDeviceDoc extends Standard {
   _id: ObjectId;
   tenantId: ObjectId;
@@ -138,6 +158,10 @@ export interface NasDeviceDoc extends Standard {
   radiusSecret: EncryptedField;
   coaPort: number;
   routerOsVersion?: '6' | '7';
+  /** Absent on routers added before vendors were recorded = mikrotik. Setup script and live graphs: mikrotik only. */
+  vendor?: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+  /** LAN/gateway address its customers use (informational, H8 "Gateway IP Address"). */
+  gatewayIp?: string;
   location?: { popName?: string; address?: string; lat?: number; lng?: number };
   description?: string;
   status: 'active' | 'disabled' | 'deleted';
@@ -206,6 +230,8 @@ export interface NasSetupOptions {
   allowPlainApi: boolean;
   /** Admin opted in to limiting api / api-ssl services open to every address to the panel's IPs. */
   restrictApiService?: boolean;
+  /** Admin opted in to giving the panel's API login write access, so it can create and update IP pools. */
+  managePools?: boolean;
   fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
 }
 
@@ -360,6 +386,12 @@ export type ResellerStatus = 'active' | 'suspended' | 'deleted';
 export interface ResellerDoc extends Standard {
   _id: ObjectId;
   tenantId: ObjectId;
+  /**
+   * "Auto-add routers" on: any MikroTik that runs this reseller's self-register command is added under it. Only the
+   * token is looked up by SHA-256 and kept encrypted (AAD `resellers.routerEnroll:<id>`) to show the command again.
+   * Absent = off.
+   */
+  routerEnroll?: { tokenHash: string; token: EncryptedField; createdAt: Date; createdBy: string };
   /** null = directly under the ISP. */
   parentId: ObjectId | null;
   /** Root → parent; [] at the top level. */

@@ -2,10 +2,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
+import { api, unwrap } from '@/lib/api';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import type { Plan } from '@/lib/queries';
 
@@ -280,9 +282,10 @@ export function PlanForm({
             label="IP pool"
             htmlFor="p-pool"
             error={err('ipPool')}
-            hint="MikroTik pool name; empty = router default."
+            hint="Pick one of your routers’ IP pools (Routers → router → IP pools); empty = router default."
           >
-            <Input id="p-pool" {...register('ipPool')} />
+            <Input id="p-pool" list="p-pool-names" autoComplete="off" {...register('ipPool')} />
+            <PoolNames />
           </Field>
           <Field label="Simultaneous logins" htmlFor="p-sim" error={err('simUse')}>
             <Input id="p-sim" inputMode="numeric" {...register('simUse')} />
@@ -311,5 +314,23 @@ export function PlanForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Suggestions for the IP pool field: active, offered pools on the caller's routers. */
+function PoolNames() {
+  const q = useQuery({
+    queryKey: ['ip-pools', 'names'],
+    queryFn: () => unwrap(api.GET('/api/v1/ip-pools/names')),
+    staleTime: 60_000,
+  });
+  return (
+    <datalist id="p-pool-names">
+      {q.data?.map((p) => (
+        <option key={p.name} value={p.name}>
+          {`${p.tag === 'public' ? 'Public' : 'Private'} · ${p.routers.join(', ')}`}
+        </option>
+      ))}
+    </datalist>
   );
 }

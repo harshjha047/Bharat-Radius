@@ -21,6 +21,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { RadiusTarget, useRadiusTarget } from '@/components/radius-target';
+import { RouterEnroll } from '@/components/router-enroll';
 import { RouterForm } from '@/components/router-form';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
@@ -56,7 +57,9 @@ export default function RoutersPage() {
   const qc = useQueryClient();
   const router = useRouter();
   const write = can('nas.write');
-  const reseller = useMe().data?.user.type === 'reseller';
+  const meUser = useMe().data?.user;
+  const reseller = meUser?.type === 'reseller';
+  const selfReseller = meUser?.type === 'reseller' ? meUser.resellerId : null;
   const logs = (n: Nas) => router.push(`/admin/radius-log?nas=${encodeURIComponent(n.ip)}`);
   const [editing, setEditing] = useState<Nas | 'new' | null>(null);
   const [secret, setSecret] = useState<{ nas: Nas; value: string } | null>(null);
@@ -170,6 +173,7 @@ export default function RoutersPage() {
       />
       <div className="mb-4 space-y-3">
         <RadiusTarget />
+        {selfReseller && can('nas.write') ? <RouterEnroll resellerId={selfReseller} /> : null}
         {target.data?.egress.listed === false ? (
           <p className="flex items-start gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

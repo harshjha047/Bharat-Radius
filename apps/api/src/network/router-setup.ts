@@ -11,6 +11,7 @@ import {
   type OnModuleInit,
   Param,
   Post,
+  Put,
   Req,
   Res,
 } from '@nestjs/common';
@@ -26,6 +27,7 @@ import {
   type NasHealthDoc,
   type NasSetupOptions,
   type PlanDoc,
+  type ResellerDoc,
 } from '@isp/db-mongo';
 import { AuditService } from '../audit/audit.js';
 import { noteChange } from '../audit/audit.js';
@@ -43,7 +45,9 @@ import { NAS_SECRET, NasService } from './nas.js';
 import { IFACE_NAME, RouterLiveService } from './router-live.js';
 import {
   API_USER,
+  enrollCommand,
   oneLineCommand,
+  rosString,
   PAY_GATEWAY_DOMAINS,
   renderRemoveScript,
   renderSetupScript,
@@ -107,6 +111,8 @@ const issueBody = z.object({
    * (Winbox is not affected) then stop working from elsewhere. Default: no (only the panel's own login is limited).
    */
   restrictApiService: z.boolean().optional(),
+  /** Admin decision: let the panel's API login write, so IP pools saved in the panel are created on the router. */
+  managePools: z.boolean().optional(),
   /** Old RADIUS as fallback during migration; null removes it. The secret may be left out only to keep the saved one for the same IP. */
   fallback: z
     .object({
@@ -211,6 +217,7 @@ const statusView = z.object({
     apiTls: z.boolean(),
     allowPlainApi: z.boolean(),
     restrictApiService: z.boolean(),
+    managePools: z.boolean(),
     fallbackIp: z.string().nullable(),
     fallbackAuthPort: z.number().nullable(),
     fallbackAcctPort: z.number().nullable(),
@@ -270,6 +277,17 @@ const reportBody = z.object({
 const tokenParams = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
+const enrollAad = (id: ObjectId) => `resellers.routerEnroll:${id.toHexString()}`;
+/** Self-registered routers one reseller may add per hour (a leaked command cannot flood the panel). */
+const ENROLL_PER_HOUR = 20;
+const enrollBody = z.object({ enabled: z.boolean(), renew: z.literal(true).optional() });
+const enrollView = z.object({
+  enabled: z.boolean(),
+  /** Paste into any MikroTik's terminal: it is added under this reseller and set up (null when off). */
+  command: z.string().nullable(),
+  enabledAt: z.string().nullable(),
+  routersAdded: z.number(),
+});
 const apiAad = (id: ObjectId) => `nas.api:${id.toHexString()}`;
 const secretAad = (id: ObjectId) => `nas.secret:${id.toHexString()}`;
 const fallbackAad = (id: ObjectId) => `nas.setup.fallback:${id.toHexString()}`;
@@ -366,6 +384,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       apiTls: b.apiTls ?? prev?.apiTls ?? true,
       allowPlainApi: b.allowPlainApi ?? prev?.allowPlainApi ?? legacyPlain,
       restrictApiService: b.restrictApiService ?? prev?.restrictApiService ?? false,
+      managePools: b.managePools ?? prev?.managePools ?? false,
       ...(fallback ? { fallback } : {}),
     };
   }
@@ -416,6 +435,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       attemptId: n.setup!.attemptId ?? '',
       enablePlainApi: o.allowPlainApi ?? false,
       restrictApiService: o.restrictApiService ?? false,
+      managePools: o.managePools ?? false,
       apiUser: apiPassword ? API_USER : '',
       apiPassword: apiPassword ?? '',
       strictExpired: o.strictExpired,
@@ -442,6 +462,15 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     b: z.output<typeof issueBody>,
   ): Promise<z.output<typeof issueView>> {
     const n = await this.nas.doc(ctx, id, 'manage');
+    return this.issueFor(n, b, ctx.userId.toHexString());
+  }
+
+  private async issueFor(
+    n: NasDeviceDoc,
+    b: z.output<typeof issueBody>,
+    issuedBy: string,
+  ): Promise<z.output<typeof issueView>> {
+    const id = n._id;
     if (!n.ip) throw new AppError(409, 'CONFLICT', 'The router has no IP address');
     if (this.config.NODE_ENV === 'production' && !this.config.PUBLIC_BASE_URL.startsWith('https://'))
       throw new AppError(
@@ -465,7 +494,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       'setup.certMarker': certMarker,
       'setup.certSuffix': certSuffix,
       'setup.issuedAt': now,
-      'setup.issuedBy': ctx.userId.toHexString(),
+      'setup.issuedBy': issuedBy,
       'setup.expiresAt': new Date(now.getTime() + LINK_TTL_MS),
       'setup.options': options,
       // Checks this attempt from the server until it is confirmed (covers the file upload and routers that cannot
@@ -525,6 +554,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           apiTls: options.apiTls,
           allowPlainApi: options.allowPlainApi,
           restrictApiService: options.restrictApiService ?? false,
+          managePools: options.managePools ?? false,
           fallbackIp: options.fallback?.ip ?? null,
           fallbackAuthPort: options.fallback?.authPort ?? null,
           fallbackAcctPort: options.fallback?.acctPort ?? null,
@@ -549,6 +579,135 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       cleanupCommand: LEFTOVER_CLEANUP,
       warnings: linkWarnings(this.config.PUBLIC_BASE_URL),
     };
+  }
+
+  // ---- Reseller self-register ("Auto-add routers")
+
+  /** The reseller, if the caller may manage its routers: staff of its ISP, or the reseller itself or one above. */
+  private async enrollReseller(ctx: AuthContext, id: ObjectId) {
+    if (!ctx.tenantId) throw notFound('Reseller');
+    const self = ctx.scope.kind === 'branch' ? ctx.scope.resellerId : null;
+    const r = await this.mongo.db.collection<ResellerDoc>('resellers').findOne({
+      _id: id,
+      tenantId: ctx.tenantId,
+      status: { $ne: 'deleted' },
+      ...(self ? { $or: [{ _id: self }, { ancestors: self }] } : {}),
+    });
+    if (!r) throw notFound('Reseller');
+    return r;
+  }
+
+  private async enrollView(r: ResellerDoc): Promise<z.output<typeof enrollView>> {
+    const e = r.routerEnroll;
+    const routersAdded = await this.nas.raw().countDocuments({
+      tenantId: r.tenantId,
+      createdBy: `enroll:${r._id.toHexString()}`,
+      status: { $ne: 'deleted' },
+    });
+    if (!e) return { enabled: false, command: null, enabledAt: null, routersAdded };
+    const token = this.crypto.decrypt(e.token, enrollAad(r._id));
+    return {
+      enabled: true,
+      command: enrollCommand(`${this.base()}/api/v1/nas-enroll/${token}`),
+      enabledAt: e.createdAt.toISOString(),
+      routersAdded,
+    };
+  }
+
+  async enrollGet(ctx: AuthContext, id: ObjectId) {
+    return this.enrollView(await this.enrollReseller(ctx, id));
+  }
+
+  /** On (new command, any older one stops working) or off. */
+  async enrollSet(ctx: AuthContext, id: ObjectId, b: z.output<typeof enrollBody>) {
+    const r = await this.enrollReseller(ctx, id);
+    const col = this.mongo.db.collection<ResellerDoc>('resellers');
+    if (!b.enabled) {
+      await col.updateOne({ _id: r._id }, { $unset: { routerEnroll: '' } });
+      noteChange({
+        before: { routerEnroll: !!r.routerEnroll },
+        after: { routerEnroll: false },
+        entityId: r._id,
+      });
+      const rest: ResellerDoc = { ...r };
+      delete rest.routerEnroll;
+      return this.enrollView(rest);
+    }
+    if (r.routerEnroll && !b.renew) return this.enrollView(r);
+    if (this.config.NODE_ENV === 'production' && !this.config.PUBLIC_BASE_URL.startsWith('https://'))
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'PUBLIC_BASE_URL must be https: the setup script carries the secret (F8)',
+      );
+    const token = randomBytes(32).toString('base64url');
+    const routerEnroll = {
+      tokenHash: hash(token),
+      token: this.crypto.encrypt(token, enrollAad(r._id)),
+      createdAt: new Date(),
+      createdBy: ctx.userId.toHexString(),
+    };
+    await col.updateOne({ _id: r._id }, { $set: { routerEnroll } });
+    noteChange({
+      before: { routerEnroll: !!r.routerEnroll },
+      after: { routerEnroll: true, renewed: !!r.routerEnroll },
+      entityId: r._id,
+    });
+    return this.enrollView({ ...r, routerEnroll });
+  }
+
+  /**
+   * Public: a MikroTik ran a reseller's self-register command. Adds it under that reseller (IP = where the request
+   * came from, name = its identity) and answers with its setup script. Problems come back as a script that prints
+   * them on the router, since a failed fetch shows nothing useful there.
+   */
+  async enroll(token: string, req: FastifyRequest): Promise<string> {
+    const fail = (m: string) => `:put ${rosString(`isp-radius: ${m}`)}
+:error ${rosString(`isp-radius: ${m}`)}
+`;
+    const r = await this.mongo.db
+      .collection<ResellerDoc>('resellers')
+      .findOne({ 'routerEnroll.tokenHash': hash(token), status: 'active' });
+    if (!r) return fail('this self-register command is no longer valid. Copy a new one from the panel.');
+    const ip = req.ip;
+    if (!isIPv4(ip))
+      return fail(`the panel saw this router as ${ip}; it needs an IPv4 address. Add it by hand.`);
+    const actor = `enroll:${r._id.toHexString()}`;
+    const recent = await this.nas.raw().countDocuments({
+      tenantId: r.tenantId,
+      createdBy: actor,
+      createdAt: { $gt: new Date(Date.now() - 3_600_000) },
+    });
+    if (recent >= ENROLL_PER_HOUR) return fail('too many routers added in the last hour. Try again later.');
+    const header = req.headers['x-router-name'];
+    const identity = ((Array.isArray(header) ? header[0] : header) ?? '')
+      .replace(/[^\w .()-]/g, '')
+      .trim()
+      .slice(0, 64);
+    const e = await this.nas.enroll(r, identity || `MikroTik ${ip}`, ip);
+    if ('taken' in e)
+      return fail(
+        `${ip} is already a router in the panel under another owner. Ask your ISP to move it to you.`,
+      );
+    let script: string;
+    try {
+      script = (await this.issueFor(e.doc, issueBody.parse({}), actor)).script;
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : 'setup could not be prepared');
+    }
+    // The script was delivered here: the single-use link that came with it must not work again.
+    await this.nas
+      .raw()
+      .updateOne({ _id: e.doc._id }, { $set: { 'setup.fetchedAt': new Date(), 'setup.fetchedFrom': ip } });
+    await this.audit.record({
+      tenantId: r.tenantId,
+      actor: { id: `router:${e.doc._id.toHexString()}`, type: 'router', name: e.doc.name },
+      action: 'nas.enroll',
+      entity: { type: 'nas', id: e.doc._id.toHexString() },
+      after: { ip, name: e.doc.name, reseller: r.code, created: e.created },
+      req,
+    });
+    return script;
   }
 
   /** Public: the router fetches its script once. */
@@ -1629,6 +1788,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         apiTls: o?.apiTls ?? true,
         allowPlainApi: o?.allowPlainApi ?? (n.api?.enabled === true && n.api.tls === false),
         restrictApiService: o?.restrictApiService ?? false,
+        managePools: o?.managePools ?? false,
         fallbackIp: o?.fallback?.ip ?? null,
         fallbackAuthPort: o?.fallback?.authPort ?? null,
         fallbackAcctPort: o?.fallback?.acctPort ?? null,
@@ -1699,6 +1859,49 @@ export class RouterSetupController {
   })
   remove(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.s.removeScript(ctx, p.id);
+  }
+
+  @Get('resellers/:id/router-enroll')
+  @Endpoint({
+    summary: 'Reseller “Auto-add routers”: on/off and the self-register command',
+    tags: ['nas'],
+    permission: 'nas.write',
+    params: idParams,
+    response: enrollView,
+  })
+  enrollGet(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.enrollGet(ctx, p.id);
+  }
+
+  @Put('resellers/:id/router-enroll')
+  @Endpoint({
+    summary: 'Turn “Auto-add routers” on (renew: new command, the old one stops working) or off',
+    tags: ['nas'],
+    audit: 'reseller.router_enroll',
+    permission: 'nas.write',
+    params: idParams,
+    body: enrollBody,
+    response: enrollView,
+  })
+  enrollSet(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof enrollBody>) {
+    return this.s.enrollSet(ctx, p.id, b);
+  }
+
+  @Get('nas-enroll/:token')
+  @Endpoint({
+    auth: 'public',
+    summary:
+      'Router: self-register under a reseller and fetch its setup script (from the self-register command)',
+    tags: ['nas'],
+    params: tokenParams,
+  })
+  async enroll(@Param() p: { token: string }, @Req() req: FastifyRequest, @Res() reply: FastifyReply) {
+    const text = await this.s.enroll(p.token, req);
+    void reply
+      .header('content-type', 'text/plain; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .header('x-content-type-options', 'nosniff')
+      .send(text);
   }
 
   @Get('nas-setup/:token')

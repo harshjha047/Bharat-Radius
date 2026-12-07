@@ -1,7 +1,7 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
-import { useMe } from '@/lib/auth';
+import { useCan, useMe } from '@/lib/auth';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import type { Nas } from '@/lib/queries';
 
@@ -19,6 +19,11 @@ const schema = z.object({
   ip: z.string().trim().regex(ipv4, 'IPv4 address the router sends Radius from'),
   coaPort: z.string().regex(/^\d{1,5}$/, 'Port'),
   routerOsVersion: z.enum(['', '6', '7']),
+  vendor: z.enum(['mikrotik', 'cisco', 'juniper', 'huawei', 'other']),
+  gatewayIp: z
+    .string()
+    .trim()
+    .regex(new RegExp(`^(${ipv4.source.slice(1, -1)})?$`), 'IPv4 address'),
   popName: z.string().trim().max(80),
   address: z.string().trim().max(200),
   description: z.string().max(500),
@@ -33,6 +38,8 @@ const defaults = (n?: Nas): Values => ({
   ip: n?.ip ?? '',
   coaPort: String(n?.coaPort ?? 3799),
   routerOsVersion: n?.routerOsVersion ?? '',
+  vendor: n?.vendor ?? 'mikrotik',
+  gatewayIp: n?.gatewayIp ?? '',
   popName: n?.location.popName ?? '',
   address: n?.location.address ?? '',
   description: n?.description ?? '',
@@ -50,6 +57,8 @@ function toBody(v: Values, editing: boolean) {
       ip: v.ip,
       coaPort: Number(v.coaPort),
       routerOsVersion: v.routerOsVersion || undefined,
+      vendor: v.vendor,
+      gatewayIp: v.gatewayIp || (editing ? null : undefined),
       location,
       description: v.description.trim() || (editing ? null : undefined),
       radiusSecret: v.radiusSecret || undefined,
@@ -70,6 +79,7 @@ export function RouterForm({
 }) {
   const editing = !!nas;
   const me = useMe().data?.user;
+  const can = useCan();
   const self = me?.type === 'reseller' ? me.resellerId : null;
   // Staff: null = the ISP's own. Resellers: null = themselves (they can only move it down their branch).
   const initialOwner = nas?.owner && nas.owner.id !== self ? nas.owner : null;
@@ -79,12 +89,14 @@ export function RouterForm({
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors },
   } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults(nas) });
+  const vendor = useWatch({ control, name: 'vendor' });
   const err = (k: keyof Values) => errors[k]?.message;
   const submit = handleSubmit(async (v) => {
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(nas), true)) : toBody(v, false);
-    if (editing && ownerChanged) body.resellerId = owner?.id ?? self;
+    if (ownerChanged) body.resellerId = owner?.id ?? self;
     if (editing && !Object.keys(body).length) return onCancel();
     try {
       await onSubmit(body);
@@ -112,12 +124,38 @@ export function RouterForm({
         >
           <Input id="n-ip" inputMode="decimal" {...register('ip')} />
         </Field>
-        <Field label="RouterOS" htmlFor="n-ros" error={err('routerOsVersion')}>
-          <Select id="n-ros" {...register('routerOsVersion')}>
-            <option value="">Not set</option>
-            <option value="6">v6</option>
-            <option value="7">v7</option>
+        <Field
+          label="Vendor"
+          htmlFor="n-vendor"
+          error={err('vendor')}
+          {...(vendor !== 'mikrotik'
+            ? { hint: 'Radius works with any vendor; one-line setup and live graphs are MikroTik only.' }
+            : {})}
+        >
+          <Select id="n-vendor" {...register('vendor')}>
+            <option value="mikrotik">MikroTik</option>
+            <option value="cisco">Cisco</option>
+            <option value="juniper">Juniper</option>
+            <option value="huawei">Huawei</option>
+            <option value="other">Other</option>
           </Select>
+        </Field>
+        {vendor === 'mikrotik' ? (
+          <Field label="RouterOS" htmlFor="n-ros" error={err('routerOsVersion')}>
+            <Select id="n-ros" {...register('routerOsVersion')}>
+              <option value="">Not set</option>
+              <option value="6">v6</option>
+              <option value="7">v7</option>
+            </Select>
+          </Field>
+        ) : null}
+        <Field
+          label="Gateway IP"
+          htmlFor="n-gw"
+          error={err('gatewayIp')}
+          hint="Optional. The router's LAN address its customers use."
+        >
+          <Input id="n-gw" inputMode="decimal" {...register('gatewayIp')} />
         </Field>
         <Field label="CoA port" htmlFor="n-coa" error={err('coaPort')} hint="MikroTik default 3799.">
           <Input id="n-coa" inputMode="numeric" {...register('coaPort')} />
@@ -142,7 +180,7 @@ export function RouterForm({
             <Input id="n-secret" autoComplete="off" spellCheck={false} {...register('radiusSecret')} />
           </Field>
         ) : null}
-        {editing && nas.canManage ? (
+        {(!editing || nas.canManage) && can('resellers.read') ? (
           <Field
             label="Owner"
             htmlFor="n-owner"

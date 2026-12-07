@@ -282,6 +282,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
     apiTls: boolean;
     allowPlainApi: boolean;
     restrictApiService: boolean;
+    managePools: boolean;
     fallbackIp: string;
     fallbackSecret: string;
     fallbackAuthPort: string;
@@ -297,6 +298,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         apiTls: saved?.apiTls ?? true,
         allowPlainApi: saved?.allowPlainApi ?? false,
         restrictApiService: saved?.restrictApiService ?? false,
+        managePools: saved?.managePools ?? false,
         fallbackIp: saved?.fallbackIp ?? '',
         fallbackSecret: '',
         fallbackAuthPort: String(saved?.fallbackAuthPort ?? 1812),
@@ -322,6 +324,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
             apiTls: o.apiTls,
             allowPlainApi: o.allowPlainApi,
             restrictApiService: o.restrictApiService,
+            managePools: o.managePools,
             // Every fallback change is sent; the server keeps the saved secret only for the same IP (F11).
             ...(o.fallbackIp
               ? {
@@ -478,6 +481,20 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
                 <p className="text-xs text-warning-text">
                   Other API tools stop working from other addresses. Services that already have an address
                   list keep it (the panel’s IPs are added). Winbox and SSH are not changed.
+                </p>
+              ) : null}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={o.managePools}
+                  onChange={(e) => set({ managePools: e.target.checked })}
+                />
+                Let the panel manage IP pools (the panel’s API login may also change settings)
+              </label>
+              {o.managePools ? (
+                <p className="text-xs text-muted-foreground">
+                  IP pools saved under this router’s IP pools tab are then created and updated on the router
+                  automatically. Off: you paste the pool commands yourself.
                 </p>
               ) : null}
             </div>

@@ -243,6 +243,11 @@ describe('CHR round 2', () => {
     expect(s.match(/policy=[\w,]+/g)).toEqual(['policy=api,read,test', 'policy=api,read,test']);
   });
 
+  it('adds write only when the admin let the panel manage IP pools', () => {
+    const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', managePools: true });
+    expect(s.match(/policy=[\w,]+/g)).toEqual(['policy=api,read,write,test', 'policy=api,read,write,test']);
+  });
+
   it('link warnings: loopback is the router itself; private needs a route; public none', () => {
     expect(linkWarnings('http://localhost:3000')[0]).toMatch(/router itself/);
     expect(linkWarnings('http://127.0.0.1')[0]).toMatch(/router itself/);

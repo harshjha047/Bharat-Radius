@@ -45,6 +45,12 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/nas/:id/live/traffic': 'nasA',
   '/api/v1/nas/:id/live/ping': 'nasA',
   '/api/v1/nas/:id/live/online': 'nasA',
+  '/api/v1/nas/:id/history': 'nasA',
+  '/api/v1/nas/:id/pools': 'nasA',
+  '/api/v1/nas/:id/pools/sync': 'nasA',
+  '/api/v1/nas/:id/pools/script': 'nasA',
+  '/api/v1/ip-pools/:id': 'poolA',
+  '/api/v1/resellers/:id/router-enroll': 'resellerA',
   '/api/v1/subscribers/:id/live-speed': 'subA',
   '/api/v1/plans/:id': 'planA',
   '/api/v1/subscribers/:id': 'subA',
@@ -101,6 +107,8 @@ const NOT_RECORD_ROUTES = new Set([
   // Router-side setup link: the token is the credential; covered in router-setup.int.test.ts.
   '/api/v1/nas-setup/:token',
   '/api/v1/nas-setup/:token/report',
+  // Reseller self-register: the token is the credential; covered in router-setup.int.test.ts.
+  '/api/v1/nas-enroll/:token',
   '/api/v1/webhooks/razorpay/:id',
   '/api/v1/webhooks/cashfree/:id',
   '/api/v1/billing/templates/:key',
@@ -130,6 +138,9 @@ const NOT_RECORD_ROUTES = new Set([
 const BODIES: Record<string, unknown> = {
   'PUT /api/v1/nas/:id/api': { enabled: true, username: 'api', password: 'x' },
   'POST /api/v1/nas/:id/setup': {},
+  'POST /api/v1/nas/:id/pools': { name: 'b-pool', cidr: '10.99.0.0/24' },
+  'PATCH /api/v1/ip-pools/:id': { name: 'changed-by-b' },
+  'PUT /api/v1/resellers/:id/router-enroll': { enabled: true },
   'PATCH /api/v1/users/:id': { name: 'Changed by B' },
   'POST /api/v1/users/:id/password': { password: 'Changed-By-Tenant-B-1' },
   'PATCH /api/v1/roles/:id': { name: 'Changed by B' },
@@ -354,6 +365,21 @@ beforeAll(async () => {
     version: 0,
   });
   ids.ticketA = ticketA.insertedId.toHexString();
+  const poolA = await h.db.collection('ip_pools').insertOne({
+    tenantId: a,
+    nasId: new ObjectId(ids.nasA),
+    name: 'a-pool',
+    cidr: '10.20.0.0/24',
+    allIps: false,
+    tag: 'private',
+    status: 'active',
+    provisioning: true,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    createdBy: 'test',
+    updatedBy: 'test',
+  });
+  ids.poolA = poolA.insertedId.toHexString();
   const adminB = await seedUser(h, { tenantId: b, email: 'admin@bravo.in', roles: [adminRole], totp: true });
   bAdmin = await signIn(h, adminB, 'bravo');
 });
@@ -465,6 +491,7 @@ async function snapshot() {
         ['invoices', 'invoiceA'],
         ['payments', 'paymentA'],
         ['tickets', 'ticketA'],
+        ['ip_pools', 'poolA'],
       ] as const
     ).map(([c, k]) => h.db.collection(c).findOne({ _id: new ObjectId(ids[k]) })),
   );

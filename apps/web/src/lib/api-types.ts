@@ -1925,7 +1925,19 @@ export interface paths {
                   name: string;
                 } | null;
                 canManage: boolean;
+                /** @enum {string} */
+                vendor: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+                gatewayIp: string | null;
+                createdAt: string;
                 updatedAt: string;
+                createdBy: {
+                  id: string;
+                  name: string;
+                } | null;
+                updatedBy: {
+                  id: string;
+                  name: string;
+                } | null;
                 radiusSecret?: string;
               }[];
               nextCursor: string | null;
@@ -1976,6 +1988,13 @@ export interface paths {
               lng?: number;
             };
             description?: string;
+            /**
+             * @default mikrotik
+             * @enum {string}
+             */
+            vendor?: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+            gatewayIp?: string;
+            resellerId?: string | null;
           };
         };
       };
@@ -2026,7 +2045,19 @@ export interface paths {
                 name: string;
               } | null;
               canManage: boolean;
+              /** @enum {string} */
+              vendor: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+              gatewayIp: string | null;
+              createdAt: string;
               updatedAt: string;
+              createdBy: {
+                id: string;
+                name: string;
+              } | null;
+              updatedBy: {
+                id: string;
+                name: string;
+              } | null;
               radiusSecret?: string;
             };
           };
@@ -2120,7 +2151,19 @@ export interface paths {
                 name: string;
               } | null;
               canManage: boolean;
+              /** @enum {string} */
+              vendor: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+              gatewayIp: string | null;
+              createdAt: string;
               updatedAt: string;
+              createdBy: {
+                id: string;
+                name: string;
+              } | null;
+              updatedBy: {
+                id: string;
+                name: string;
+              } | null;
               radiusSecret?: string;
             };
           };
@@ -2215,6 +2258,9 @@ export interface paths {
             };
             description?: string | null;
             /** @enum {string} */
+            vendor?: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+            gatewayIp?: string | null;
+            /** @enum {string} */
             status?: 'active' | 'disabled';
             radiusSecret?: string;
             /** @constant */
@@ -2270,7 +2316,19 @@ export interface paths {
                 name: string;
               } | null;
               canManage: boolean;
+              /** @enum {string} */
+              vendor: 'mikrotik' | 'cisco' | 'juniper' | 'huawei' | 'other';
+              gatewayIp: string | null;
+              createdAt: string;
               updatedAt: string;
+              createdBy: {
+                id: string;
+                name: string;
+              } | null;
+              updatedBy: {
+                id: string;
+                name: string;
+              } | null;
               radiusSecret?: string;
             };
           };
@@ -2293,6 +2351,81 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Who changed the router and how (audit log, secrets redacted), newest first */
+    get: {
+      parameters: {
+        query?: {
+          cursor?: string;
+          limit?: number;
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                at: string;
+                action: string;
+                actor: {
+                  id: string;
+                  type: string;
+                  name: string;
+                };
+                before: {
+                  [key: string]: unknown;
+                } | null;
+                after: {
+                  [key: string]: unknown;
+                } | null;
+              }[];
+              nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/nas/{id}/secret': {
@@ -11704,6 +11837,7 @@ export interface paths {
             apiTls?: boolean;
             allowPlainApi?: boolean;
             restrictApiService?: boolean;
+            managePools?: boolean;
             fallback?: {
               /** Format: ipv4 */
               ip: string;
@@ -11853,6 +11987,7 @@ export interface paths {
                 apiTls: boolean;
                 allowPlainApi: boolean;
                 restrictApiService: boolean;
+                managePools: boolean;
                 fallbackIp: string | null;
                 fallbackAuthPort: number | null;
                 fallbackAcctPort: number | null;
@@ -11987,6 +12122,168 @@ export interface paths {
               script: string;
             };
           };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/resellers/{id}/router-enroll': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Reseller “Auto-add routers”: on/off and the self-register command */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              enabled: boolean;
+              command: string | null;
+              enabledAt: string | null;
+              routersAdded: number;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** Turn “Auto-add routers” on (renew: new command, the old one stops working) or off */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            enabled: boolean;
+            /** @constant */
+            renew?: true;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              enabled: boolean;
+              command: string | null;
+              enabledAt: string | null;
+              routersAdded: number;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas-enroll/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Router: self-register under a reseller and fetch its setup script (from the self-register command) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          token: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
         /** @description Error */
         default: {
@@ -12150,6 +12447,503 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/pools': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** IP pools of a router, with live usage and whether the panel can push them */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                name: string;
+                cidr: string;
+                netmask: string;
+                network: string;
+                broadcast: string;
+                first: string;
+                last: string;
+                total: number;
+                ranges: string;
+                allIps: boolean;
+                /** @enum {string} */
+                tag: 'private' | 'public';
+                /** @enum {string} */
+                status: 'active' | 'inactive';
+                provisioning: boolean;
+                remark: string | null;
+                inUse: number | null;
+                sync: {
+                  /** @enum {string} */
+                  state: 'synced' | 'manual' | 'failed';
+                  at: string;
+                  message: string | null;
+                } | null;
+                updatedAt: string;
+              }[];
+              canPush: boolean;
+              pushProblem: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** Add an IP pool to a router (created on the router when the panel may write) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name: string;
+            cidr: string;
+            netmask?: string;
+            /** @enum {string} */
+            tag?: 'private' | 'public';
+            /**
+             * @default active
+             * @enum {string}
+             */
+            status?: 'active' | 'inactive';
+            /** @default true */
+            provisioning?: boolean;
+            /** @default false */
+            allIps?: boolean;
+            remark?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+              cidr: string;
+              netmask: string;
+              network: string;
+              broadcast: string;
+              first: string;
+              last: string;
+              total: number;
+              ranges: string;
+              allIps: boolean;
+              /** @enum {string} */
+              tag: 'private' | 'public';
+              /** @enum {string} */
+              status: 'active' | 'inactive';
+              provisioning: boolean;
+              remark: string | null;
+              inUse: number | null;
+              sync: {
+                /** @enum {string} */
+                state: 'synced' | 'manual' | 'failed';
+                at: string;
+                message: string | null;
+              } | null;
+              updatedAt: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ip-pools/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete an IP pool (also removed on the router if the panel created it there) */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    /** Edit an IP pool (pushed to the router when the panel may write) */
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name?: string;
+            cidr?: string;
+            netmask?: string;
+            /** @enum {string} */
+            tag?: 'private' | 'public';
+            /** @enum {string} */
+            status?: 'active' | 'inactive';
+            provisioning?: boolean;
+            allIps?: boolean;
+            remark?: string | null;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+              cidr: string;
+              netmask: string;
+              network: string;
+              broadcast: string;
+              first: string;
+              last: string;
+              total: number;
+              ranges: string;
+              allIps: boolean;
+              /** @enum {string} */
+              tag: 'private' | 'public';
+              /** @enum {string} */
+              status: 'active' | 'inactive';
+              provisioning: boolean;
+              remark: string | null;
+              inUse: number | null;
+              sync: {
+                /** @enum {string} */
+                state: 'synced' | 'manual' | 'failed';
+                at: string;
+                message: string | null;
+              } | null;
+              updatedAt: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/pools/sync': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Push every active IP pool of a router to it again */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                name: string;
+                cidr: string;
+                netmask: string;
+                network: string;
+                broadcast: string;
+                first: string;
+                last: string;
+                total: number;
+                ranges: string;
+                allIps: boolean;
+                /** @enum {string} */
+                tag: 'private' | 'public';
+                /** @enum {string} */
+                status: 'active' | 'inactive';
+                provisioning: boolean;
+                remark: string | null;
+                inUse: number | null;
+                sync: {
+                  /** @enum {string} */
+                  state: 'synced' | 'manual' | 'failed';
+                  at: string;
+                  message: string | null;
+                } | null;
+                updatedAt: string;
+              }[];
+              canPush: boolean;
+              pushProblem: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/pools/script': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** RouterOS commands that create the router’s active IP pools (paste into its terminal) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ip-pools/names': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Names of active, offered IP pools on the caller’s routers (plan IP pool picker) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              name: string;
+              /** @enum {string} */
+              tag: 'private' | 'public';
+              routers: string[];
+            }[];
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;

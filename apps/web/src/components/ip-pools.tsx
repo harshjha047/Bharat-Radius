@@ -1,0 +1,380 @@
+'use client';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MoreHorizontal, Plus, RefreshCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
+import { Dialog, DialogContent, dialogActions } from '@/components/ui/dialog';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
+import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
+import { ConfirmDialog, CopyButton, ErrorState, Field } from '@/components/ui/misc';
+import { api, errorText, unwrap } from '@/lib/api';
+import { useCan } from '@/lib/auth';
+import { isPrivate, subnet } from '@/lib/ipv4';
+import { toast } from '@/lib/toast';
+import { fmtNum, relTime } from '@/lib/utils';
+
+type List = Awaited<ReturnType<typeof fetchPools>>;
+type Pool = List['items'][number];
+
+const fetchPools = (id: string) => unwrap(api.GET('/api/v1/nas/{id}/pools', { params: { path: { id } } }));
+
+const SYNC: Record<
+  NonNullable<Pool['sync']>['state'],
+  { tone: 'success' | 'warning' | 'danger'; label: string }
+> = {
+  synced: { tone: 'success', label: 'On router' },
+  manual: { tone: 'warning', label: 'Paste on router' },
+  failed: { tone: 'danger', label: 'Push failed' },
+};
+
+/** A router's IP pools (H8 "Add IP Pool"): addresses worked out as you type, pushed to the MikroTik when allowed. */
+export function IpPools({ nasId }: { nasId: string }) {
+  const can = useCan();
+  const qc = useQueryClient();
+  const key = ['nas', nasId, 'pools'];
+  const q = useQuery({ queryKey: key, queryFn: () => fetchPools(nasId), refetchInterval: 60_000 });
+  const [editing, setEditing] = useState<Pool | 'new' | null>(null);
+  const [removing, setRemoving] = useState<Pool | null>(null);
+  const [script, setScript] = useState<string | null>(null);
+  const refresh = () => void qc.invalidateQueries({ queryKey: key });
+  const sync = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/pools/sync', { params: { path: { id: nasId } } })),
+    onSuccess: (d) => {
+      qc.setQueryData(key, d);
+      const bad = d.items.filter((p) => p.status === 'active' && p.sync?.state !== 'synced').length;
+      if (bad) toast.error(`${bad} pool${bad > 1 ? 's' : ''} not on the router yet`);
+      else toast.success('All active pools are on the router');
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (p: Pool) => unwrap(api.DELETE('/api/v1/ip-pools/{id}', { params: { path: { id: p.id } } })),
+    onSuccess: () => {
+      setRemoving(null);
+      refresh();
+      toast.success('Pool deleted');
+    },
+  });
+  const showScript = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.GET('/api/v1/nas/{id}/pools/script', { params: { path: { id: nasId } }, parseAs: 'text' }),
+      ) as Promise<unknown> as Promise<string>,
+    onSuccess: setScript,
+  });
+  const write = can('nas.write');
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  const d = q.data;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm text-muted-foreground">
+          {d?.canPush
+            ? 'Saved pools are created and updated on the router automatically.'
+            : (d?.pushProblem ?? 'Loading…')}
+        </p>
+        {write && d?.items.length ? (
+          <>
+            <Button variant="outline" onClick={() => showScript.mutate()} disabled={showScript.isPending}>
+              Router commands
+            </Button>
+            {d.canPush ? (
+              <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
+                <RefreshCw /> Push all
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+        {write ? (
+          <Button onClick={() => setEditing('new')}>
+            <Plus /> Add IP pool
+          </Button>
+        ) : null}
+      </div>
+      <DataTable
+        caption="IP pools"
+        loading={q.isLoading}
+        rows={d?.items}
+        rowKey={(p) => p.id}
+        empty="No IP pools yet. Add the pools this router hands out, then pick them in plans."
+        columns={[
+          {
+            key: 'name',
+            header: 'Pool',
+            cell: (p) => (
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium">{p.name}</span>
+                <Badge tone={p.tag === 'public' ? 'info' : 'neutral'}>
+                  {p.tag === 'public' ? 'Public' : 'Private'}
+                </Badge>
+                {p.status === 'inactive' ? <Badge tone="neutral">Inactive</Badge> : null}
+                {!p.provisioning ? <Badge tone="neutral">Not offered</Badge> : null}
+              </span>
+            ),
+          },
+          { key: 'cidr', header: 'Subnet', cell: (p) => <span className="font-mono text-sm">{p.cidr}</span> },
+          {
+            key: 'range',
+            header: 'Hosts',
+            hideOnMobile: true,
+            cell: (p) => (
+              <span className="font-mono text-xs">
+                {p.first} – {p.last}
+              </span>
+            ),
+          },
+          {
+            key: 'use',
+            header: 'In use',
+            cell: (p) => (
+              <span className="tabular-nums">
+                {p.inUse === null ? '—' : fmtNum(p.inUse)} / {fmtNum(p.total)}
+              </span>
+            ),
+          },
+          {
+            key: 'sync',
+            header: 'Router',
+            hideOnMobile: true,
+            cell: (p) =>
+              p.status === 'inactive' ? (
+                <span className="text-xs text-muted-foreground">—</span>
+              ) : p.sync ? (
+                <span title={p.sync.message ?? `${relTime(p.sync.at)}`}>
+                  <Badge tone={SYNC[p.sync.state].tone}>{SYNC[p.sync.state].label}</Badge>
+                </span>
+              ) : (
+                <Badge tone="warning">Not pushed</Badge>
+              ),
+          },
+          ...(write
+            ? [
+                {
+                  key: 'menu',
+                  header: '',
+                  cell: (p: Pool) => (
+                    <Menu>
+                      <MenuTrigger asChild>
+                        <Button variant="ghost" size="icon" aria-label={`Actions for ${p.name}`}>
+                          <MoreHorizontal />
+                        </Button>
+                      </MenuTrigger>
+                      <MenuContent align="end">
+                        <MenuItem onSelect={() => setEditing(p)}>Edit</MenuItem>
+                        <MenuItem destructive onSelect={() => setRemoving(p)}>
+                          Delete
+                        </MenuItem>
+                      </MenuContent>
+                    </Menu>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+
+      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent
+          wide
+          title={editing === 'new' ? 'Add IP pool' : `Edit ${(editing as Pool | null)?.name ?? ''}`}
+        >
+          {editing !== null ? (
+            <PoolForm
+              key={editing === 'new' ? 'new' : editing.id}
+              nasId={nasId}
+              pool={editing === 'new' ? undefined : editing}
+              onDone={(p) => {
+                setEditing(null);
+                refresh();
+                if (p.status === 'active' && p.sync?.state !== 'synced')
+                  toast.error(p.sync?.message ?? 'Saved in the panel; not on the router yet');
+                else toast.success('Saved');
+              }}
+              onCancel={() => setEditing(null)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={script !== null} onOpenChange={(o) => !o && setScript(null)}>
+        <DialogContent
+          wide
+          title="Router commands"
+          description="Paste into the router terminal (New Terminal in Winbox)."
+        >
+          <div className="relative">
+            <pre className="max-h-80 overflow-auto rounded-xl border bg-subtle p-3 text-xs">{script}</pre>
+            <div className="absolute right-2 top-2">
+              <CopyButton value={script ?? ''} label="Copy commands" />
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={`Delete ${removing?.name ?? ''}?`}
+        description="It is also removed from the router if the panel created it there. Plans that use it hand out no address on this router."
+        confirmLabel="Delete"
+        destructive
+        loading={remove.isPending}
+        onConfirm={() => removing && remove.mutate(removing)}
+      />
+    </div>
+  );
+}
+
+function PoolForm({
+  nasId,
+  pool,
+  onDone,
+  onCancel,
+}: {
+  nasId: string;
+  pool?: Pool;
+  onDone: (p: Pool) => void;
+  onCancel: () => void;
+}) {
+  const [v, setV] = useState({
+    name: pool?.name ?? '',
+    cidr: pool?.cidr ?? '',
+    netmask: '',
+    tag: (pool?.tag ?? '') as '' | 'private' | 'public',
+    status: pool?.status ?? 'active',
+    provisioning: pool?.provisioning ?? true,
+    allIps: pool?.allIps ?? false,
+    remark: pool?.remark ?? '',
+  });
+  const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
+  const hasPrefix = v.cidr.includes('/');
+  const s = useMemo(
+    () => subnet(v.cidr, hasPrefix ? undefined : v.netmask || undefined, v.allIps),
+    [v.cidr, v.netmask, v.allIps, hasPrefix],
+  );
+  const tag = v.tag || (s ? (isPrivate(s.cidr) ? 'private' : 'public') : 'private');
+  const save = useMutation({
+    meta: { silent: true },
+    mutationFn: () => {
+      const body = {
+        name: v.name.trim(),
+        cidr: v.cidr.trim(),
+        ...(!hasPrefix && v.netmask ? { netmask: v.netmask.trim() } : {}),
+        tag,
+        status: v.status,
+        provisioning: v.provisioning,
+        allIps: v.allIps,
+        remark: v.remark.trim() || (pool ? null : undefined),
+      };
+      return pool
+        ? unwrap(
+            api.PATCH('/api/v1/ip-pools/{id}', { params: { path: { id: pool.id } }, body: body as never }),
+          )
+        : unwrap(
+            api.POST('/api/v1/nas/{id}/pools', { params: { path: { id: nasId } }, body: body as never }),
+          );
+    },
+    onSuccess: onDone,
+  });
+  const ro = (label: string, value: string | number | undefined) => (
+    <Field label={label}>
+      <Input readOnly tabIndex={-1} value={value ?? ''} className="bg-subtle font-mono" />
+    </Field>
+  );
+  return (
+    <form
+      noValidate
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Pool name" htmlFor="p-name" hint="Same name in the plan’s IP pool (Framed-Pool).">
+          <Input
+            id="p-name"
+            value={v.name}
+            onChange={(e) => set({ name: e.target.value })}
+            placeholder="e.g. pppoe-pool-1"
+          />
+        </Field>
+        <Field label="Tag IP pool as" htmlFor="p-tag">
+          <Select
+            id="p-tag"
+            value={tag}
+            onChange={(e) => set({ tag: e.target.value as 'private' | 'public' })}
+          >
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+          </Select>
+        </Field>
+        <Field
+          label="IP / Prefix"
+          htmlFor="p-cidr"
+          hint="e.g. 100.64.0.0/22, or an IP with a netmask"
+          {...(v.cidr && !s ? { error: 'IPv4 subnet /16 to /32' } : {})}
+        >
+          <Input
+            id="p-cidr"
+            inputMode="decimal"
+            className="font-mono"
+            value={v.cidr}
+            onChange={(e) => set({ cidr: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="Status" htmlFor="p-status">
+          <Select
+            id="p-status"
+            value={v.status}
+            onChange={(e) => set({ status: e.target.value as 'active' | 'inactive' })}
+          >
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
+        </Field>
+        <Field label="Netmask" htmlFor="p-mask">
+          <Input
+            id="p-mask"
+            inputMode="decimal"
+            className="font-mono"
+            value={hasPrefix ? (s?.netmask ?? '') : v.netmask}
+            readOnly={hasPrefix}
+            onChange={(e) => set({ netmask: e.target.value.trim() })}
+          />
+        </Field>
+        {ro('Network IP', s?.network)}
+        {ro('Broadcast IP', s?.broadcast)}
+        {ro('First host', s?.first)}
+        {ro('Last host', s?.last)}
+        {ro('Total hosts', s ? fmtNum(s.total) : '')}
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={v.provisioning} onChange={(e) => set({ provisioning: e.target.checked })} />
+          Provisioning (offer it in plans)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
+          All IPs (include network and broadcast; routed public blocks)
+        </label>
+        <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
+          <Textarea
+            id="p-remark"
+            rows={2}
+            value={v.remark}
+            onChange={(e) => set({ remark: e.target.value })}
+          />
+        </Field>
+      </div>
+      {save.error ? <p className="text-sm text-destructive">{errorText(save.error)}</p> : null}
+      <div className={dialogActions}>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={save.isPending || !v.name.trim() || !s}>
+          {save.isPending ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </form>
+  );
+}

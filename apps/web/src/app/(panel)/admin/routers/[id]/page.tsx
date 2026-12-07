@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Info as InfoIcon, Plug, ScrollText, SquareTerminal, Unplug, Users } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from '@/lib/toast';
 import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
+import { IpPools } from '@/components/ip-pools';
 import { RadiusTarget } from '@/components/radius-target';
+import { EditRouterButton, RouterDetails, RouterHistory, VENDOR_LABEL } from '@/components/router-details';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
 import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +19,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
 import { CopyButton, ErrorState, Field, KeyValue, PageHeader } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, errorText, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { cn, fmtBps } from '@/lib/utils';
@@ -675,9 +678,21 @@ function MonitoredPorts({ id, interfaces }: { id: string; interfaces: string[] }
   );
 }
 
+const TABS = ['overview', 'pools', 'history'] as const;
+type Tab = (typeof TABS)[number];
+
 export default function RouterPage() {
   const { id } = useParams<{ id: string }>();
   const can = useCan();
+  const asked = useSearchParams().get('tab') as Tab | null;
+  const [tab, setTabState] = useState<Tab>(asked && TABS.includes(asked) ? asked : 'overview');
+  const setTab = (v: string) => {
+    setTabState(v as Tab);
+    const u = new URL(window.location.href);
+    if (v === 'overview') u.searchParams.delete('tab');
+    else u.searchParams.set('tab', v);
+    window.history.replaceState(null, '', u);
+  };
   const nas = useQuery({
     queryKey: ['nas', id],
     queryFn: () => unwrap(api.GET('/api/v1/nas/{id}', { params: { path: { id } } })),
@@ -715,6 +730,7 @@ export default function RouterPage() {
                 </Link>
               </Button>
             ) : null}
+            {n?.canManage && can('nas.write') ? <EditRouterButton n={n} /> : null}
             <Button variant="outline" asChild>
               <Link href="/admin/routers">
                 <ArrowLeft /> Routers
@@ -739,41 +755,70 @@ export default function RouterPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="lg:col-span-2">
-            <RadiusTarget router={{ ip: n.ip, coaPort: n.coaPort }} />
-          </div>
-          <SetupCard id={id} name={n.name} state={n.setupState} />
-          <ApiForm id={id} />
-          {n?.apiEnabled ? (
-            <Info id={id} ip={n.ip} />
-          ) : (
-            <Card>
-              <CardContent className="py-8 text-sm text-muted-foreground">
-                <Badge tone="neutral">Live graphs off</Badge>
-                <p className="mt-2">
-                  Run the one-line setup (or save an API login) to see traffic, latency and router health
-                  here.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-          {n?.apiEnabled ? (
-            ifaces.isError ? (
-              <Card className="lg:col-span-2">
-                <CardContent className="py-6 text-sm text-destructive">{errorText(ifaces.error)}</CardContent>
-              </Card>
-            ) : names.length ? (
-              <>
-                <Traffic id={id} interfaces={names} />
-                <Ping id={id} />
-                <MonitoredPorts id={id} interfaces={names} />
-              </>
-            ) : (
-              <Skeleton className="h-64 w-full rounded-2xl lg:col-span-2" />
-            )
-          ) : null}
-        </div>
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="mb-4">
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="pools">IP pools</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
+          </TabsList>
+          <TabsContent value="pools">
+            <IpPools nasId={id} />
+          </TabsContent>
+          <TabsContent value="history">
+            <RouterHistory id={id} />
+          </TabsContent>
+          <TabsContent value="overview">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="lg:col-span-2">
+                <RadiusTarget router={{ ip: n.ip, coaPort: n.coaPort }} />
+              </div>
+              <RouterDetails n={n} />
+              {n.vendor !== 'mikrotik' ? (
+                <Card>
+                  <CardContent className="space-y-2 py-6 text-sm">
+                    <Badge tone="neutral">{VENDOR_LABEL[n.vendor]}</Badge>
+                    <p className="text-muted-foreground">
+                      Point this router’s RADIUS at the host and ports above with its shared secret (Routers →
+                      ⋯ → Show secret). One-line setup, live graphs and IP pool push are MikroTik only.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : null}
+              {n.vendor === 'mikrotik' ? <SetupCard id={id} name={n.name} state={n.setupState} /> : null}
+              {n.vendor === 'mikrotik' ? <ApiForm id={id} /> : null}
+              {n.vendor !== 'mikrotik' ? null : n?.apiEnabled ? (
+                <Info id={id} ip={n.ip} />
+              ) : (
+                <Card>
+                  <CardContent className="py-8 text-sm text-muted-foreground">
+                    <Badge tone="neutral">Live graphs off</Badge>
+                    <p className="mt-2">
+                      Run the one-line setup (or save an API login) to see traffic, latency and router health
+                      here.
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+              {n?.apiEnabled ? (
+                ifaces.isError ? (
+                  <Card className="lg:col-span-2">
+                    <CardContent className="py-6 text-sm text-destructive">
+                      {errorText(ifaces.error)}
+                    </CardContent>
+                  </Card>
+                ) : names.length ? (
+                  <>
+                    <Traffic id={id} interfaces={names} />
+                    <Ping id={id} />
+                    <MonitoredPorts id={id} interfaces={names} />
+                  </>
+                ) : (
+                  <Skeleton className="h-64 w-full rounded-2xl lg:col-span-2" />
+                )
+              ) : null}
+            </div>
+          </TabsContent>
+        </Tabs>
       )}
     </>
   );
