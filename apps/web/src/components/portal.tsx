@@ -25,6 +25,13 @@ export function usePortalMe() {
   });
 }
 
+export function usePortalSessions() {
+  return useQuery({
+    queryKey: portalKeys.sessions,
+    queryFn: () => unwrap(api.GET('/api/v1/portal/sessions')),
+  });
+}
+
 /** Opens the gateway's payment page for a recharge (prepaid) or an invoice. */
 export function usePortalPay() {
   return useMutation({
@@ -38,7 +45,7 @@ export function usePortalPay() {
 
 export type ConnectionState = { label: string; tone: 'success' | 'warning' | 'danger'; detail: string };
 
-export function connectionState(me: PortalMe): ConnectionState {
+export function connectionState(me: PortalMe, online = false): ConnectionState {
   if (me.status === 'suspended')
     return {
       label: 'Suspended',
@@ -56,6 +63,7 @@ export function connectionState(me: PortalMe): ConnectionState {
       tone: 'danger',
       detail: 'Recharge to get full speed back. No router restart needed.',
     };
+  const active = online ? 'Online' : 'Active';
   if (me.billingType === 'prepaid' && me.expiresAt) {
     const days = Math.ceil((new Date(me.expiresAt).getTime() - Date.now()) / 86_400_000);
     if (days <= 3)
@@ -64,7 +72,7 @@ export function connectionState(me: PortalMe): ConnectionState {
         tone: 'warning',
         detail: `Valid until ${fmtDate(me.expiresAt)}`,
       };
-    return { label: 'Active', tone: 'success', detail: `Valid until ${fmtDate(me.expiresAt)}` };
+    return { label: active, tone: 'success', detail: `Valid until ${fmtDate(me.expiresAt)}` };
   }
-  return { label: 'Active', tone: 'success', detail: 'Billed monthly' };
+  return { label: active, tone: 'success', detail: 'Billed monthly' };
 }

@@ -1,7 +1,7 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
-import { portalKeys } from '@/components/portal';
+import { portalKeys, usePortalSessions } from '@/components/portal';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
@@ -20,10 +20,7 @@ export default function PortalUsage() {
     queryKey: portalKeys.usage,
     queryFn: () => unwrap(api.GET('/api/v1/portal/usage')),
   });
-  const sessions = useQuery({
-    queryKey: portalKeys.sessions,
-    queryFn: () => unwrap(api.GET('/api/v1/portal/sessions')),
-  });
+  const sessions = usePortalSessions();
   if (usage.isError) return <ErrorState error={usage.error} onRetry={() => void usage.refetch()} />;
   const days = usage.data?.days ?? [];
   const down = days.reduce((n, d) => n + d.downloadBytes, 0);

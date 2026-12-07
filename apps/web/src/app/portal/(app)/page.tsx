@@ -8,6 +8,7 @@ import {
   portalKeys,
   usePortalMe,
   usePortalPay,
+  usePortalSessions,
   type PortalMe,
   type PortalPlan,
 } from '@/components/portal';
@@ -83,7 +84,8 @@ function DaysRing({ days, of }: { days: number; of: number }) {
 }
 
 function StatusCard({ me }: { me: PortalMe }) {
-  const st = connectionState(me);
+  const sessions = usePortalSessions();
+  const st = connectionState(me, !!sessions.data?.items.some((x) => x.online));
   const pay = usePortalPay();
   const canRenew = me.billingType === 'prepaid' && !!me.plan && me.gateways.length > 0;
   const days = me.billingType === 'prepaid' ? daysUntil(me.expiresAt) : null;
