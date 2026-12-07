@@ -301,6 +301,11 @@ export class RouterLiveService implements OnModuleDestroy {
     };
   }
 
+  /** One RouterOS API command on a router the caller was already authorised for (IP pools push). */
+  command(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
+    return this.run(n, words, timeoutMs);
+  }
+
   private async run(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
     const target = await this.target(n);
     try {

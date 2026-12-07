@@ -8,7 +8,9 @@ import {
   ScopedDb,
   type MongoHandle,
   type NasDeviceDoc,
+  type AuditLogDoc,
   type NasHealthDoc,
+  type UserDoc,
   type ResellerDoc,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
@@ -44,8 +46,16 @@ const location = z.object({
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
 });
+export const NAS_VENDORS = ['mikrotik', 'cisco', 'juniper', 'huawei', 'other'] as const;
+const ipv4 = z
+  .string()
+  .trim()
+  .refine((s) => isIP(s) === 4, 'must be an IPv4 address');
 const fields = {
   name: z.string().trim().min(1).max(64),
+  vendor: z.enum(NAS_VENDORS),
+  /** The router's LAN/gateway address its customers use (H8 "Gateway IP Address"); informational. */
+  gatewayIp: ipv4,
   ip,
   coaPort: z.number().int().min(1).max(65535),
   routerOsVersion,
@@ -60,6 +70,10 @@ const createBody = z.object({
   routerOsVersion: fields.routerOsVersion.optional(),
   location: location.optional(),
   description: fields.description.optional(),
+  vendor: fields.vendor.default('mikrotik'),
+  gatewayIp: fields.gatewayIp.optional(),
+  /** Owner from the start (staff: any reseller; resellers: themselves or one below). Absent = the creator's. */
+  resellerId: hexId.nullable().optional(),
 });
 const updateBody = z
   .object({
@@ -69,6 +83,8 @@ const updateBody = z
     routerOsVersion: fields.routerOsVersion.optional(),
     location: location.optional(),
     description: fields.description.nullable().optional(),
+    vendor: fields.vendor.optional(),
+    gatewayIp: fields.gatewayIp.nullable().optional(),
     status: z.enum(['active', 'disabled']).optional(),
     radiusSecret: NAS_SECRET.optional(),
     rotateSecret: z.literal(true).optional(),
@@ -122,13 +138,39 @@ const nasView = z.object({
   owner: z.object({ id: z.string(), code: z.string(), name: z.string() }).nullable(),
   /** The caller may edit, disable, delete, see the secret and use live tools (resellers: own routers only). */
   canManage: z.boolean(),
+  vendor: z.enum(NAS_VENDORS),
+  gatewayIp: z.string().nullable(),
+  createdAt: z.string(),
   updatedAt: z.string(),
+  createdBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+  updatedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
   /** Present only in the response that created or rotated it. */
   radiusSecret: z.string().optional(),
 });
 
+const historyView = z.object({
+  id: z.string(),
+  at: z.string(),
+  action: z.string(),
+  actor: z.object({ id: z.string(), type: z.string(), name: z.string() }),
+  before: z.record(z.string(), z.unknown()).nullable(),
+  after: z.record(z.string(), z.unknown()).nullable(),
+});
+
 type Owner = { id: string; code: string; name: string };
-type ViewOpts = { revealed?: string; owner?: Owner | null; canManage?: boolean; lastPacketAt?: Date | null };
+type Person = { id: string; name: string };
+type ViewOpts = {
+  revealed?: string;
+  owner?: Owner | null;
+  canManage?: boolean;
+  lastPacketAt?: Date | null;
+  people?: Map<string, string>;
+};
+const person = (id: string | undefined, people?: Map<string, string>): Person | null => {
+  if (!id) return null;
+  const name = people?.get(id);
+  return name ? { id, name } : null;
+};
 
 const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => ({
   id: n._id.toHexString(),
@@ -152,7 +194,12 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
   owner: o.owner ?? null,
   canManage: o.canManage ?? true,
+  vendor: n.vendor ?? 'mikrotik',
+  gatewayIp: n.gatewayIp ?? null,
+  createdAt: n.createdAt.toISOString(),
   updatedAt: n.updatedAt.toISOString(),
+  createdBy: person(n.createdBy, o.people),
+  updatedBy: person(n.updatedBy, o.people),
   ...(o.revealed ? { radiusSecret: o.revealed } : {}),
 });
 
@@ -238,14 +285,32 @@ export class NasService {
     return new Map(hs.flatMap((h) => (h.lastPacketAt ? [[h._id.toHexString(), h.lastPacketAt]] : [])));
   }
 
+  /** Names of who created and last changed the routers: one query for the page. */
+  private async people(docs: NasDeviceDoc[]): Promise<Map<string, string>> {
+    const ids = [...new Set(docs.flatMap((d) => [d.createdBy, d.updatedBy]))].filter(
+      (x): x is string => !!x && ObjectId.isValid(x) && x.length === 24,
+    );
+    if (!ids.length) return new Map();
+    const us = await this.mongo.db
+      .collection<UserDoc>('users')
+      .find({ _id: { $in: ids.map((x) => new ObjectId(x)) } }, { projection: { name: 1 } })
+      .toArray();
+    return new Map(us.map((u) => [u._id.toHexString(), u.name]));
+  }
+
   private async views(docs: NasDeviceDoc[], b: BranchNet | null) {
-    const [owners, packets] = await Promise.all([this.owners(docs), this.lastPackets(docs)]);
+    const [owners, packets, people] = await Promise.all([
+      this.owners(docs),
+      this.lastPackets(docs),
+      this.people(docs),
+    ]);
     return (d: NasDeviceDoc, revealed?: string) =>
       toView(d, {
         ...(revealed ? { revealed } : {}),
         owner: d.resellerId ? (owners.get(d.resellerId.toHexString()) ?? null) : null,
         canManage: !b || NasService.owns(b, d),
         lastPacketAt: packets.get(d._id.toHexString()) ?? null,
+        people,
       });
   }
 
@@ -310,7 +375,9 @@ export class NasService {
     await this.assertIpFree(b.ip);
     // A reseller's router belongs to its branch: it and everyone above it see it, siblings do not.
     let owner: Pick<NasDeviceDoc, 'resellerId' | 'ancestors'> = {};
-    if (ctx.scope.kind === 'branch') {
+    if (b.resellerId !== undefined) {
+      owner = (await this.newOwner(ctx, ctx.tenantId, b.resellerId)) ?? {};
+    } else if (ctx.scope.kind === 'branch') {
       const r = await this.mongo.db
         .collection<ResellerDoc>('resellers')
         .findOne(
@@ -335,6 +402,8 @@ export class NasService {
       ...(b.routerOsVersion ? { routerOsVersion: b.routerOsVersion } : {}),
       ...(b.location ? { location: compact(b.location) } : {}),
       ...(b.description ? { description: b.description } : {}),
+      vendor: b.vendor,
+      ...(b.gatewayIp ? { gatewayIp: b.gatewayIp } : {}),
       status: 'active',
       version: 0,
       createdAt: now,
@@ -362,6 +431,55 @@ export class NasService {
     return this.one(ctx, doc, b.radiusSecret ? undefined : plain);
   }
 
+  /**
+   * Self-register: the router at `ip` ran reseller `r`'s command. Reuses that reseller's own router at the IP
+   * (re-running is safe); `taken` when the IP is anyone else's router.
+   */
+  async enroll(
+    r: Pick<ResellerDoc, '_id' | 'tenantId' | 'ancestors'>,
+    name: string,
+    ip: string,
+  ): Promise<{ doc: NasDeviceDoc; created: boolean } | { taken: true }> {
+    const existing = await this.raw().findOne({ ip });
+    if (existing)
+      return existing.tenantId.equals(r.tenantId) &&
+        existing.resellerId?.equals(r._id) &&
+        existing.status === 'active'
+        ? { doc: existing, created: false }
+        : { taken: true };
+    const now = new Date();
+    const actor = `enroll:${r._id.toHexString()}`;
+    const _id = new ObjectId();
+    const doc: NasDeviceDoc = {
+      _id,
+      tenantId: r.tenantId,
+      resellerId: r._id,
+      ancestors: r.ancestors,
+      name,
+      ip,
+      radiusSecret: this.crypto.encrypt(newSecret(), aad(_id)),
+      coaPort: 3799,
+      vendor: 'mikrotik',
+      status: 'active',
+      version: 0,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: actor,
+      updatedBy: actor,
+    };
+    try {
+      await this.outbox.tx(async (session) => {
+        await this.raw().insertOne(doc, { session });
+        await this.outbox.enqueue(session, r.tenantId, 'nas', _id);
+      });
+    } catch (e) {
+      if ((e as { code?: number }).code === 11000) return { taken: true };
+      throw e;
+    }
+    this.sessions.forgetBranches();
+    return { doc, created: true };
+  }
+
   async update(ctx: AuthContext, id: ObjectId, b: z.output<typeof updateBody>) {
     const current = await this.find(ctx, id);
     if (b.ip && b.ip !== current.ip) await this.assertIpFree(b.ip, id);
@@ -372,10 +490,13 @@ export class NasService {
     }
     if (b.description === null) unset.description = '';
     else if (b.description !== undefined) set.description = b.description;
+    if (b.vendor) set.vendor = b.vendor;
+    if (b.gatewayIp === null) unset.gatewayIp = '';
+    else if (b.gatewayIp !== undefined) set.gatewayIp = b.gatewayIp;
     const plain = b.rotateSecret ? newSecret() : b.radiusSecret;
     if (plain) set.radiusSecret = this.crypto.encrypt(plain, aad(id));
     if (b.resellerId !== undefined) {
-      const owner = await this.newOwner(ctx, current, b.resellerId);
+      const owner = await this.newOwner(ctx, current.tenantId, b.resellerId);
       if (owner) Object.assign(set, owner);
       else Object.assign(unset, { resellerId: '', ancestors: '' });
     }
@@ -401,7 +522,7 @@ export class NasService {
    */
   private async newOwner(
     ctx: AuthContext,
-    current: NasDeviceDoc,
+    tenantId: ObjectId,
     to: string | null,
   ): Promise<Pick<NasDeviceDoc, 'resellerId' | 'ancestors'> | null> {
     const branch = ctx.scope.kind === 'branch' ? ctx.scope.resellerId : null;
@@ -413,7 +534,7 @@ export class NasService {
     const r = await this.mongo.db.collection<ResellerDoc>('resellers').findOne(
       {
         _id: id,
-        tenantId: current.tenantId,
+        tenantId,
         status: { $ne: 'deleted' },
         ...(branch ? { $or: [{ _id: branch }, { ancestors: branch }] } : {}),
       },
@@ -446,6 +567,30 @@ export class NasService {
       await this.outbox.enqueue(session, current.tenantId, 'nas', id);
     });
     this.sessions.forgetBranches();
+  }
+
+  /** Audit entries for this router (redacted when written), via the (tenantId, entity, _id) index. */
+  async history(ctx: AuthContext, id: ObjectId, q: z.output<typeof pageQuery>) {
+    // Resellers: only routers they manage, not the ISP's routers their customers merely use.
+    const n = await this.doc(ctx, id, 'manage');
+    const f: Filter<AuditLogDoc> = {
+      tenantId: n.tenantId,
+      'entity.type': 'nas',
+      'entity.id': id.toHexString(),
+    };
+    if (q.cursor) f._id = { $lt: new ObjectId(q.cursor) };
+    const docs = await this.mongo.db
+      .collection<AuditLogDoc>('audit_logs')
+      .find(f, { sort: { _id: -1 }, limit: q.limit + 1 })
+      .toArray();
+    return pageOf(docs, q.limit, (a) => ({
+      id: a._id.toHexString(),
+      at: a.createdAt.toISOString(),
+      action: a.action,
+      actor: a.actor,
+      before: (a.before as Record<string, unknown> | undefined) ?? null,
+      after: (a.after as Record<string, unknown> | undefined) ?? null,
+    }));
   }
 
   /** Every saved router credential: RADIUS secret, RouterOS API password, fallback RADIUS secret. */
@@ -530,6 +675,19 @@ export class NasController {
   })
   get(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.nas.get(ctx, p.id);
+  }
+
+  @Get(':id/history')
+  @Endpoint({
+    summary: 'Who changed the router and how (audit log, secrets redacted), newest first',
+    tags: ['nas'],
+    permission: 'nas.read',
+    params: idParams,
+    query: pageQuery,
+    response: page(historyView),
+  })
+  history(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof pageQuery>) {
+    return this.nas.history(ctx, p.id, q);
   }
 
   @Patch(':id')

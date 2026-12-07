@@ -37,6 +37,8 @@ export interface SetupParams {
   restrictApiService: boolean;
   /** Turn on a disabled plain (unencrypted) api service for apiIps. Explicit opt-in. */
   enablePlainApi: boolean;
+  /** The panel's API user may also write (it creates and updates the IP pools defined in the panel). */
+  managePools: boolean;
   /** RouterOS user the panel logs in with ("" = do not create one). */
   apiUser: string;
   apiPassword: string;
@@ -89,6 +91,7 @@ export const MANUAL_DEFAULTS: SetupParams = {
   attemptId: '',
   enablePlainApi: false,
   restrictApiService: false,
+  managePools: false,
   apiUser: '',
   apiPassword: '',
   strictExpired: false,
@@ -597,14 +600,14 @@ ${inUseFn('    ')}
 }
 :if ($svcMissing) do={ :set errors ($errors . "api-service,") }
 
-# ---- Read-only API user for the panel (updated in place when it exists)
+# ---- API user for the panel: read-only, plus write only when the admin let the panel manage IP pools
 :if ($apiUser != "") do={
   :do {
     :local apiGroup "isp-radius-api"
     :if ([:len [/user group find where name=$apiGroup]] = 0) do={
-      /user group add name=$apiGroup policy=api,read,test comment=$tag
+      /user group add name=$apiGroup policy=${p.managePools ? 'api,read,write,test' : 'api,read,test'} comment=$tag
     } else={
-      /user group set [find where name=$apiGroup] policy=api,read,test
+      /user group set [find where name=$apiGroup] policy=${p.managePools ? 'api,read,write,test' : 'api,read,test'}
     }
     :if ([:len [/user find where name=$apiUser]] = 0) do={
       /user add name=$apiUser group=$apiGroup password=$apiPassword comment=$tag
@@ -820,6 +823,14 @@ function importAndRemove(): string {
  */
 export function oneLineCommand(url: string): string {
   return `{ /tool fetch url="${url}" check-certificate=yes-without-crl dst-path=${SETUP_FILE}; :delay 2s; ${importAndRemove()} }`;
+}
+
+/**
+ * Reseller self-register: the same fetch and import, sending the router's identity so the panel can name it. Anyone
+ * holding it can add routers under that reseller, so the panel lets the reseller turn it off or replace it.
+ */
+export function enrollCommand(url: string): string {
+  return `{ /tool fetch url="${url}" http-header-field=("X-Router-Name: " . [/system identity get name]) check-certificate=yes-without-crl dst-path=${SETUP_FILE}; :delay 2s; ${importAndRemove()} }`;
 }
 
 /** Manual upload: import, and delete the file whether the import worked or not. */

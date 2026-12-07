@@ -3450,8 +3450,58 @@
                           "canManage": {
                             "type": "boolean"
                           },
+                          "vendor": {
+                            "type": "string",
+                            "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                          },
+                          "gatewayIp": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
                           "updatedAt": {
                             "type": "string"
+                          },
+                          "createdBy": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedBy": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "radiusSecret": {
                             "type": "string"
@@ -3477,7 +3527,12 @@
                           "monitorPorts",
                           "owner",
                           "canManage",
-                          "updatedAt"
+                          "vendor",
+                          "gatewayIp",
+                          "createdAt",
+                          "updatedAt",
+                          "createdBy",
+                          "updatedBy"
                         ],
                         "additionalProperties": false
                       }
@@ -3589,6 +3644,25 @@
                   "description": {
                     "type": "string",
                     "maxLength": 500
+                  },
+                  "vendor": {
+                    "default": "mikrotik",
+                    "type": "string",
+                    "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                  },
+                  "gatewayIp": {
+                    "type": "string"
+                  },
+                  "resellerId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["name", "ip"]
@@ -3756,8 +3830,58 @@
                     "canManage": {
                       "type": "boolean"
                     },
+                    "vendor": {
+                      "type": "string",
+                      "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                    },
+                    "gatewayIp": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "createdBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "radiusSecret": {
                       "type": "string"
@@ -3783,7 +3907,12 @@
                     "monitorPorts",
                     "owner",
                     "canManage",
-                    "updatedAt"
+                    "vendor",
+                    "gatewayIp",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "updatedBy"
                   ],
                   "additionalProperties": false
                 }
@@ -4004,8 +4133,58 @@
                     "canManage": {
                       "type": "boolean"
                     },
+                    "vendor": {
+                      "type": "string",
+                      "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                    },
+                    "gatewayIp": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "createdBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "radiusSecret": {
                       "type": "string"
@@ -4031,7 +4210,12 @@
                     "monitorPorts",
                     "owner",
                     "canManage",
-                    "updatedAt"
+                    "vendor",
+                    "gatewayIp",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "updatedBy"
                   ],
                   "additionalProperties": false
                 }
@@ -4148,6 +4332,13 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "vendor": {
+                    "type": "string",
+                    "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                  },
+                  "gatewayIp": {
+                    "type": ["string", "null"]
                   },
                   "status": {
                     "type": "string",
@@ -4337,8 +4528,58 @@
                     "canManage": {
                       "type": "boolean"
                     },
+                    "vendor": {
+                      "type": "string",
+                      "enum": ["mikrotik", "cisco", "juniper", "huawei", "other"]
+                    },
+                    "gatewayIp": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "createdBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedBy": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "radiusSecret": {
                       "type": "string"
@@ -4364,7 +4605,12 @@
                     "monitorPorts",
                     "owner",
                     "canManage",
-                    "updatedAt"
+                    "vendor",
+                    "gatewayIp",
+                    "createdAt",
+                    "updatedAt",
+                    "createdBy",
+                    "updatedBy"
                   ],
                   "additionalProperties": false
                 }
@@ -4438,6 +4684,162 @@
                     }
                   },
                   "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/history": {
+      "get": {
+        "summary": "Who changed the router and how (audit log, secrets redacted), newest first",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "type", "name"],
+                            "additionalProperties": false
+                          },
+                          "before": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "after": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "at", "action", "actor", "before", "after"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
                   "additionalProperties": false
                 }
               }
@@ -25929,6 +26331,9 @@
                   "restrictApiService": {
                     "type": "boolean"
                   },
+                  "managePools": {
+                    "type": "boolean"
+                  },
                   "fallback": {
                     "anyOf": [
                       {
@@ -26381,6 +26786,9 @@
                         "restrictApiService": {
                           "type": "boolean"
                         },
+                        "managePools": {
+                          "type": "boolean"
+                        },
                         "fallbackIp": {
                           "type": ["string", "null"]
                         },
@@ -26399,6 +26807,7 @@
                         "apiTls",
                         "allowPlainApi",
                         "restrictApiService",
+                        "managePools",
                         "fallbackIp",
                         "fallbackAuthPort",
                         "fallbackAcctPort"
@@ -26678,6 +27087,242 @@
         }
       }
     },
+    "/api/v1/resellers/{id}/router-enroll": {
+      "get": {
+        "summary": "Reseller “Auto-add routers”: on/off and the self-register command",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "command": {
+                      "type": ["string", "null"]
+                    },
+                    "enabledAt": {
+                      "type": ["string", "null"]
+                    },
+                    "routersAdded": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["enabled", "command", "enabledAt", "routersAdded"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Turn “Auto-add routers” on (renew: new command, the old one stops working) or off",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "renew": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": ["enabled"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "command": {
+                      "type": ["string", "null"]
+                    },
+                    "enabledAt": {
+                      "type": ["string", "null"]
+                    },
+                    "routersAdded": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["enabled", "command", "enabledAt", "routersAdded"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas-enroll/{token}": {
+      "get": {
+        "summary": "Router: self-register under a reseller and fetch its setup script (from the self-register command)",
+        "tags": ["nas"],
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nas-setup/{token}": {
       "get": {
         "summary": "Router: fetch its setup script (once, from the one-line install)",
@@ -26885,6 +27530,1002 @@
                   },
                   "required": ["ok"],
                   "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools": {
+      "get": {
+        "summary": "IP pools of a router, with live usage and whether the panel can push them",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "cidr": {
+                            "type": "string"
+                          },
+                          "netmask": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "broadcast": {
+                            "type": "string"
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "last": {
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "allIps": {
+                            "type": "boolean"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "inactive"]
+                          },
+                          "provisioning": {
+                            "type": "boolean"
+                          },
+                          "remark": {
+                            "type": ["string", "null"]
+                          },
+                          "inUse": {
+                            "type": ["number", "null"]
+                          },
+                          "sync": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": ["synced", "manual", "failed"]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["state", "at", "message"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "cidr",
+                          "netmask",
+                          "network",
+                          "broadcast",
+                          "first",
+                          "last",
+                          "total",
+                          "ranges",
+                          "allIps",
+                          "tag",
+                          "status",
+                          "provisioning",
+                          "remark",
+                          "inUse",
+                          "sync",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canPush": {
+                      "type": "boolean"
+                    },
+                    "pushProblem": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add an IP pool to a router (created on the router when the panel may write)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  },
+                  "netmask": {
+                    "type": "string",
+                    "maxLength": 15
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": ["private", "public"]
+                  },
+                  "status": {
+                    "default": "active",
+                    "type": "string",
+                    "enum": ["active", "inactive"]
+                  },
+                  "provisioning": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "allIps": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "remark": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": ["name", "cidr"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cidr": {
+                      "type": "string"
+                    },
+                    "netmask": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "type": "string"
+                    },
+                    "broadcast": {
+                      "type": "string"
+                    },
+                    "first": {
+                      "type": "string"
+                    },
+                    "last": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "ranges": {
+                      "type": "string"
+                    },
+                    "allIps": {
+                      "type": "boolean"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "enum": ["private", "public"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive"]
+                    },
+                    "provisioning": {
+                      "type": "boolean"
+                    },
+                    "remark": {
+                      "type": ["string", "null"]
+                    },
+                    "inUse": {
+                      "type": ["number", "null"]
+                    },
+                    "sync": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["synced", "manual", "failed"]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["state", "at", "message"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "cidr",
+                    "netmask",
+                    "network",
+                    "broadcast",
+                    "first",
+                    "last",
+                    "total",
+                    "ranges",
+                    "allIps",
+                    "tag",
+                    "status",
+                    "provisioning",
+                    "remark",
+                    "inUse",
+                    "sync",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip-pools/{id}": {
+      "patch": {
+        "summary": "Edit an IP pool (pushed to the router when the panel may write)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  },
+                  "netmask": {
+                    "type": "string",
+                    "maxLength": 15
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": ["private", "public"]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["active", "inactive"]
+                  },
+                  "provisioning": {
+                    "type": "boolean"
+                  },
+                  "allIps": {
+                    "type": "boolean"
+                  },
+                  "remark": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cidr": {
+                      "type": "string"
+                    },
+                    "netmask": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "type": "string"
+                    },
+                    "broadcast": {
+                      "type": "string"
+                    },
+                    "first": {
+                      "type": "string"
+                    },
+                    "last": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "ranges": {
+                      "type": "string"
+                    },
+                    "allIps": {
+                      "type": "boolean"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "enum": ["private", "public"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive"]
+                    },
+                    "provisioning": {
+                      "type": "boolean"
+                    },
+                    "remark": {
+                      "type": ["string", "null"]
+                    },
+                    "inUse": {
+                      "type": ["number", "null"]
+                    },
+                    "sync": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["synced", "manual", "failed"]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["state", "at", "message"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "cidr",
+                    "netmask",
+                    "network",
+                    "broadcast",
+                    "first",
+                    "last",
+                    "total",
+                    "ranges",
+                    "allIps",
+                    "tag",
+                    "status",
+                    "provisioning",
+                    "remark",
+                    "inUse",
+                    "sync",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an IP pool (also removed on the router if the panel created it there)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/sync": {
+      "post": {
+        "summary": "Push every active IP pool of a router to it again",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "cidr": {
+                            "type": "string"
+                          },
+                          "netmask": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "broadcast": {
+                            "type": "string"
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "last": {
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "allIps": {
+                            "type": "boolean"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "inactive"]
+                          },
+                          "provisioning": {
+                            "type": "boolean"
+                          },
+                          "remark": {
+                            "type": ["string", "null"]
+                          },
+                          "inUse": {
+                            "type": ["number", "null"]
+                          },
+                          "sync": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": ["synced", "manual", "failed"]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["state", "at", "message"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "cidr",
+                          "netmask",
+                          "network",
+                          "broadcast",
+                          "first",
+                          "last",
+                          "total",
+                          "ranges",
+                          "allIps",
+                          "tag",
+                          "status",
+                          "provisioning",
+                          "remark",
+                          "inUse",
+                          "sync",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canPush": {
+                      "type": "boolean"
+                    },
+                    "pushProblem": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/script": {
+      "get": {
+        "summary": "RouterOS commands that create the router’s active IP pools (paste into its terminal)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip-pools/names": {
+      "get": {
+        "summary": "Names of active, offered IP pools on the caller’s routers (plan IP pool picker)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "tag": {
+                        "type": "string",
+                        "enum": ["private", "public"]
+                      },
+                      "routers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["name", "tag", "routers"],
+                    "additionalProperties": false
+                  }
                 }
               }
             }

@@ -1285,6 +1285,37 @@ const setupAutoVerify: Migration = {
   },
 };
 
+/** IP pools per router (H8 parity), and resellers' router self-register links looked up by token hash. */
+const ipPools: Migration = {
+  id: '025_ip_pools_router_enroll',
+  async up(db) {
+    await ensureCollection(db, 'ip_pools', {
+      bsonType: 'object',
+      required: ['tenantId', 'nasId', 'name', 'cidr', 'tag', 'status', 'createdAt', 'updatedAt'],
+      properties: {
+        tenantId: { bsonType: 'objectId' },
+        nasId: { bsonType: 'objectId' },
+        name: { bsonType: 'string', maxLength: 64 },
+        cidr: { bsonType: 'string', maxLength: 18 },
+        tag: { enum: ['private', 'public'] },
+        status: { enum: ['active', 'inactive'] },
+      },
+    });
+    await ensureIndexes(db, 'ip_pools', [
+      { key: { tenantId: 1, nasId: 1, name: 1 }, unique: true },
+      { key: { tenantId: 1, name: 1 } },
+    ]);
+    await ensureIndexes(db, 'resellers', [
+      {
+        key: { 'routerEnroll.tokenHash': 1 },
+        name: 'router_enroll_token',
+        unique: true,
+        partialFilterExpression: { 'routerEnroll.tokenHash': { $exists: true } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1310,4 +1341,5 @@ export const MIGRATIONS: readonly Migration[] = [
   routerSetup,
   coaByNas,
   setupAutoVerify,
+  ipPools,
 ];

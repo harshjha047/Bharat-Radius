@@ -25,6 +25,7 @@ import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
 import { ResellerOverview } from '@/components/reseller-overview';
+import { RouterEnroll } from '@/components/router-enroll';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { PageSkeleton } from '@/components/shell';
 import { ResellerState, SubscriberState } from '@/components/status';
@@ -157,6 +158,7 @@ function Reseller() {
         <TabsContent value="account" className="space-y-5">
           <Details d={d} />
           {can('users.read') ? <ResellerLogins resellerId={id} /> : null}
+          {can('nas.write') ? <RouterEnroll resellerId={id} /> : null}
           <ResellerPermissions d={d} canManage={can('resellers.write')} />
           <ResellerBranding resellerId={id} />
         </TabsContent>

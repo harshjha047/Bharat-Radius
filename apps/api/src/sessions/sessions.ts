@@ -355,6 +355,29 @@ export class SessionsService {
   }
 
   /** PostgreSQL id and interim interval of the ISP; null until its first sync (then there is nothing to read). */
+  /**
+   * Live sessions on one router holding an address inside each subnet (IP pool usage). null when the RADIUS
+   * database is not configured or the ISP has no RADIUS tenant yet.
+   */
+  async addressesInUse(
+    tenantId: ObjectId,
+    nasIp: string,
+    cidrs: string[],
+  ): Promise<Map<string, number> | null> {
+    if (!this.pool || !cidrs.length) return null;
+    const pgT = await this.pgTenant(tenantId);
+    if (!pgT) return null;
+    const r = await this.pool.query<{ cidr: string; n: number }>(
+      `SELECT p.c::text AS cidr, count(a.radacctid)::int AS n
+         FROM unnest($3::cidr[]) AS p(c)
+         LEFT JOIN radacct a ON a.tenant_id = $1 AND a.acctstoptime IS NULL
+                            AND a.nasipaddress = $2::inet AND a.framedipaddress <<= p.c
+        GROUP BY p.c`,
+      [pgT.id, nasIp, cidrs],
+    );
+    return new Map(r.rows.map((x) => [x.cidr, x.n]));
+  }
+
   async pgTenant(tenantId: ObjectId): Promise<{ id: number; interim: number } | null> {
     const key = tenantId.toHexString();
     const hit = this.tenantCache.get(key);

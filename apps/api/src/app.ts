@@ -47,6 +47,7 @@ import { ComplianceLogs, ComplianceLogsController } from './compliance/logs.js';
 import { EgressService } from './network/egress.js';
 import { RouterLiveController, RouterLiveService } from './network/router-live.js';
 import { RouterSetupController, RouterSetupService } from './network/router-setup.js';
+import { IpPoolsController, IpPoolsService } from './network/ip-pools.js';
 import { RadiusLogController, RadiusLogService } from './sessions/radius-log.js';
 import { SessionsController, SessionsService } from './sessions/sessions.js';
 import {
@@ -116,6 +117,7 @@ class AppModule {
         RadiusLogController,
         RouterLiveController,
         RouterSetupController,
+        IpPoolsController,
         ComplianceController,
         ComplianceLogsController,
         AccessLogController,
@@ -157,6 +159,7 @@ class AppModule {
         RadiusLogService,
         RouterLiveService,
         RouterSetupService,
+        IpPoolsService,
         EgressService,
         ComplianceService,
         ComplianceLogs,
