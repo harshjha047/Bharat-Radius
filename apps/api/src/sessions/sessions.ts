@@ -60,6 +60,10 @@ const tenantQuery = z.object({
   /** Super-admin only: which ISP to read. Ignored for staff (always their own). */
   tenantId: hexId.optional(),
 });
+const summaryQuery = tenantQuery.extend({
+  /** Only this reseller's customers (staff of its ISP, or a reseller at or above it). */
+  resellerId: hexId.optional(),
+});
 /** Day ranges the usage chart offers (IST days, including today). */
 const TRAFFIC_DAYS = [7, 15, 30, 60, 90] as const;
 const trafficQuery = tenantQuery.extend({
@@ -285,7 +289,30 @@ export class SessionsService {
   /** Cached 60 s per reseller; `forgetBranches` after a reseller adds or removes a router. */
   async branchNet(ctx: AuthContext): Promise<BranchNet | null> {
     if (ctx.scope.kind !== 'branch') return null;
-    const { tenantId, resellerId } = ctx.scope;
+    return this.branchNetOf(ctx.scope.tenantId, ctx.scope.resellerId);
+  }
+
+  /**
+   * Another reseller's branch network, for a caller who may see that reseller: staff of its ISP, or a reseller
+   * at or above it. 404 otherwise.
+   */
+  async branchNetFor(ctx: AuthContext, resellerId: ObjectId): Promise<BranchNet> {
+    if (!ctx.tenantId) throw notFound('Reseller');
+    const self = ctx.scope.kind === 'branch' ? ctx.scope.resellerId : null;
+    const r = await this.mongo.db.collection<ResellerDoc>('resellers').findOne(
+      {
+        _id: resellerId,
+        tenantId: ctx.tenantId,
+        status: { $ne: 'deleted' },
+        ...(self ? { $or: [{ _id: self }, { ancestors: self }] } : {}),
+      },
+      { projection: { _id: 1 } },
+    );
+    if (!r) throw notFound('Reseller');
+    return this.branchNetOf(ctx.tenantId, resellerId);
+  }
+
+  private async branchNetOf(tenantId: ObjectId, resellerId: ObjectId): Promise<BranchNet> {
     const key = resellerId.toHexString();
     const hit = this.branchCache.get(key);
     if (hit && Date.now() - hit.at < BRANCH_TTL_MS) return hit.v;
@@ -425,8 +452,10 @@ export class SessionsService {
     return { items: rows.slice(0, q.limit).map(toSession), nextCursor: nextCursor(rows, q.limit) };
   }
 
-  async summary(ctx: AuthContext, q: z.output<typeof tenantQuery>) {
-    const { mongoId, branch } = await this.scopeFor(ctx, q.tenantId);
+  async summary(ctx: AuthContext, q: z.output<typeof summaryQuery>) {
+    const { mongoId, branch } = q.resellerId
+      ? { mongoId: ctx.tenantId!, branch: await this.branchNetFor(ctx, new ObjectId(q.resellerId)) }
+      : await this.scopeFor(ctx, q.tenantId);
     const t = await this.pgTenant(mongoId);
     if (!t || (branch && !branch.usernames.length)) return { online: 0, onlineUsers: 0, stale: 0, byNas: [] };
     const params: unknown[] = [t.id, t.interim];
@@ -869,13 +898,13 @@ export class SessionsController {
 
   @Get('sessions/summary')
   @Endpoint({
-    summary: 'Online count, total and per router',
+    summary: 'Online count, total and per router (optionally for one reseller’s branch)',
     tags: ['sessions'],
     permission: 'sessions.read',
-    query: tenantQuery,
+    query: summaryQuery,
     response: summaryView,
   })
-  summary(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof tenantQuery>) {
+  summary(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof summaryQuery>) {
     return this.sessions.summary(ctx, q);
   }
 

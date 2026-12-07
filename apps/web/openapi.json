@@ -2063,7 +2063,7 @@
     },
     "/api/v1/sessions/summary": {
       "get": {
-        "summary": "Online count, total and per router",
+        "summary": "Online count, total and per router (optionally for one reseller’s branch)",
         "tags": ["sessions"],
         "security": [
           {
@@ -2074,6 +2074,15 @@
         "parameters": [
           {
             "name": "tenantId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "resellerId",
             "in": "query",
             "required": false,
             "schema": {
@@ -5988,6 +5997,147 @@
         }
       }
     },
+    "/api/v1/resellers/{id}/activity": {
+      "get": {
+        "summary": "What the reseller and the resellers below it did, newest first (from the audit log)",
+        "tags": ["resellers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "resellers.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "name"],
+                            "additionalProperties": false
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "entity": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": ["string", "null"]
+                              },
+                              "label": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": ["type", "id", "label"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["id", "at", "actor", "action", "entity"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/resellers/{id}/suspend": {
       "post": {
         "summary": "Suspend: the branch cannot sign in or recharge; customers stay online",
@@ -7560,6 +7710,17 @@
           }
         ],
         "x-permission": "subscribers.read",
+        "parameters": [
+          {
+            "name": "resellerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",

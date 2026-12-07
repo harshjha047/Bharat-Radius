@@ -1243,11 +1243,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Online count, total and per router */
+    /** Online count, total and per router (optionally for one reseller’s branch) */
     get: {
       parameters: {
         query?: {
           tenantId?: string;
+          resellerId?: string;
         };
         header?: never;
         path?: never;
@@ -2872,6 +2873,79 @@ export interface paths {
     };
     trace?: never;
   };
+  '/api/v1/resellers/{id}/activity': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What the reseller and the resellers below it did, newest first (from the audit log) */
+    get: {
+      parameters: {
+        query?: {
+          cursor?: string;
+          limit?: number;
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                at: string;
+                actor: {
+                  id: string;
+                  name: string;
+                };
+                action: string;
+                entity: {
+                  type: string;
+                  id: string | null;
+                  label: string | null;
+                };
+              }[];
+              nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/resellers/{id}/suspend': {
     parameters: {
       query?: never;
@@ -3432,7 +3506,9 @@ export interface paths {
     /** Status and renewal counts (IST days) with what renewing each group is worth; cached ~60 s */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          resellerId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;

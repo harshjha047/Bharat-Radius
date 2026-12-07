@@ -17,6 +17,7 @@ import {
   ScopedDb,
   wallets,
   createResellerWallet,
+  type AuditLogDoc,
   type MongoHandle,
   type NasDeviceDoc,
   type ResellerDoc,
@@ -173,6 +174,31 @@ const detailView = resellerView.extend({
   permissionsSet: z.boolean(),
 });
 const createdView = detailView.extend({ owner: userView.nullable() });
+/** One thing a sign-in of the reseller's branch did (from the audit log; no before/after values). */
+const activityView = z.object({
+  id: z.string(),
+  at: z.string(),
+  actor: z.object({ id: z.string(), name: z.string() }),
+  action: z.string(),
+  entity: z.object({ type: z.string(), id: z.string().nullable(), label: z.string().nullable() }),
+});
+const text = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
+const toActivity = (a: AuditLogDoc): z.output<typeof activityView> => ({
+  id: a._id.toHexString(),
+  at: a.createdAt.toISOString(),
+  actor: { id: a.actor.id, name: a.actor.name },
+  action: a.action,
+  entity: {
+    type: a.entity.type,
+    id: a.entity.id,
+    label:
+      text(a.after?.username) ??
+      text(a.before?.username) ??
+      text(a.after?.name) ??
+      text(a.before?.name) ??
+      text(a.after?.code),
+  },
+});
 
 type Counts = z.output<typeof resellerView>['counts'];
 type Ref = z.output<typeof ref>;
@@ -634,6 +660,31 @@ export class ResellersService {
     return this.detail(ctx, moved);
   }
 
+  /**
+   * What the reseller's branch did, newest first: every audited action by a sign-in of this reseller or one below
+   * it (recharges, customers, transfers, sign-ins …). Uses the audit log's (tenantId, actor.id, _id) index.
+   */
+  async activity(ctx: AuthContext, id: ObjectId, q: z.output<typeof pageQuery>) {
+    const r = await this.find(ctx, id);
+    const branch = await this.col(ctx)
+      .find({ $or: [{ _id: id }, { ancestors: id }] }, { projection: { _id: 1 } })
+      .map((x) => x._id)
+      .toArray();
+    const actors = await this.mongo.db
+      .collection<UserDoc>('users')
+      .find({ tenantId: r.tenantId, resellerId: { $in: branch } }, { projection: { _id: 1 } })
+      .map((u) => u._id.toHexString())
+      .toArray();
+    if (!actors.length) return { items: [], nextCursor: null };
+    const f: Filter<AuditLogDoc> = { tenantId: r.tenantId, 'actor.id': { $in: actors } };
+    if (q.cursor) f._id = { $lt: new ObjectId(q.cursor) };
+    const docs = await this.mongo.db
+      .collection<AuditLogDoc>('audit_logs')
+      .find(f, { sort: { _id: -1 }, limit: q.limit + 1 })
+      .toArray();
+    return pageOf(docs, q.limit, toActivity);
+  }
+
   /** Soft delete; only an empty reseller (no sub-resellers, no customers). Its sign-ins are disabled. */
   async remove(ctx: AuthContext, id: ObjectId) {
     const cur = await this.find(ctx, id);
@@ -753,6 +804,19 @@ export class ResellersController {
   })
   get(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }) {
     return this.resellers.get(ctx, p.id);
+  }
+
+  @Get(':id/activity')
+  @Endpoint({
+    summary: 'What the reseller and the resellers below it did, newest first (from the audit log)',
+    tags: ['resellers'],
+    permission: 'resellers.read',
+    params: idParams,
+    query: pageQuery,
+    response: page(activityView),
+  })
+  activity(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }, @Query() q: z.output<typeof pageQuery>) {
+    return this.resellers.activity(ctx, p.id, q);
   }
 
   @Patch(':id')

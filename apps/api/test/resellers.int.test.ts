@@ -256,6 +256,48 @@ describe('reseller routers', () => {
   });
 });
 
+describe('reseller overview', () => {
+  it('counts customers, online and routers per branch, only for resellers the caller may see', async () => {
+    const inBranch = (r: string) =>
+      h.db
+        .collection<SubscriberDoc>('subscribers')
+        .countDocuments({ ancestors: new ObjectId(r), status: { $ne: 'deleted' } });
+    const [l2, l3] = [await inBranch(id.l2!), await inBranch(id.l3!)];
+    expect(l3).toBeGreaterThan(0);
+    expect(l2).toBeGreaterThan(l3);
+    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(l3);
+    expect((await admin.req('GET', `${S}/summary?resellerId=${id.l2}`)).body.total).toBe(l2);
+    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l3}`)).body.total).toBe(l3);
+    // Above its branch the caller's own scope still applies: it only ever counts its own branch.
+    expect((await rUser.req('GET', `${S}/summary?resellerId=${id.l1}`)).body.total).toBe(l2);
+
+    expect((await rUser.req('GET', `/api/v1/sessions/summary?resellerId=${id.l1}`)).status).toBe(404);
+    expect([200, 503]).toContain(
+      (await admin.req('GET', `/api/v1/sessions/summary?resellerId=${id.l3}`)).status,
+    );
+
+    const routers = await rUser.req('GET', `/api/v1/nas?resellerId=${id.l3}`);
+    expect(routers.body.items.map((n: { id: string }) => n.id)).toEqual([id.l3Router]);
+  });
+
+  it("lists what the branch's sign-ins did; resellers above are not found", async () => {
+    const a = await admin.req('GET', `${R}/${id.l2}/activity`);
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    expect(a.body.items.length).toBeGreaterThan(0);
+    expect(a.body.items.some((i: { action: string }) => i.action === 'nas.create')).toBe(true);
+    expect(Object.keys(a.body.items[0]).sort()).toEqual(['action', 'actor', 'at', 'entity', 'id']);
+    expect((await rUser.req('GET', `${R}/${id.l2}/activity`)).body.items).toHaveLength(a.body.items.length);
+    expect((await rUser.req('GET', `${R}/${id.l1}/activity`)).status).toBe(404);
+    // No sign-ins of its own below L3: nothing to show.
+    expect((await admin.req('GET', `${R}/${id.l3}/activity`)).body.items).toEqual([]);
+
+    const first = await admin.req('GET', `${R}/${id.l2}/activity?limit=1`);
+    expect(first.body.items).toHaveLength(1);
+    const next = await admin.req('GET', `${R}/${id.l2}/activity?limit=1&cursor=${first.body.nextCursor}`);
+    expect(next.body.items[0].id).not.toBe(first.body.items[0].id);
+  });
+});
+
 describe('move, suspend and delete', () => {
   it('moves a whole branch in one go and refuses cycles', async () => {
     expect((await admin.req('POST', `${R}/${id.l1}/move`, { parentId: id.l3 })).status).toBe(400);
