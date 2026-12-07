@@ -1,12 +1,15 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
+import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
+import { useMe } from '@/lib/auth';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import type { Nas } from '@/lib/queries';
 
@@ -66,6 +69,12 @@ export function RouterForm({
   onCancel: () => void;
 }) {
   const editing = !!nas;
+  const me = useMe().data?.user;
+  const self = me?.type === 'reseller' ? me.resellerId : null;
+  // Staff: null = the ISP's own. Resellers: null = themselves (they can only move it down their branch).
+  const initialOwner = nas?.owner && nas.owner.id !== self ? nas.owner : null;
+  const [owner, setOwner] = useState<ResellerRef | null>(initialOwner);
+  const ownerChanged = (owner?.id ?? null) !== (initialOwner?.id ?? null);
   const {
     register,
     handleSubmit,
@@ -75,6 +84,7 @@ export function RouterForm({
   const err = (k: keyof Values) => errors[k]?.message;
   const submit = handleSubmit(async (v) => {
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(nas), true)) : toBody(v, false);
+    if (editing && ownerChanged) body.resellerId = owner?.id ?? self;
     if (editing && !Object.keys(body).length) return onCancel();
     try {
       await onSubmit(body);
@@ -131,7 +141,28 @@ export function RouterForm({
           >
             <Input id="n-secret" autoComplete="off" spellCheck={false} {...register('radiusSecret')} />
           </Field>
-        ) : nas.canManage ? (
+        ) : null}
+        {editing && nas.canManage ? (
+          <Field
+            label="Owner"
+            htmlFor="n-owner"
+            error={err('resellerId' as keyof Values)}
+            hint={
+              self
+                ? 'Give it to one of your sub-resellers: their branch then sees and manages it.'
+                : 'A reseller’s branch sees and manages its routers. Clear it to make it the ISP’s own.'
+            }
+          >
+            <ResellerPicker
+              id="n-owner"
+              value={owner}
+              onChange={setOwner}
+              noneLabel={self ? 'You' : 'ISP'}
+              {...(self ? { exclude: self } : {})}
+            />
+          </Field>
+        ) : null}
+        {editing && nas.canManage ? (
           <div className="space-y-1 text-sm sm:col-span-2">
             <p className="font-medium">Radius secret</p>
             <div className="text-xs text-muted-foreground">

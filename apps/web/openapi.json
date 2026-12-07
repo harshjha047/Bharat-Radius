@@ -4062,7 +4062,7 @@
         }
       },
       "patch": {
-        "summary": "Edit, disable or rotate the secret of a router",
+        "summary": "Edit, disable, rotate the secret of, or move a router to another owner",
         "tags": ["nas"],
         "security": [
           {
@@ -4151,6 +4151,17 @@
                   "rotateSecret": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "resellerId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }

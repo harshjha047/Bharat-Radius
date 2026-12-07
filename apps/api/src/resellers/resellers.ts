@@ -18,6 +18,7 @@ import {
   wallets,
   createResellerWallet,
   type MongoHandle,
+  type NasDeviceDoc,
   type ResellerDoc,
   type SubscriberDoc,
   type UserDoc,
@@ -599,6 +600,14 @@ export class ResellersService {
           { $set: { ancestors: [...ancestors, r._id], updatedAt: now, updatedBy: actor } },
           { session },
         );
+        // Routers keep the owner's ancestors (not the owner): the new parents see them, the old ones stop.
+        await this.mongo.db
+          .collection<NasDeviceDoc>('nas_devices')
+          .updateMany(
+            { tenantId: target.tenantId, resellerId: r._id },
+            { $set: { ancestors, updatedAt: now, updatedBy: actor } },
+            { session },
+          );
         const parentWallet = isTarget
           ? await wallets(this.mongo.db).findOne({ ownerId: parentId ?? target.tenantId }, { session })
           : null;

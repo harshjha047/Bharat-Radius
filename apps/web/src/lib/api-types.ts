@@ -2188,7 +2188,7 @@ export interface paths {
     };
     options?: never;
     head?: never;
-    /** Edit, disable or rotate the secret of a router */
+    /** Edit, disable, rotate the secret of, or move a router to another owner */
     patch: {
       parameters: {
         query?: never;
@@ -2218,6 +2218,7 @@ export interface paths {
             radiusSecret?: string;
             /** @constant */
             rotateSecret?: true;
+            resellerId?: string | null;
           };
         };
       };

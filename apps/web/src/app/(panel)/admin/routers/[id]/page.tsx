@@ -1,6 +1,6 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Info as InfoIcon, Plug, ScrollText, SquareTerminal, Unplug } from 'lucide-react';
+import { ArrowLeft, Info as InfoIcon, Plug, ScrollText, SquareTerminal, Unplug, Users } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -676,6 +676,7 @@ function MonitoredPorts({ id, interfaces }: { id: string; interfaces: string[] }
 
 export default function RouterPage() {
   const { id } = useParams<{ id: string }>();
+  const can = useCan();
   const nas = useQuery({
     queryKey: ['nas', id],
     queryFn: () => unwrap(api.GET('/api/v1/nas/{id}', { params: { path: { id } } })),
@@ -699,6 +700,13 @@ export default function RouterPage() {
         description={n ? `${n.ip}${n.location.popName ? ` · ${n.location.popName}` : ''}` : undefined}
         actions={
           <>
+            {n && can('sessions.read') ? (
+              <Button variant="outline" asChild>
+                <Link href={`/admin/sessions?nas=${encodeURIComponent(n.ip)}`}>
+                  <Users /> Online users
+                </Link>
+              </Button>
+            ) : null}
             {n ? (
               <Button variant="outline" asChild>
                 <Link href={`/admin/radius-log?nas=${encodeURIComponent(n.ip)}`}>

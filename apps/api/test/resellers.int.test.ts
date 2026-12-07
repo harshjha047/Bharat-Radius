@@ -236,6 +236,24 @@ describe('reseller routers', () => {
     expect(speed.body).toMatchObject({ rxBps: 0, txBps: 0, routers: [] });
     expect((await admin.req('GET', '/api/v1/network/live-speed')).body.routers).toEqual([]);
   });
+
+  it('moves a router down its own branch only; staff move it to any reseller or back to the ISP', async () => {
+    const down = await rUser.req('PATCH', `${N}/${mine}`, { resellerId: id.l3 });
+    expect(down.status, JSON.stringify(down.body)).toBe(200);
+    expect(down.body).toMatchObject({ owner: { id: id.l3 }, canManage: true });
+    expect((await rUser.req('PATCH', `${N}/${mine}`, { resellerId: id.l1 })).status).toBe(404);
+    expect((await rUser.req('PATCH', `${N}/${mine}`, { resellerId: null })).status).toBe(403);
+    expect((await rUser.req('PATCH', `${N}/${isp}`, { resellerId: id.l3 })).status).toBe(404);
+    expect((await admin.req('GET', `${N}/${mine}`, undefined, as(id.l3!))).status).toBe(200);
+
+    const given = await admin.req('PATCH', `${N}/${isp}`, { resellerId: id.l2 });
+    expect(given.body).toMatchObject({ owner: { id: id.l2 } });
+    expect((await rUser.req('GET', `${N}/${isp}`)).body).toMatchObject({ canManage: true });
+    const back = await admin.req('PATCH', `${N}/${isp}`, { resellerId: null });
+    expect(back.body).toMatchObject({ owner: null });
+    expect((await rUser.req('GET', `${N}/${isp}`)).status).toBe(404);
+    id.l3Router = mine;
+  });
 });
 
 describe('move, suspend and delete', () => {
@@ -262,6 +280,11 @@ describe('move, suspend and delete', () => {
     // L3 has left L2's branch: L2's owner can no longer see it.
     expect((await rUser.req('GET', `${R}/${id.l3}`)).status).toBe(404);
     expect((await rUser.req('GET', `${S}/${id.cBlock}`)).status).toBe(404);
+    // Nor its routers; the new parent can.
+    expect((await rUser.req('GET', `/api/v1/nas/${id.l3Router}`)).status).toBe(404);
+    expect(
+      (await admin.req('GET', `/api/v1/nas/${id.l3Router}`, undefined, { 'x-view-as': id.l1! })).status,
+    ).toBe(200);
   });
 
   it('suspending a reseller blocks sign-in and new customers across its branch', async () => {
