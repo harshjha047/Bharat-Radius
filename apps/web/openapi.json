@@ -3402,8 +3402,20 @@
                               "reported",
                               "confirmed",
                               "failed",
-                              "expired"
+                              "expired",
+                              "cancelled"
                             ]
+                          },
+                          "setupAttemptSuperseded": {
+                            "type": "boolean"
+                          },
+                          "configMethod": {
+                            "type": "string",
+                            "enum": ["automatic", "manual", "none"]
+                          },
+                          "manualVerification": {
+                            "type": "string",
+                            "enum": ["none", "checking", "verified", "failed"]
                           },
                           "routerOsBuild": {
                             "type": ["string", "null"]
@@ -3523,6 +3535,9 @@
                           "setupState",
                           "setupCompletedAt",
                           "setupAttempt",
+                          "setupAttemptSuperseded",
+                          "configMethod",
+                          "manualVerification",
                           "routerOsBuild",
                           "monitorPorts",
                           "owner",
@@ -3782,8 +3797,20 @@
                         "reported",
                         "confirmed",
                         "failed",
-                        "expired"
+                        "expired",
+                        "cancelled"
                       ]
+                    },
+                    "setupAttemptSuperseded": {
+                      "type": "boolean"
+                    },
+                    "configMethod": {
+                      "type": "string",
+                      "enum": ["automatic", "manual", "none"]
+                    },
+                    "manualVerification": {
+                      "type": "string",
+                      "enum": ["none", "checking", "verified", "failed"]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -3903,6 +3930,9 @@
                     "setupState",
                     "setupCompletedAt",
                     "setupAttempt",
+                    "setupAttemptSuperseded",
+                    "configMethod",
+                    "manualVerification",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -4085,8 +4115,20 @@
                         "reported",
                         "confirmed",
                         "failed",
-                        "expired"
+                        "expired",
+                        "cancelled"
                       ]
+                    },
+                    "setupAttemptSuperseded": {
+                      "type": "boolean"
+                    },
+                    "configMethod": {
+                      "type": "string",
+                      "enum": ["automatic", "manual", "none"]
+                    },
+                    "manualVerification": {
+                      "type": "string",
+                      "enum": ["none", "checking", "verified", "failed"]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -4206,6 +4248,9 @@
                     "setupState",
                     "setupCompletedAt",
                     "setupAttempt",
+                    "setupAttemptSuperseded",
+                    "configMethod",
+                    "manualVerification",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -4480,8 +4525,20 @@
                         "reported",
                         "confirmed",
                         "failed",
-                        "expired"
+                        "expired",
+                        "cancelled"
                       ]
+                    },
+                    "setupAttemptSuperseded": {
+                      "type": "boolean"
+                    },
+                    "configMethod": {
+                      "type": "string",
+                      "enum": ["automatic", "manual", "none"]
+                    },
+                    "manualVerification": {
+                      "type": "string",
+                      "enum": ["none", "checking", "verified", "failed"]
                     },
                     "routerOsBuild": {
                       "type": ["string", "null"]
@@ -4601,6 +4658,9 @@
                     "setupState",
                     "setupCompletedAt",
                     "setupAttempt",
+                    "setupAttemptSuperseded",
+                    "configMethod",
+                    "manualVerification",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -26544,8 +26604,15 @@
                                 "reported",
                                 "confirmed",
                                 "failed",
-                                "expired"
+                                "expired",
+                                "cancelled"
                               ]
+                            },
+                            "superseded": {
+                              "type": "boolean"
+                            },
+                            "cancelledAt": {
+                              "type": ["string", "null"]
                             },
                             "link": {
                               "type": "string",
@@ -26628,6 +26695,8 @@
                           },
                           "required": [
                             "state",
+                            "superseded",
+                            "cancelledAt",
                             "link",
                             "issuedAt",
                             "linkExpiresAt",
@@ -26637,6 +26706,103 @@
                             "errors",
                             "configCheck",
                             "verification"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["automatic", "manual", "none"]
+                    },
+                    "manual": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["checking", "verified", "failed"]
+                            },
+                            "method": {
+                              "type": "string",
+                              "enum": ["automatic", "manual", "none"]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "requestedAt": {
+                              "type": "string"
+                            },
+                            "finishedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "lastVerifiedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "checks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": ["ok", "fail", "skip", "pending"]
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["key", "label", "state", "detail"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "connection": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "port": {
+                                      "type": "number"
+                                    },
+                                    "tls": {
+                                      "type": "boolean"
+                                    },
+                                    "security": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["port", "tls", "security"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "routerOs": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "method",
+                            "message",
+                            "requestedAt",
+                            "finishedAt",
+                            "lastVerifiedAt",
+                            "checks",
+                            "connection",
+                            "routerOs"
                           ],
                           "additionalProperties": false
                         },
@@ -26823,6 +26989,8 @@
                     "waiting",
                     "completedAt",
                     "attempt",
+                    "method",
+                    "manual",
                     "coa",
                     "discovered",
                     "options"
@@ -26976,6 +27144,229 @@
                     }
                   },
                   "required": ["api", "apiSkipped", "ran", "config", "confirmed", "coaProbe"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/manual-verify": {
+      "post": {
+        "summary": "Verify manual configuration: read-only check of a router configured by hand over the saved API login, then a test CoA (no setup attempt needed; changes nothing on the router)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": ["checking", "verified", "failed"]
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": ["automatic", "manual", "none"]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "finishedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "lastVerifiedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": ["ok", "fail", "skip", "pending"]
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "label", "state", "detail"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "connection": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "port": {
+                              "type": "number"
+                            },
+                            "tls": {
+                              "type": "boolean"
+                            },
+                            "security": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["port", "tls", "security"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "routerOs": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "method",
+                    "message",
+                    "requestedAt",
+                    "finishedAt",
+                    "lastVerifiedAt",
+                    "checks",
+                    "connection",
+                    "routerOs"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/cancel": {
+      "post": {
+        "summary": "Cancel the current (obsolete) automatic setup attempt: its link and automatic verification stop; its history is kept",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "attempt": {
+                      "type": "string",
+                      "const": "cancelled"
+                    }
+                  },
+                  "required": ["attempt"],
                   "additionalProperties": false
                 }
               }

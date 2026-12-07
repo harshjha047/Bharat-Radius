@@ -1913,7 +1913,20 @@ export interface paths {
                 setupCompletedAt: string | null;
                 /** @enum {string} */
                 setupAttempt:
-                  'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+                  | 'none'
+                  | 'issued'
+                  | 'downloaded'
+                  | 'ran'
+                  | 'reported'
+                  | 'confirmed'
+                  | 'failed'
+                  | 'expired'
+                  | 'cancelled';
+                setupAttemptSuperseded: boolean;
+                /** @enum {string} */
+                configMethod: 'automatic' | 'manual' | 'none';
+                /** @enum {string} */
+                manualVerification: 'none' | 'checking' | 'verified' | 'failed';
                 routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
@@ -2033,7 +2046,20 @@ export interface paths {
               setupCompletedAt: string | null;
               /** @enum {string} */
               setupAttempt:
-                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+                | 'none'
+                | 'issued'
+                | 'downloaded'
+                | 'ran'
+                | 'reported'
+                | 'confirmed'
+                | 'failed'
+                | 'expired'
+                | 'cancelled';
+              setupAttemptSuperseded: boolean;
+              /** @enum {string} */
+              configMethod: 'automatic' | 'manual' | 'none';
+              /** @enum {string} */
+              manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2139,7 +2165,20 @@ export interface paths {
               setupCompletedAt: string | null;
               /** @enum {string} */
               setupAttempt:
-                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+                | 'none'
+                | 'issued'
+                | 'downloaded'
+                | 'ran'
+                | 'reported'
+                | 'confirmed'
+                | 'failed'
+                | 'expired'
+                | 'cancelled';
+              setupAttemptSuperseded: boolean;
+              /** @enum {string} */
+              configMethod: 'automatic' | 'manual' | 'none';
+              /** @enum {string} */
+              manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2304,7 +2343,20 @@ export interface paths {
               setupCompletedAt: string | null;
               /** @enum {string} */
               setupAttempt:
-                'none' | 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+                | 'none'
+                | 'issued'
+                | 'downloaded'
+                | 'ran'
+                | 'reported'
+                | 'confirmed'
+                | 'failed'
+                | 'expired'
+                | 'cancelled';
+              setupAttemptSuperseded: boolean;
+              /** @enum {string} */
+              configMethod: 'automatic' | 'manual' | 'none';
+              /** @enum {string} */
+              manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -11934,7 +11986,17 @@ export interface paths {
               completedAt: string | null;
               attempt: {
                 /** @enum {string} */
-                state: 'issued' | 'downloaded' | 'ran' | 'reported' | 'confirmed' | 'failed' | 'expired';
+                state:
+                  | 'issued'
+                  | 'downloaded'
+                  | 'ran'
+                  | 'reported'
+                  | 'confirmed'
+                  | 'failed'
+                  | 'expired'
+                  | 'cancelled';
+                superseded: boolean;
+                cancelledAt: string | null;
                 /** @enum {string} */
                 link: 'unused' | 'used' | 'expired';
                 issuedAt: string;
@@ -11955,6 +12017,31 @@ export interface paths {
                   nextAt: string | null;
                   message: string | null;
                 } | null;
+              } | null;
+              /** @enum {string} */
+              method: 'automatic' | 'manual' | 'none';
+              manual: {
+                /** @enum {string} */
+                state: 'checking' | 'verified' | 'failed';
+                /** @enum {string} */
+                method: 'automatic' | 'manual' | 'none';
+                message: string;
+                requestedAt: string;
+                finishedAt: string | null;
+                lastVerifiedAt: string | null;
+                checks: {
+                  key: string;
+                  label: string;
+                  /** @enum {string} */
+                  state: 'ok' | 'fail' | 'skip' | 'pending';
+                  detail: string;
+                }[];
+                connection: {
+                  port: number;
+                  tls: boolean;
+                  security: string;
+                } | null;
+                routerOs: string | null;
               } | null;
               coa: {
                 /** @enum {string} */
@@ -12066,6 +12153,139 @@ export interface paths {
               confirmed: boolean;
               /** @constant */
               coaProbe: 'queued';
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/manual-verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify manual configuration: read-only check of a router configured by hand over the saved API login, then a test CoA (no setup attempt needed; changes nothing on the router) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              state: 'checking' | 'verified' | 'failed';
+              /** @enum {string} */
+              method: 'automatic' | 'manual' | 'none';
+              message: string;
+              requestedAt: string;
+              finishedAt: string | null;
+              lastVerifiedAt: string | null;
+              checks: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                state: 'ok' | 'fail' | 'skip' | 'pending';
+                detail: string;
+              }[];
+              connection: {
+                port: number;
+                tls: boolean;
+                security: string;
+              } | null;
+              routerOs: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel the current (obsolete) automatic setup attempt: its link and automatic verification stop; its history is kept */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              attempt: 'cancelled';
             };
           };
         };
