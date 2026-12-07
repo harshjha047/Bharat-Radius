@@ -11778,6 +11778,8 @@ export interface paths {
                 allowPlainApi: boolean;
                 restrictApiService: boolean;
                 fallbackIp: string | null;
+                fallbackAuthPort: number | null;
+                fallbackAcctPort: number | null;
               };
             };
           };
