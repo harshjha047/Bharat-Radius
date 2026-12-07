@@ -212,6 +212,8 @@ const statusView = z.object({
     allowPlainApi: z.boolean(),
     restrictApiService: z.boolean(),
     fallbackIp: z.string().nullable(),
+    fallbackAuthPort: z.number().nullable(),
+    fallbackAcctPort: z.number().nullable(),
   }),
 });
 
@@ -524,6 +526,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           allowPlainApi: options.allowPlainApi,
           restrictApiService: options.restrictApiService ?? false,
           fallbackIp: options.fallback?.ip ?? null,
+          fallbackAuthPort: options.fallback?.authPort ?? null,
+          fallbackAcctPort: options.fallback?.acctPort ?? null,
         },
         // The response carries these in the script; the values themselves are never logged (F10).
         revealed: [
@@ -1626,6 +1630,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         allowPlainApi: o?.allowPlainApi ?? (n.api?.enabled === true && n.api.tls === false),
         restrictApiService: o?.restrictApiService ?? false,
         fallbackIp: o?.fallback?.ip ?? null,
+        fallbackAuthPort: o?.fallback?.authPort ?? null,
+        fallbackAcctPort: o?.fallback?.acctPort ?? null,
       },
     };
   }

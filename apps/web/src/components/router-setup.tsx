@@ -284,6 +284,8 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
     restrictApiService: boolean;
     fallbackIp: string;
     fallbackSecret: string;
+    fallbackAuthPort: string;
+    fallbackAcctPort: string;
   } | null>(null);
   const o = useMemo(
     () =>
@@ -297,11 +299,15 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         restrictApiService: saved?.restrictApiService ?? false,
         fallbackIp: saved?.fallbackIp ?? '',
         fallbackSecret: '',
+        fallbackAuthPort: String(saved?.fallbackAuthPort ?? 1812),
+        fallbackAcctPort: String(saved?.fallbackAcctPort ?? 1813),
       },
     [opts, saved],
   );
   const set = (p: Partial<typeof o>) => setOpts({ ...o, ...p });
   const fallbackNeedsSecret = !!o.fallbackIp && o.fallbackIp !== saved?.fallbackIp && !o.fallbackSecret;
+  const port = (v: string) => (/^\d{1,5}$/.test(v) && +v >= 1 && +v <= 65535 ? +v : null);
+  const badFallbackPort = !!o.fallbackIp && (!port(o.fallbackAuthPort) || !port(o.fallbackAcctPort));
   const issue = useMutation({
     meta: { silent: true },
     mutationFn: () =>
@@ -322,8 +328,8 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
                   fallback: {
                     ip: o.fallbackIp,
                     ...(o.fallbackSecret ? { secret: o.fallbackSecret } : {}),
-                    authPort: 1812,
-                    acctPort: 1813,
+                    authPort: port(o.fallbackAuthPort) ?? 1812,
+                    acctPort: port(o.fallbackAcctPort) ?? 1813,
                   },
                 }
               : saved?.fallbackIp
@@ -522,6 +528,32 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
                 />
               </Field>
             ) : null}
+            {o.fallbackIp ? (
+              <>
+                <Field
+                  label="Its auth port"
+                  hint="UDP, usually 1812"
+                  error={port(o.fallbackAuthPort) ? undefined : '1–65535'}
+                >
+                  <Input
+                    value={o.fallbackAuthPort}
+                    inputMode="numeric"
+                    onChange={(e) => set({ fallbackAuthPort: e.target.value.trim() })}
+                  />
+                </Field>
+                <Field
+                  label="Its accounting port"
+                  hint="UDP, usually 1813"
+                  error={port(o.fallbackAcctPort) ? undefined : '1–65535'}
+                >
+                  <Input
+                    value={o.fallbackAcctPort}
+                    inputMode="numeric"
+                    onChange={(e) => set({ fallbackAcctPort: e.target.value.trim() })}
+                  />
+                </Field>
+              </>
+            ) : null}
           </div>
         </div>
       </details>
@@ -529,7 +561,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
       <Button
         className="w-full"
         loading={issue.isPending}
-        disabled={fallbackNeedsSecret}
+        disabled={fallbackNeedsSecret || badFallbackPort}
         onClick={() => issue.mutate()}
       >
         <SquareTerminal /> Get the install command

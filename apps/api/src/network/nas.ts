@@ -85,7 +85,7 @@ const listQuery = pageQuery.extend({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
-  /** Staff: routers added by this reseller (or its sub-resellers). */
+  /** Routers added by this reseller (or its sub-resellers). */
   resellerId: hexId.optional(),
 });
 
@@ -287,7 +287,8 @@ export class NasService {
             },
       );
     }
-    if (q.resellerId && !b) {
+    // Resellers too: it is ANDed with their branch filter, so it only narrows what they already see.
+    if (q.resellerId) {
       const r = new ObjectId(q.resellerId);
       (f.$and ??= []).push({ $or: [{ resellerId: r }, { ancestors: r }] });
     }

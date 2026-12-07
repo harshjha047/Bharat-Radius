@@ -56,6 +56,8 @@ interface NavItem {
   soon?: true;
   /** Opens another site in a new tab. */
   external?: true;
+  /** Only for reseller sign-ins (their own pages). */
+  resellerOnly?: true;
 }
 interface NavGroup {
   label: string;
@@ -80,8 +82,14 @@ const STAFF_NAV: NavGroup[] = [
     label: 'Partners',
     icon: Handshake,
     items: [
+      {
+        href: '/admin/business',
+        label: 'My business',
+        icon: Building2,
+        any: ['resellers.read'],
+        resellerOnly: true,
+      },
       { href: '/admin/resellers', label: 'Resellers', icon: Network, any: ['resellers.read'] },
-      { href: '/admin/permissions', label: 'Permissions guide', icon: ShieldCheck, any: ['resellers.read'] },
     ],
   },
   {
@@ -170,6 +178,7 @@ const visible = (me: Me) =>
       ...g,
       items: g.items
         .filter((i) => !i.any || i.any.some((p) => me.permissions.includes(p)))
+        .filter((i) => !i.resellerOnly || me.user.type === 'reseller')
         // A reseller's resellers are its sub-resellers.
         .map((i) =>
           me.user.type === 'reseller' && i.href === '/admin/resellers' ? { ...i, label: 'Sub-resellers' } : i,

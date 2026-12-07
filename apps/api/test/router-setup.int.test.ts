@@ -524,6 +524,20 @@ describe('one-line router setup', () => {
     });
     expect(same.status).toBe(201);
     expect(same.body.script).toContain(':local fallbackSecret "Old-Secret-1"');
+    expect(same.body.script).toContain(':local fallbackAuthPort 1812');
+
+    // Non-standard fallback ports are kept, shown back and written into the script.
+    const ports = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup`, {
+      fallback: { ip: '198.51.100.20', authPort: 11812, acctPort: 11813 },
+    });
+    expect(ports.status).toBe(201);
+    expect(ports.body.script).toContain(':local fallbackAuthPort 11812');
+    expect(ports.body.script).toContain(':local fallbackAcctPort 11813');
+    expect((await admin.req('GET', `/api/v1/nas/${n.body.id}/setup/status`)).body.options).toMatchObject({
+      fallbackIp: '198.51.100.20',
+      fallbackAuthPort: 11812,
+      fallbackAcctPort: 11813,
+    });
 
     const token = tokenOf(same.body.scriptUrl);
     await h.db

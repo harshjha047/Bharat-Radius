@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
+import { RadiusTarget, useRadiusTarget } from '@/components/radius-target';
 import { RouterForm } from '@/components/router-form';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
@@ -38,7 +39,6 @@ import type { Nas } from '@/lib/queries';
 import { relTime } from '@/lib/utils';
 
 type Confirm = { kind: 'rotate' | 'delete' | 'disable'; nas: Nas } | null;
-type Target = { instance: 'production' | 'staging'; host: string | null; authPort: number; acctPort: number };
 type Setup = { nas: Nas; reason: 'new' | 'rotated' | 'repair' } | null;
 
 const API_PROBLEM: Record<string, string> = {
@@ -50,22 +50,6 @@ const API_PROBLEM: Record<string, string> = {
   timeout: 'router too slow to answer',
   closed: 'connection dropped',
 };
-
-/** Where routers must send RADIUS: the panel writes to one instance, and its ports differ (1812 vs 11812). */
-function RadiusTarget({ t }: { t: Target | undefined }) {
-  if (!t) return <Skeleton className="h-5 w-80" />;
-  return (
-    <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      <span>Radius for these routers:</span>
-      <span className="font-mono text-xs text-foreground">
-        {t.host ?? 'this server'} · auth {t.authPort}/udp · acct {t.acctPort}/udp
-      </span>
-      <Badge tone={t.instance === 'production' ? 'success' : 'warning'}>
-        {t.instance === 'production' ? 'Production' : 'Staging'}
-      </Badge>
-    </p>
-  );
-}
 
 export default function RoutersPage() {
   const can = useCan();
@@ -123,11 +107,7 @@ export default function RoutersPage() {
     () => new Map(summary.data?.byNas.map((x) => [x.nasIp, x.online]) ?? []),
     [summary.data],
   );
-  const target = useQuery({
-    queryKey: ['radius-target'],
-    queryFn: () => unwrap(api.GET('/api/v1/nas/radius-target')),
-    staleTime: Infinity,
-  });
+  const target = useRadiusTarget();
   const refresh = () => qc.invalidateQueries({ queryKey: ['nas'] });
   const path = (n: Nas) => ({ params: { path: { id: n.id } } });
 
@@ -189,7 +169,7 @@ export default function RoutersPage() {
         }
       />
       <div className="mb-4 space-y-3">
-        <RadiusTarget t={target.data} />
+        <RadiusTarget />
         {target.data?.egress.listed === false ? (
           <p className="flex items-start gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -389,7 +369,7 @@ export default function RoutersPage() {
           {editing !== null ? (
             <>
               <div className="mb-4">
-                <RadiusTarget t={target.data} />
+                <RadiusTarget />
               </div>
               <RouterForm
                 key={editing === 'new' ? 'new' : editing.id}
