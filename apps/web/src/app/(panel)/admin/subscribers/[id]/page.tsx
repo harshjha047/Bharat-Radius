@@ -24,7 +24,8 @@ import { CONNECTION_LABEL } from '@/lib/connection';
 import { toast } from '@/lib/toast';
 import { actionLabel, AuditChanges } from '@/components/audit-changes';
 import { PaymentLinkDialog, RechargeDialog, SubscriberBilling } from '@/components/billing';
-import { DeviceMac, useDevice, useMacLockEditor } from '@/components/device-mac';
+import { ConnectionStatus } from '@/components/connection-status';
+import { DeviceMac, useMacLockEditor } from '@/components/device-mac';
 import { SubscriberConsent } from '@/components/privacy';
 import { PageSkeleton } from '@/components/shell';
 import { SubscriberState, SyncState } from '@/components/status';
@@ -153,7 +154,6 @@ const initials = (name: string) =>
 
 function Hero({ s }: { s: Subscriber }) {
   const { byId } = usePlans();
-  const device = useDevice(s.id);
   const plan = s.planId ? byId.get(s.planId) : undefined;
   const days = daysUntil(s.expiresAt);
   const facts: { k: string; v: React.ReactNode; sub?: React.ReactNode; tone?: string }[] = [
@@ -208,7 +208,8 @@ function Hero({ s }: { s: Subscriber }) {
         <div className="mr-auto flex min-w-60 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-[26px] font-extrabold tracking-[-0.03em]">{s.name}</h1>
-            <SubscriberState s={s} online={device.data?.online} />
+            {/* Account status only; the connection has its own line below. */}
+            <SubscriberState s={s} online={false} />
             <SyncState s={s} />
           </div>
           <span className="font-mono text-[13px] text-muted-foreground">
@@ -230,6 +231,7 @@ function Hero({ s }: { s: Subscriber }) {
           </div>
         ))}
       </dl>
+      <ConnectionStatus id={s.id} />
     </section>
   );
 }

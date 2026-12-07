@@ -36,7 +36,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     group: 'Customer accounts',
     allows: 'Open the customer list, search, and see a customer’s profile, plan, expiry and status.',
     whenRemoved:
-      'The Customers menu disappears. Most other customer actions stop working too, since they start from the list.',
+      'The Subscribers link under Subscriber Management is hidden. Most other customer actions stop working too, since they start from the list.',
   },
   'subscribers.write': {
     label: 'Add & edit customers',
