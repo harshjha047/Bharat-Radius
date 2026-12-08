@@ -101,7 +101,7 @@ export function useGlanceCards(
       render: () =>
         card(sessions, {
           label: 'Online now',
-          value: fmtNum(sessions.data?.online ?? 0),
+          value: fmtNum(sessions.data?.onlineUsers ?? 0),
           tone: 'success',
           href: '/admin/sessions',
         }),
@@ -182,7 +182,6 @@ export function useGlanceCards(
     subsOk && {
       id: `${p}suspended`,
       label: 'Suspended subscribers',
-      defaultHidden: true,
       render: () =>
         card(subs, {
           label: 'Suspended subscribers',
@@ -194,7 +193,6 @@ export function useGlanceCards(
     subsOk && {
       id: `${p}disabled`,
       label: 'Disabled subscribers',
-      defaultHidden: true,
       render: () =>
         card(subs, {
           label: 'Disabled subscribers',
