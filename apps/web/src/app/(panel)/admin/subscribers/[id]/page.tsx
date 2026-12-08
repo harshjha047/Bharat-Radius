@@ -94,7 +94,7 @@ export default function SubscriberPage() {
           <TabsTrigger value="usage">Usage</TabsTrigger>
           <TabsTrigger value="coa">Router actions</TabsTrigger>
           {can('billing.read') ? <TabsTrigger value="billing">Billing</TabsTrigger> : null}
-          <TabsTrigger value="kyc">KYC</TabsTrigger>
+          <TabsTrigger value="kyc">KYC &amp; CAF</TabsTrigger>
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
           {can('audit.view') ? <TabsTrigger value="views">Viewed by</TabsTrigger> : null}
         </TabsList>
