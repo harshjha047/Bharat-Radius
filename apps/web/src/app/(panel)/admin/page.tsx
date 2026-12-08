@@ -36,6 +36,7 @@ import {
 import { NotificationBell, ResellerNetwork, type Notice } from '@/components/reseller-dashboard';
 import { GlanceGrid, glanceWidget, isGlanceId, useGlanceCards } from '@/components/at-a-glance';
 import { InsightsCard } from '@/components/financial-insights';
+import { RecentLogins } from '@/components/recent-logins';
 import { NasStatistics } from '@/components/router-live';
 import { Button } from '@/components/ui/button';
 import { Card, CardBar } from '@/components/ui/card';
@@ -255,6 +256,7 @@ export default function Dashboard() {
     can('nas.read') && { id: 'live-speed', label: 'Live network speed' },
     can('sessions.read') && { id: 'usage-chart', label: 'Data usage chart' },
     can('sessions.read') && { id: 'network', label: 'Network charts' },
+    can('sessions.read') && { id: 'recent-logins', label: 'Recent RADIUS Logins' },
     can('reports.view') && { id: 'insights', label: 'Financial insights' },
     can('reports.view') && { id: 'trends', label: 'Revenue and plan trends' },
   ].filter((w): w is WidgetDef => !!w);
@@ -409,6 +411,7 @@ export default function Dashboard() {
           {can('nas.read') && shown('live-speed') ? <LiveSpeedCard /> : null}
           {can('sessions.read') && shown('usage-chart') ? <UsageChartCard /> : null}
           {can('sessions.read') && shown('network') ? <NetworkRow /> : null}
+          {can('sessions.read') && shown('recent-logins') ? <RecentLogins /> : null}
         </div>
 
         {side ? (
