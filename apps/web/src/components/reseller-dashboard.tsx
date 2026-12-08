@@ -227,7 +227,7 @@ export function ResellerNetwork() {
     .map((r) => ({ r, online: onlineByIp.get(r.ip) ?? 0 }))
     .sort((a, b) => b.online - a.online);
   const names = new Map((nas.data?.items ?? []).map((r) => [r.ip, r.name]));
-  const online = summary.data?.online ?? 0;
+  const online = summary.data?.onlineUsers ?? 0;
 
   return (
     <Card className="flex flex-col gap-1 px-2 pt-3 pb-2" aria-labelledby="network-h">

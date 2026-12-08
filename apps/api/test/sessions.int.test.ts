@@ -18,6 +18,7 @@ let pgAdmin: pg.Pool;
 let support: Client;
 let other: Client;
 let sub: ObjectId;
+let tenant: ObjectId;
 const run = randomBytes(3).toString('hex');
 const user = `sess-${run}`;
 const nasIp = `198.18.${Number.parseInt(run.slice(0, 2), 16)}.1`;
@@ -28,6 +29,7 @@ beforeAll(async () => {
   const t = await seedTenant(h.db, `sess${run}`, 'new.example.test');
   const t2 = await seedTenant(h.db, `othr${run}`);
   sub = await seedSubscriber(h, t, user);
+  tenant = t;
   support = await signIn(
     h,
     await seedUser(h, { tenantId: t, email: 's@a.in', roles: [await roleId(h.db, 'Support')] }),
@@ -108,6 +110,23 @@ describe('sessions and logs', () => {
       stale: 1,
       byNas: [{ nasIp, nasName: 'POP-A', online: 1 }],
     });
+  });
+
+  it('summary counts a subscriber with two current sessions as one online subscriber', async () => {
+    const second = randomBytes(8).toString('hex');
+    await pgAdmin.query(
+      `INSERT INTO radacct (tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, acctstarttime,
+                            acctupdatetime)
+       SELECT id, 'y', $2, $3, $4, now() - interval '10 minutes', now()
+         FROM tenants WHERE external_id = $1`,
+      [tenant.toHexString(), second, user, nasIp],
+    );
+    try {
+      const r = await support.req('GET', '/api/v1/sessions/summary');
+      expect(r.body).toMatchObject({ online: 2, onlineUsers: 1 });
+    } finally {
+      await pgAdmin.query('DELETE FROM radacct WHERE acctuniqueid = $1', [second]);
+    }
   });
 
   it('subscriber list shows the router of the latest session', async () => {
