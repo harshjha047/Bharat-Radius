@@ -246,6 +246,12 @@ export default function RoutersPage() {
               ),
             },
             { key: 'ip', header: 'IP', cell: (n) => <span className="font-mono text-xs">{n.ip}</span> },
+            {
+              key: 'coa',
+              header: 'CoA port',
+              cell: (n) => <span className="font-mono text-xs">{n.coaPort ?? '—'}</span>,
+              hideOnMobile: true,
+            },
             { key: 'pop', header: 'POP', cell: (n) => n.location.popName ?? '—', hideOnMobile: true },
             ...(can('sessions.read')
               ? [
