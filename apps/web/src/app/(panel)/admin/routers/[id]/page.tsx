@@ -12,6 +12,7 @@ import { RadiusTarget } from '@/components/radius-target';
 import { EditRouterButton, RouterDetails, RouterHistory, VENDOR_LABEL } from '@/components/router-details';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
 import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
+import { RouterTroubleshooting } from '@/components/router-troubleshooting';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -678,7 +679,7 @@ function MonitoredPorts({ id, interfaces }: { id: string; interfaces: string[] }
   );
 }
 
-const TABS = ['overview', 'pools', 'history'] as const;
+const TABS = ['overview', 'troubleshooting', 'pools', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function RouterPage() {
@@ -758,9 +759,13 @@ export default function RouterPage() {
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-4">
             <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="troubleshooting">Troubleshooting</TabsTrigger>
             <TabsTrigger value="pools">IP pools</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
           </TabsList>
+          <TabsContent value="troubleshooting">
+            <RouterTroubleshooting router={n} />
+          </TabsContent>
           <TabsContent value="pools">
             <IpPools nasId={id} />
           </TabsContent>
