@@ -202,7 +202,7 @@ const SESSION_COLUMNS = `
   a.acctinputoctets, a.acctoutputoctets, a.acctterminatecause,
   (a.acctstoptime IS NULL AND a.acctupdatetime <= now() - make_interval(secs => 3 * $2::int)) AS stale`;
 const SESSION_JOINS = `
-  LEFT JOIN subscribers s ON s.tenant_id = a.tenant_id AND s.username = a.username
+  LEFT JOIN subscribers s ON s.tenant_id = a.tenant_id AND lower(s.username) = lower(a.username)
   LEFT JOIN nas n ON n.nasname = a.nasipaddress AND n.tenant_id = a.tenant_id`;
 
 const toSession = (r: SessionRow): z.output<typeof sessionView> => ({
@@ -717,8 +717,15 @@ export class SessionsService {
     const to = q.to ?? new Date();
     const from = q.from ?? new Date(to.getTime() - HISTORY_DAYS_DEFAULT * 86_400_000);
     const params: unknown[] = [t.id, t.interim, s.username, from, to];
+    // Records carry no subscriber id, only the login. Match it ignoring case, as RADIUS does at login: older rows
+    // keep the capitalization the router sent.
     // acctstarttime bounds let PostgreSQL skip monthly partitions outside the window.
-    const where = ['a.tenant_id = $1', 'a.username = $3', 'a.acctstarttime >= $4', 'a.acctstarttime <= $5'];
+    const where = [
+      'a.tenant_id = $1',
+      'lower(a.username) = lower($3)',
+      'a.acctstarttime >= $4',
+      'a.acctstarttime <= $5',
+    ];
     const k = keyset(q.cursor);
     if (k) {
       const a = params.push(k[0]);
@@ -742,7 +749,7 @@ export class SessionsService {
     const to = q.to ?? new Date();
     const from = q.from ?? new Date(to.getTime() - HISTORY_DAYS_DEFAULT * 86_400_000);
     const params: unknown[] = [t.id, s.username, from, to];
-    const where = ['tenant_id = $1', 'username = $2', 'authdate >= $3', 'authdate <= $4'];
+    const where = ['tenant_id = $1', 'lower(username) = lower($2)', 'authdate >= $3', 'authdate <= $4'];
     const k = keyset(q.cursor);
     if (k) {
       const a = params.push(k[0]);
