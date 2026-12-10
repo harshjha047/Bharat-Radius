@@ -362,10 +362,177 @@ function useCountdown(until: string | undefined) {
 }
 
 /**
+ * RouterOS v6 guided setup: step-by-step commands (nothing downloaded, so no trusted CA needed), then manual
+ * verification with the login the commands create. Nothing is marked configured until that verification passes.
+ */
+function GuidedV6Setup({
+  id,
+  saved,
+}: {
+  id: string;
+  saved: { allowPlainApi: boolean; restrictApiService: boolean } | undefined;
+}) {
+  const [plain, setPlain] = useState<boolean | null>(null);
+  const [restrict, setRestrict] = useState<boolean | null>(null);
+  const [port, setPort] = useState('');
+  const allowPlain = plain ?? saved?.allowPlainApi ?? false;
+  const limit = restrict ?? saved?.restrictApiService ?? false;
+  const apiPort = /^\d{1,5}$/.test(port) && +port >= 1 && +port <= 65535 ? +port : null;
+  const gen = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/nas/{id}/setup/guided', {
+          params: { path: { id } },
+          body: {
+            allowPlainApi: allowPlain,
+            restrictApiService: limit,
+            ...(apiPort ? { apiPort } : {}),
+          },
+        }),
+      ),
+  });
+  const g = gen.data;
+  if (g)
+    return (
+      <div className="space-y-4 text-sm">
+        <p className="text-muted-foreground">
+          Paste each block into the router terminal (Winbox → <strong>New Terminal</strong>, or SSH), one at a
+          time, and read what it prints. Every block is safe to paste again. The first and last only read.
+        </p>
+        {g.warnings.map((w) => (
+          <p
+            key={w}
+            className="flex gap-2 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-warning-text"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            {w}
+          </p>
+        ))}
+        <ol className="space-y-4">
+          {g.steps.map((s, i) => (
+            <li key={s.key} className="space-y-1.5">
+              <p className="flex flex-wrap items-center gap-2 font-medium">
+                {i + 1}. {s.title}
+                {s.readOnly ? <Badge tone="info">Read-only</Badge> : null}
+              </p>
+              <p className="text-xs text-muted-foreground">{s.detail}</p>
+              <CodeBox
+                value={s.command}
+                label={`Step ${i + 1} commands`}
+                rows={Math.min(8, s.command.split('\n').length)}
+              />
+            </li>
+          ))}
+        </ol>
+        <div className="rounded-xl border p-3">
+          <p className="mb-1 flex items-center gap-2 font-medium">
+            <SquareTerminal className="size-4" /> Verify
+          </p>
+          <p className="mb-2 text-xs text-muted-foreground">
+            After the last block, press <strong>Verify manual configuration</strong>. The panel logs in as{' '}
+            <code>{g.login.username}</code> ({g.login.tls ? 'api-ssl' : 'api, unencrypted'}, port{' '}
+            {g.login.port}
+            ), reads the settings back and sends a harmless test CoA. Configuration, API, Radius traffic and
+            CoA are shown separately below; the router is operational only when every check passes.
+          </p>
+          <SetupChecklist id={id} live />
+        </div>
+      </div>
+    );
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted-foreground">
+        RouterOS v6 cannot check the panel’s certificate, so the one-line download fails there. Guided setup
+        gives the same settings as commands to paste step by step: nothing is downloaded.
+      </p>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={allowPlain} onChange={(e) => setPlain(e.target.checked)} />
+        Allow the unencrypted api (password and data readable on the network path)
+      </label>
+      {!allowPlain ? (
+        <p className="pl-6 text-xs text-muted-foreground">
+          api-ssl is used; if it has no certificate the commands make a self-signed one.
+        </p>
+      ) : null}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={limit} onChange={(e) => setRestrict(e.target.checked)} />
+        Limit the router API to the panel (a service open to every address gets the panel’s IPs only)
+      </label>
+      <Field
+        label="API port on the router"
+        hint={`Leave empty for the standard ${allowPlain ? '8728 (api)' : '8729 (api-ssl)'}.`}
+        error={port && !apiPort ? '1–65535' : undefined}
+      >
+        <Input
+          value={port}
+          inputMode="numeric"
+          placeholder="standard"
+          onChange={(e) => setPort(e.target.value.trim())}
+        />
+      </Field>
+      {gen.error ? <p className="text-danger-text">{errorText(gen.error)}</p> : null}
+      <Button
+        className="w-full"
+        loading={gen.isPending}
+        disabled={!!port && !apiPort}
+        onClick={() => gen.mutate()}
+      >
+        <SquareTerminal /> Get the guided setup commands
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Router setup by RouterOS version: v6 gets the guided commands, v7 (or unknown) the one-line install. Unknown and
+ * v6 can switch; v7 has no guided setup.
+ */
+export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated' | 'repair' }) {
+  const status = useStatus(id, false);
+  const [mode, setMode] = useState<'auto' | 'guided' | null>(null);
+  if (status.isError) return <OneLineInstall id={id} reason={reason} />;
+  if (!status.data) return <Skeleton className="h-40 w-full" />;
+  const ros = status.data.routerOsVersion;
+  const current = mode ?? (ros === '6' ? 'guided' : 'auto');
+  return (
+    <div className="space-y-3">
+      {ros !== '7' ? (
+        <div className="flex flex-wrap gap-2 text-sm" role="group" aria-label="Setup method">
+          <Button
+            type="button"
+            size="sm"
+            variant={current === 'guided' ? 'default' : 'outline'}
+            aria-pressed={current === 'guided'}
+            onClick={() => setMode('guided')}
+          >
+            Guided commands (RouterOS v6)
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={current === 'auto' ? 'default' : 'outline'}
+            aria-pressed={current === 'auto'}
+            onClick={() => setMode('auto')}
+          >
+            One-line install (RouterOS v7)
+          </Button>
+        </div>
+      ) : null}
+      {current === 'guided' ? (
+        <GuidedV6Setup id={id} saved={status.data.options} />
+      ) : (
+        <OneLineInstall id={id} reason={reason} />
+      )}
+    </div>
+  );
+}
+
+/**
  * One-line install: options → command to paste into the router terminal → live checklist.
  * Used right after adding a router, after a new secret, and for "Set up again".
  */
-export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated' | 'repair' }) {
+function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated' | 'repair' }) {
   const secrets = useRouterSecrets(id);
   const status = useStatus(id, false);
   const found = status.data?.discovered;
