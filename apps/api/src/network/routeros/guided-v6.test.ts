@@ -142,7 +142,9 @@ describe('RouterOS v6 guided setup commands', () => {
   it('review: a certificate left unsigned by an interrupted paste is signed on the next paste', () => {
     const c = cmd('api-service');
     // sign is not tied to creating the certificate: it runs whenever there is no fingerprint yet
-    expect(c).toContain(':if ([:len [$fp $cn]] = 0) do={ :do { /certificate sign $cn } on-error={} }');
+    expect(c).toContain(
+      ':if ([:len [$fp $cn]] = 0) do={ :do { /certificate set [find where name=$cn] key-usage=digital-signature,key-encipherment,tls-server,key-cert-sign } on-error={}; :do { /certificate sign $cn } on-error={} }',
+    );
     expect(c).not.toMatch(/= 0\) do=\{\s*\/certificate add[^}]*\n\s*\/certificate sign/);
   });
 
@@ -216,6 +218,25 @@ describe('RouterOS v6 guided setup commands', () => {
     expect([...new Set(bad)]).toEqual([]);
   });
 
+  it('find-where uses the forms that match on RouterOS 6.49.23 (quoted protocol, !disabled)', () => {
+    // Lab: inside find-where, protocol=udp matched 0 rules and protocol="udp" 2; disabled=no / disabled=yes matched 0,
+    // !disabled 2. (dynamic=no did match.)
+    const finds = [{}, { plainApi: true }, { fallbackIp: '192.0.2.9' }]
+      .flatMap((p) => steps(p))
+      .flatMap((s) => [...s.command.matchAll(/find where ([^\]]*)/g)].map((m) => `${s.key}: ${m[1]}`));
+    expect(finds.filter((f) => /\bdisabled=(no|yes)\b/.test(f))).toEqual([]);
+    expect(finds.filter((f) => /\bprotocol=[a-z]/.test(f))).toEqual([]);
+  });
+
+  it('the self-signed api-ssl certificate can sign itself on v6 (key-cert-sign), also an unsigned leftover', () => {
+    // Lab: /certificate sign without key-cert-sign failed with "CA not found"; setting it on the template then signing worked.
+    const c = cmd('api-service');
+    expect(c).toMatch(/\/certificate add name=\$cn common-name=\$cn key-usage=[a-z-,]*key-cert-sign/);
+    const set = c.indexOf('/certificate set [find where name=$cn] key-usage=');
+    expect(set).toBeGreaterThan(-1);
+    expect(set).toBeLessThan(c.indexOf('/certificate sign $cn'));
+  });
+
   it('review: RADIUS is looked up by IP value; panel allow rules are add-before-remove (never duplicated)', () => {
     expect(cmd('radius')).toContain(':local ip [:toip "198.51.100.7"]');
     const c = cmd('api-service');
@@ -224,6 +245,6 @@ describe('RouterOS v6 guided setup commands', () => {
     );
     expect(c.indexOf('/ip firewall filter move')).toBeLessThan(c.indexOf('/ip firewall filter remove $old'));
     // disabled CoA rules do not count as "unchanged"
-    expect(cmd('coa-firewall')).toContain('action=drop disabled=no');
+    expect(cmd('coa-firewall')).toContain('action=drop !disabled');
   });
 });
