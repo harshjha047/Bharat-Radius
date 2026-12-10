@@ -608,13 +608,16 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       certName: `isp-radius-api-${certMarker}`,
     });
     const now = new Date();
+    // The managed login is already the saved one (e.g. adopted earlier): nothing is pending, and the adoption stays.
+    const inUse = n.api?.username === API_USER && !!n.api.password;
     const guidedSetup = {
       generatedAt: now,
       generatedBy: ctx.userId.toHexString(),
       username: API_USER,
-      password: this.crypto.encrypt(password, apiAad(n._id)),
+      ...(inUse ? {} : { password: this.crypto.encrypt(password, apiAad(n._id)) }),
       port,
       tls: !plain,
+      ...(inUse && n.guidedSetup?.adoptedAt ? { adoptedAt: n.guidedSetup.adoptedAt } : {}),
     };
     const r = await this.nas
       .raw()

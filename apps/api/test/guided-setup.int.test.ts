@@ -101,7 +101,7 @@ describe('RouterOS v6 guided setup', () => {
     ]);
     // Encrypted by default (no consent to plain), standard api-ssl port.
     expect(g.body.login).toEqual({ username: 'isp-radius-api', port: 8729, tls: true });
-    expect(step(g.body, 'api-service').command).toContain(':local name "api-ssl"');
+    expect(step(g.body, 'api-service').command).toContain(':local svcName "api-ssl"');
     // This tenant's and router's values.
     expect(step(g.body, 'radius').command).toContain(`:local ip [:toip "${RADIUS_IP}"]`);
     expect(step(g.body, 'radius').command).toContain(secret);
@@ -157,7 +157,7 @@ describe('RouterOS v6 guided setup', () => {
     });
     expect(g.status).toBe(201);
     expect(g.body.login).toEqual({ username: 'isp-radius-api', port: 2726, tls: false });
-    expect(step(g.body, 'api-service').command).toContain(':local name "api"');
+    expect(step(g.body, 'api-service').command).toContain(':local svcName "api"');
     expect(g.body.warnings.join(' ')).toMatch(/Unencrypted api/);
 
     const f = await fakeRouterOs({
@@ -202,6 +202,23 @@ describe('RouterOS v6 guided setup', () => {
         .find({ 'entity.id': id, action: 'nas.manual_verify' })
         .toArray();
       expect(audit[0]!.after).toMatchObject({ api: { username: 'isp-radius-api', adopted: 'guided-setup' } });
+
+      // R-3: generating the commands again after adoption keeps the adoption; no pending login comes back.
+      const adoptedAt = (await doc(id))!.guidedSetup!.adoptedAt!;
+      const again = await admin.req('POST', `/api/v1/nas/${id}/setup/guided`, {
+        allowPlainApi: true,
+        apiPort: 2726,
+      });
+      expect(again.status).toBe(201);
+      // the same password as the saved login (the router keeps working after a re-paste)
+      expect(pwOf(step(again.body, 'api-user').command)).toBe(pwOf(step(g.body, 'api-user').command));
+      const d2 = await doc(id);
+      expect(d2?.guidedSetup?.password).toBeUndefined();
+      expect(d2?.guidedSetup?.adoptedAt).toEqual(adoptedAt);
+      expect((await admin.req('GET', `/api/v1/nas/${id}/setup/status`)).body.guided).toMatchObject({
+        loginPending: false,
+        adoptedAt: adoptedAt.toISOString(),
+      });
     } finally {
       await f.close();
     }

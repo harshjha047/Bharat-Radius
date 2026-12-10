@@ -123,12 +123,12 @@ describe('RouterOS v6 guided setup commands', () => {
 
   it('api-ssl by default (existing certificate kept); plain api only with consent; open services stay open unless asked', () => {
     const tls = cmd('api-service');
-    expect(tls).toContain(':local name "api-ssl"');
+    expect(tls).toContain(':local svcName "api-ssl"');
     expect(tls).toContain(':if ($cur = "" || $cur = "none") do={');
     expect(tls).toContain('api-ssl keeps its certificate');
     expect(tls).toContain(':local restrict false');
     const plain = cmd('api-service', { plainApi: true });
-    expect(plain).toContain(':local name "api"');
+    expect(plain).toContain(':local svcName "api"');
     expect(plain).not.toContain('/certificate');
     expect(cmd('api-service', { restrictApiService: true })).toContain(':local restrict true');
     // an address list the operator set is extended, never replaced
@@ -146,10 +146,82 @@ describe('RouterOS v6 guided setup commands', () => {
     expect(c).not.toMatch(/= 0\) do=\{\s*\/certificate add[^}]*\n\s*\/certificate sign/);
   });
 
+  it('no find-where compares a property with a variable named after a property of that menu (RouterOS reads it as the property)', () => {
+    // Lab, RouterOS 6.49.23: with `:local name "api-ssl"`, `/ip service find where name=$name` matched all 8 services;
+    // with `:local port "3799"`, `/ip firewall filter find where dst-port=$port` matched none.
+    const props: Record<string, string[]> = {
+      '/ip service': ['name', 'port', 'address', 'certificate', 'disabled', 'tls-version', 'invalid'],
+      '/ip firewall filter': [
+        'chain',
+        'action',
+        'protocol',
+        'port',
+        'src-port',
+        'dst-port',
+        'src-address',
+        'dst-address',
+        'comment',
+        'disabled',
+        'dynamic',
+        'in-interface',
+        'out-interface',
+        'connection-state',
+        'log',
+        'log-prefix',
+      ],
+      '/radius': [
+        'address',
+        'secret',
+        'service',
+        'comment',
+        'disabled',
+        'timeout',
+        'src-address',
+        'authentication-port',
+        'accounting-port',
+        'called-id',
+        'domain',
+        'realm',
+      ],
+      '/user': ['name', 'group', 'address', 'password', 'comment', 'disabled'],
+      '/user group': ['name', 'policy', 'skin', 'comment'],
+      '/certificate': [
+        'name',
+        'common-name',
+        'fingerprint',
+        'key-usage',
+        'trusted',
+        'ca',
+        'issuer',
+        'private-key',
+      ],
+      '/ip address': ['address', 'interface', 'network', 'comment', 'disabled'],
+    };
+    const menus = Object.keys(props).sort((a, b) => b.length - a.length);
+    const bad: string[] = [];
+    for (const p of [{}, { plainApi: true }, { fallbackIp: '192.0.2.9' }])
+      for (const s of steps(p))
+        for (const line of s.command.split('\n'))
+          for (const m of line.matchAll(/find where ([^\]]*)/g)) {
+            // the menu of this find: the nearest known menu path before it on the line
+            const before = line.slice(0, m.index);
+            const menu = menus
+              .map((x) => ({ x, i: before.lastIndexOf(`${x} `) }))
+              .filter((c) => c.i >= 0)
+              .sort((a, b) => b.i - a.i)[0]?.x;
+            if (!menu) continue;
+            for (const v of m[1]!.matchAll(/\$([A-Za-z][A-Za-z0-9-]*)/g))
+              if (props[menu]!.includes(v[1]!)) bad.push(`${s.key}: ${menu} find where … $${v[1]}`);
+          }
+    expect([...new Set(bad)]).toEqual([]);
+  });
+
   it('review: RADIUS is looked up by IP value; panel allow rules are add-before-remove (never duplicated)', () => {
     expect(cmd('radius')).toContain(':local ip [:toip "198.51.100.7"]');
     const c = cmd('api-service');
-    expect(c).toContain(':local old [/ip firewall filter find where comment~"isp-radius: $name from panel"]');
+    expect(c).toContain(
+      ':local old [/ip firewall filter find where comment~"isp-radius: $svcName from panel"]',
+    );
     expect(c.indexOf('/ip firewall filter move')).toBeLessThan(c.indexOf('/ip firewall filter remove $old'));
     // disabled CoA rules do not count as "unchanged"
     expect(cmd('coa-firewall')).toContain('action=drop disabled=no');
