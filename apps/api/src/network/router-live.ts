@@ -32,7 +32,7 @@ import { NasService } from './nas.js';
 import { normalizeFingerprint, RouterOsError, type RouterOsTarget } from './routeros/client.js';
 import { RouterOsPool } from './routeros/pool.js';
 import { DestinationError, DestinationPolicy, type DestinationRule } from './routeros/destination.js';
-import { candidates, diagnose, probe, stepOf, withPin } from './routeros/probe.js';
+import { candidates, diagnose, loginHelp, probe, stepOf, withPin } from './routeros/probe.js';
 import { API_USER } from './routeros/setup-script.js';
 import { connectionSecurity } from './setup-state.js';
 
@@ -215,7 +215,9 @@ export function routerError(e: unknown, apiSourceIps: readonly string[] = []): A
           ? `. Allow ${ips} to the API port in the router’s firewall (input chain), and check the address`
           : e.kind === 'portClosed' || e.kind === 'tls'
             ? '. Router → API login → Save and connect finds the right port by itself'
-            : '';
+            : e.kind === 'login'
+              ? `. ${loginHelp(apiSourceIps)}`
+              : '';
     return new AppError(
       status,
       e.kind === 'trap' ? 'VALIDATION_FAILED' : 'ROUTER_UNAVAILABLE',
@@ -378,7 +380,7 @@ export class RouterLiveService implements OnModuleDestroy {
     const ip = await this.destination(n, host ?? n.api?.host ?? n.ip);
     const r = await probe(ip, username, password, withPin(candidates(preferred), this.pinFor(n)));
     r.ok?.conn.close();
-    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
+    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps, username);
     return {
       ok: !!r.ok,
       port: r.ok?.port ?? null,
@@ -417,7 +419,7 @@ export class RouterLiveService implements OnModuleDestroy {
         );
       r.ok.conn.close();
     }
-    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps);
+    const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps, username);
     return {
       ok: !!r.ok,
       port: r.ok?.port ?? null,

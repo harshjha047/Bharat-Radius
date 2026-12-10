@@ -27,7 +27,8 @@ export interface RouterOsReply {
 /**
  * offline: no answer on the port (firewall drop, wrong address, router down) · portClosed: nothing listens there
  * (service off or another port) · refused: connected, then dropped before login (allow-list) · tls: TLS handshake
- * failed (plain api port, or api-ssl without a certificate) · login: user/password/policy.
+ * failed (plain api port, or api-ssl without a certificate) · login: the router refused the login · timeout: the
+ * router was reached but did not finish the TLS handshake, the login or a command in time.
  */
 export type RouterOsErrorKind =
   'offline' | 'portClosed' | 'refused' | 'tls' | 'login' | 'timeout' | 'trap' | 'closed';
@@ -118,6 +119,14 @@ const refused = (tls: boolean) =>
 
 const TLS_FAILURE = /ssl|tls|handshake|wrong version|EPROTO|alert/i;
 
+/**
+ * Separate bounded phases, no retries: TCP connect (no answer = offline), TLS handshake and login (the router was
+ * reached, so a slow answer is a timeout, never a firewall drop). Worst case per transport ≈ 13 s.
+ */
+export const CONNECT_TIMEOUT_MS = 3000;
+export const TLS_HANDSHAKE_TIMEOUT_MS = 5000;
+export const LOGIN_TIMEOUT_MS = 5000;
+
 function connectError(e: NodeJS.ErrnoException, t: RouterOsTarget): RouterOsError {
   if (e.code === 'ECONNREFUSED')
     return new RouterOsError(
@@ -169,20 +178,40 @@ export class RouterOsConnection {
     return e instanceof RouterOsError && e.kind === 'closed' && !this.loggedIn ? refused(tls) : e;
   }
 
-  static async open(t: RouterOsTarget, connectTimeoutMs = 2000): Promise<RouterOsConnection> {
+  static async open(t: RouterOsTarget, connectTimeoutMs = CONNECT_TIMEOUT_MS): Promise<RouterOsConnection> {
     const socket = await new Promise<net.Socket>((resolve, reject) => {
       const s = t.tls
         ? tls.connect({ host: t.host, port: t.port, rejectUnauthorized: false, servername: undefined })
         : net.connect({ host: t.host, port: t.port });
-      const timer = setTimeout(() => {
+      const giveUp = (e: RouterOsError) => {
         s.destroy();
-        reject(
-          new RouterOsError(
-            'offline',
-            `Router did not answer on API port ${t.port} within ${connectTimeoutMs / 1000} s`,
+        reject(e);
+      };
+      let timer = setTimeout(
+        () =>
+          giveUp(
+            new RouterOsError(
+              'offline',
+              `Router did not answer on API port ${t.port} within ${connectTimeoutMs / 1000} s`,
+            ),
           ),
-        );
-      }, connectTimeoutMs);
+        connectTimeoutMs,
+      );
+      if (t.tls)
+        // TCP is up: the router answered, so from here a slow answer is not a firewall drop (R1).
+        s.once('connect', () => {
+          clearTimeout(timer);
+          timer = setTimeout(
+            () =>
+              giveUp(
+                new RouterOsError(
+                  'timeout',
+                  `The router accepted the connection on port ${t.port} but the TLS handshake did not finish within ${TLS_HANDSHAKE_TIMEOUT_MS / 1000} s: the router is busy or slow, or this port is not api-ssl`,
+                ),
+              ),
+            TLS_HANDSHAKE_TIMEOUT_MS,
+          );
+        });
       s.once(t.tls ? 'secureConnect' : 'connect', () => {
         clearTimeout(timer);
         if (t.tls && t.pin) {
@@ -209,7 +238,7 @@ export class RouterOsConnection {
     });
     const c = new RouterOsConnection(socket);
     try {
-      await c.login(t.username, t.password);
+      await c.login(t.username, t.password, t.port);
     } catch (e) {
       c.close();
       throw c.refusedBeforeLogin(e, t.tls);
@@ -217,18 +246,23 @@ export class RouterOsConnection {
     return c;
   }
 
-  private async login(username: string, password: string) {
+  private async login(username: string, password: string, port: number) {
+    // RouterOS gives one answer for every reason (password, group policy, the user's allowed addresses): no guess.
     const fail = () =>
-      new RouterOsError(
-        'login',
-        "API login refused: wrong username/password, or the user has no 'api' policy",
-      );
+      new RouterOsError('login', `The router refused the API login for user "${username}" on port ${port}`);
+    const slow = (e: unknown) =>
+      e instanceof RouterOsError && e.kind === 'timeout'
+        ? new RouterOsError(
+            'timeout',
+            `The router accepted the API connection on port ${port} but did not answer the login within ${LOGIN_TIMEOUT_MS / 1000} s: the router is busy or slow (or checks router logins against a RADIUS server that does not answer)`,
+          )
+        : e;
     let r: RouterOsReply;
     try {
-      r = await this.run(['/login', `=name=${username}`, `=password=${password}`], 5000);
+      r = await this.run(['/login', `=name=${username}`, `=password=${password}`], LOGIN_TIMEOUT_MS);
     } catch (e) {
       if (e instanceof RouterOsError && e.kind === 'trap') throw fail();
-      throw e;
+      throw slow(e);
     }
     // RouterOS before 6.43: challenge–response.
     if (r.done.ret) {
@@ -238,10 +272,10 @@ export class RouterOsConnection {
         )
         .digest('hex');
       try {
-        await this.run(['/login', `=name=${username}`, `=response=00${md5}`], 5000);
+        await this.run(['/login', `=name=${username}`, `=response=00${md5}`], LOGIN_TIMEOUT_MS);
       } catch (e) {
         if (e instanceof RouterOsError && e.kind === 'trap') throw fail();
-        throw e;
+        throw slow(e);
       }
     }
     this.loggedIn = true;
