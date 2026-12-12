@@ -223,6 +223,42 @@ trusted CA certificates and cannot verify the panel's HTTPS certificate).
 - Shares Re-test's one-check-per-minute limit. Audited as `nas.manual_verify`, `nas.manual_verify_result` and
   `nas.setup_cancel`.
 
+## RouterOS v6: guided setup (commands, no download)
+
+RouterOS 6.49 has no trusted CA certificates, so the one-line install's verified download fails there (the check is
+never turned off). Routers saved as **RouterOS v6** open the Setup dialog on **Guided commands**; routers with no
+version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/setup/guided` refuses v7 with 409).
+
+- `POST /nas/:id/setup/guided` (`nas.write`, audited `nas.setup_guided`, tenant- and reseller-scoped like every router
+  route: a reseller sets up only routers it manages) returns nine blocks to paste one at a time: read-only preflight
+  (version, DNS, ping RADIUS, current settings), RADIUS server, PPP AAA, CoA listener, CoA firewall (accept from
+  `RADIUS_PUBLIC_HOST`, drop others), API group (read-only; write only when the admin let the panel manage pools), API
+  user `isp-radius-api` (password generated per router, limited to `ROUTER_API_SOURCE_IPS`), API service (api-ssl with a
+  self-signed certificate when it has none, an existing certificate kept; plain api only with the admin's explicit
+  consent), read-only readback. Values come from the tenant and router (RADIUS host and ports, secret, router IP, CoA
+  port, ISP interim interval); nothing is hard-coded.
+- Idempotent: each block is safe to paste again. RADIUS: an `isp-radius` entry for this server is updated, an
+  operator's own entry for it is left alone (Verify checks it). CoA firewall rules are re-added only when they differ;
+  new rules go above the operator's rules before the old `isp-radius` CoA rules are removed. Address lists on API
+  services are extended, never replaced; an open service is limited only with "Limit the router API to the panel".
+  Writing blocks stop on anything but RouterOS 6.
+- The generated login is stored encrypted (`guidedSetup`); generating again keeps the same password. **Verify manual
+  configuration** uses it while no API login is saved, and saves it as the router's API login once it logs in
+  (`guidedSetup.adoptedAt`); a saved login is never replaced. Configuration, API, Radius traffic and CoA are shown
+  separately; the router shows "Manually configured — Operational" only after the test CoA gets an authenticated reply.
+  Guided setup never creates or changes an automatic setup attempt.
+- Limits: no report from the router, so the api-ssl certificate is not pinned (encrypted, identity not verified);
+  hotspot / Static IP, walled garden and fallback RADIUS entries are not part of guided setup (use the file
+  upload); CHR-012 still applies, so check `/ppp aaa print` before Verify. Not yet run on a 6.49 CHR.
+
+## API connection timeouts and errors
+
+Each transport has three bounded phases, no retries: TCP connect 3 s (no answer: `offline`, firewall / address), TLS
+handshake 5 s and login 5 s (the router answered: `timeout`, never a firewall drop; the message names the phase).
+A refused login lists every cause RouterOS answers the same way ("invalid user name or password"): user name and
+password, the group's api and read policies, and the user's Allowed Address with this server's
+`ROUTER_API_SOURCE_IPS`; no single cause is claimed. Applies to the setup-made and hand-made logins alike.
+
 ## Router API destinations
 
 The panel never connects router APIs to loopback, link-local (incl. 169.254.169.254), multicast, NAT64 prefixes, its

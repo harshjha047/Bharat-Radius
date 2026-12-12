@@ -26991,6 +26991,40 @@
                       "type": "string",
                       "enum": ["automatic", "manual", "none"]
                     },
+                    "routerOsVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["6", "7"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "guided": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "generatedAt": {
+                              "type": "string"
+                            },
+                            "loginPending": {
+                              "type": "boolean"
+                            },
+                            "adoptedAt": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["generatedAt", "loginPending", "adoptedAt"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "manual": {
                       "anyOf": [
                         {
@@ -27263,6 +27297,8 @@
                     "completedAt",
                     "attempt",
                     "method",
+                    "routerOsVersion",
+                    "guided",
                     "manual",
                     "coa",
                     "discovered",
@@ -27566,6 +27602,147 @@
                     "connection",
                     "routerOs"
                   ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/setup/guided": {
+      "post": {
+        "summary": "RouterOS v6 guided setup: step-by-step commands (preflight, RADIUS, PPP AAA, CoA, firewall, API group / user / service, readback) to paste on the router; no download, no trusted CA needed. Verify with manual verification.",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "allowPlainApi": {
+                    "type": "boolean"
+                  },
+                  "restrictApiService": {
+                    "type": "boolean"
+                  },
+                  "apiPort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "readOnly": {
+                            "type": "boolean"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "detail", "readOnly", "command"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "login": {
+                      "type": "object",
+                      "properties": {
+                        "username": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "number"
+                        },
+                        "tls": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["username", "port", "tls"],
+                      "additionalProperties": false
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": ["steps", "login", "warnings"],
                   "additionalProperties": false
                 }
               }

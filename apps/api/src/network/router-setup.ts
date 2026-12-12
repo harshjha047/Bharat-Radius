@@ -56,6 +56,7 @@ import {
   importCommand,
   LEFTOVER_CLEANUP,
 } from './routeros/setup-script.js';
+import { renderGuidedV6 } from './routeros/guided-v6.js';
 import {
   ATTEMPT_MS,
   COA_PROBE_STALE_MS,
@@ -155,6 +156,30 @@ const issueView = z.object({
   warnings: z.array(z.string()),
 });
 
+/** RouterOS v6 guided setup: the admin's choices (the rest comes from the tenant's and router's settings). */
+const guidedBody = z.object({
+  /** Explicit consent to the unencrypted api. Default: the saved choice, else no (api-ssl). */
+  allowPlainApi: z.boolean().optional(),
+  /** Limit an API service open to every address to the panel's IPs. Default: the saved choice, else no. */
+  restrictApiService: z.boolean().optional(),
+  /** The router's API service port, when it is not the standard one (8729 api-ssl, 8728 api). */
+  apiPort: z.number().int().min(1).max(65535).optional(),
+});
+const guidedView = z.object({
+  steps: z.array(
+    z.object({
+      key: z.string(),
+      title: z.string(),
+      detail: z.string(),
+      readOnly: z.boolean(),
+      command: z.string(),
+    }),
+  ),
+  /** The login the commands create; manual verification uses it while no API login is saved. */
+  login: z.object({ username: z.string(), port: z.number(), tls: z.boolean() }),
+  warnings: z.array(z.string()),
+});
+
 const manualView = z.object({
   /** checking: configuration read back, test CoA not answered yet. */
   state: z.enum(['checking', 'verified', 'failed']),
@@ -242,6 +267,16 @@ const statusView = z.object({
     .nullable(),
   /** How the router was configured (apart from attempts, verification and health). */
   method: z.enum(['automatic', 'manual', 'none']),
+  /** RouterOS major version as saved for the router (v6 gets guided setup, v7 the one-line install). */
+  routerOsVersion: z.enum(['6', '7']).nullable(),
+  /** The last generated v6 guided setup (null: none). loginPending: its API login is not in use yet. */
+  guided: z
+    .object({
+      generatedAt: z.string(),
+      loginPending: z.boolean(),
+      adoptedAt: z.string().nullable(),
+    })
+    .nullable(),
   /** The last manual configuration verification (null: never run). */
   manual: manualView.nullable(),
   /** Connectivity (an authenticated reply) is not the same as a disconnect that worked. */
@@ -511,7 +546,103 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     if (n.api?.username === API_USER && n.api.password)
       return this.crypto.decrypt(n.api.password, apiAad(n._id));
     if (n.setup?.pendingApi) return this.crypto.decrypt(n.setup.pendingApi.password, apiAad(n._id));
+    if (n.guidedSetup?.password) return this.crypto.decrypt(n.guidedSetup.password, apiAad(n._id));
     return randomBytes(18).toString('base64url');
+  }
+
+  /**
+   * RouterOS v6 guided setup (POST, nas.write, audited): the steps as commands to paste one at a time, filled in from
+   * this tenant's and router's settings (same values as the one-line install). Nothing is downloaded, so no trusted
+   * CA is needed. The API login it creates is kept (encrypted) for manual verification, which takes it into use once
+   * it logs in; nothing is marked configured until that verification passes. Writes nothing to the router.
+   */
+  async guided(
+    ctx: AuthContext,
+    id: ObjectId,
+    b: z.output<typeof guidedBody>,
+  ): Promise<z.output<typeof guidedView>> {
+    const n = await this.nas.doc(ctx, id, 'manage');
+    if ((n.vendor ?? 'mikrotik') !== 'mikrotik')
+      throw new AppError(409, 'CONFLICT', 'Guided setup gives RouterOS commands: MikroTik routers only.');
+    if (n.routerOsVersion === '7')
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'This router is saved as RouterOS v7: use the one-line install (automatic setup). Guided setup is for RouterOS v6.',
+      );
+    const coaProblem = this.coaSourceProblem();
+    if (coaProblem) throw new AppError(409, 'CONFLICT', coaProblem);
+    const { radiusTarget: t } = this.config;
+    // The one-line install's checks: RADIUS host and router address must be IPv4.
+    if (!t.host || !isIPv4(t.host))
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'RADIUS_PUBLIC_HOST must be this server’s IPv4 address: routers need it for /radius.',
+      );
+    if (!n.ip || !isIPv4(n.ip)) throw new AppError(409, 'CONFLICT', 'The router needs an IPv4 address');
+    const o = this.options(n, {});
+    const plain = b.allowPlainApi ?? o.allowPlainApi ?? false;
+    const restrict = b.restrictApiService ?? o.restrictApiService ?? false;
+    const port = b.apiPort ?? (plain ? 8728 : 8729);
+    const password = this.apiPassword(n);
+    // Stable per router, so pasting again finds the same certificate; setup (attempt state) is not written.
+    const certMarker = n.setup?.certMarker ?? n._id.toHexString().slice(-12);
+    const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
+    const steps = renderGuidedV6({
+      radiusIp: t.host,
+      radiusSecret: this.crypto.decrypt(n.radiusSecret, secretAad(n._id)),
+      authPort: t.authPort,
+      acctPort: t.acctPort,
+      srcAddress: n.ip,
+      interimSeconds: pg?.interim ?? 300,
+      coaPort: n.coaPort,
+      coaIps: this.coaSources(),
+      fallbackIp: o.fallback?.ip ?? '',
+      dnsName: new URL(this.base()).hostname,
+      apiIps: t.apiSourceIps,
+      apiPassword: password,
+      writePolicy: o.managePools ?? false,
+      plainApi: plain,
+      restrictApiService: restrict,
+      certName: `isp-radius-api-${certMarker}`,
+    });
+    const now = new Date();
+    // The managed login is already the saved one (e.g. adopted earlier): nothing is pending, and the adoption stays.
+    const inUse = n.api?.username === API_USER && !!n.api.password;
+    const guidedSetup = {
+      generatedAt: now,
+      generatedBy: ctx.userId.toHexString(),
+      username: API_USER,
+      ...(inUse ? {} : { password: this.crypto.encrypt(password, apiAad(n._id)) }),
+      port,
+      tls: !plain,
+      ...(inUse && n.guidedSetup?.adoptedAt ? { adoptedAt: n.guidedSetup.adoptedAt } : {}),
+    };
+    const r = await this.nas
+      .raw()
+      .updateOne({ _id: n._id, tenantId: n.tenantId, status: { $ne: 'deleted' } }, { $set: { guidedSetup } });
+    if (!r.matchedCount) throw notFound('Router');
+    noteChange({
+      after: {
+        guidedSetup: { username: API_USER, port, tls: !plain, restrictApiService: restrict },
+        // The response carries these in the commands; the values themselves are never logged (F10).
+        revealed: ['radiusSecret', 'apiPassword'],
+      },
+      entityId: n._id,
+    });
+    const warnings: string[] = [];
+    if (!t.apiSourceIps.length)
+      warnings.push(
+        'ROUTER_API_SOURCE_IPS is not set on this server: the API user is not limited by address and no firewall allow rule is added for the panel.',
+      );
+    if (n.api?.password)
+      warnings.push(
+        `A router API login (${n.api.username}) is already saved: Verify uses that one. The guided login is used only while none is saved.`,
+      );
+    if (plain)
+      warnings.push('Unencrypted api (your choice): the password and data are readable on the network path.');
+    return { steps, login: { username: API_USER, port, tls: !plain }, warnings };
   }
 
   /** New single-use link (any older one stops working); the router's earlier setup stays recorded (F6). */
@@ -1890,6 +2021,14 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       completedAt: done0?.toISOString() ?? null,
       attempt,
       method: configMethod(s, m, manual?.state ?? 'none'),
+      routerOsVersion: n.routerOsVersion ?? null,
+      guided: n.guidedSetup
+        ? {
+            generatedAt: n.guidedSetup.generatedAt.toISOString(),
+            loginPending: !!n.guidedSetup.password,
+            adoptedAt: n.guidedSetup.adoptedAt?.toISOString() ?? null,
+          }
+        : null,
       manual,
       coa: coa.coa,
       discovered: d
@@ -2005,13 +2144,14 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         'CONFLICT',
         'Manual verification reads RouterOS settings: MikroTik routers only.',
       );
-    if (!n0.api?.password)
+    // The saved login; else the login the v6 guided setup created (taken into use below once it logs in).
+    if (!n0.api?.password && !n0.guidedSetup?.password)
       throw new AppError(
         409,
         'CONFLICT',
-        'Save the router API login first (API login on the router page). Verification only reads the router with it.',
+        'Save the router API login first (API login on the router page), or run the guided setup commands. Verification only reads the router with it.',
       );
-    if (!n0.api.enabled)
+    if (n0.api?.password && !n0.api.enabled)
       throw new AppError(409, 'CONFLICT', 'The router API login is turned off. Turn it on to verify.');
     const t = this.config.radiusTarget;
     if (!t.host || !isIPv4(t.host))
@@ -2034,7 +2174,13 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       { $set: { verifyAt: now } },
       { returnDocument: 'after' },
     );
-    if (!n?.api?.password)
+    const g = n && !n.api?.password ? n.guidedSetup : undefined;
+    const login = n?.api?.password
+      ? { username: n.api.username, password: n.api.password, transport: transport(n.api)! }
+      : g?.password
+        ? { username: g.username, password: g.password, transport: { port: g.port, tls: g.tls } }
+        : null;
+    if (!n || !login)
       throw new AppError(
         429,
         'TOO_MANY_ATTEMPTS',
@@ -2044,9 +2190,9 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       );
     const prev = await this.finalizeManual(n);
     const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
-    const pw = this.crypto.decrypt(n.api.password, apiAad(n._id));
-    // Read-only, and without the secret column (never read, logged or stored).
-    const c = await this.live.checkAndRead(n, n.api.username, pw, transport(n.api)!, [
+    const pw = this.crypto.decrypt(login.password, apiAad(n._id));
+    // Read-only, and without the secret column (never read, logged or stored). Plain only when saved / consented so.
+    const c = await this.live.checkAndRead(n, login.username, pw, login.transport, [
       ['/radius/print', '=.proplist=address,service,authentication-port,accounting-port,disabled'],
       ['/ppp/aaa/print'],
       ['/radius/incoming/print'],
@@ -2062,6 +2208,35 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const label = (k: string) => MANUAL_LABELS[k] ?? k;
     const checks: NasManualConfig['checks'] = [];
     const conn = c.ok ? { port: c.port!, tls: c.tls!, pinned: c.pinned } : undefined;
+    // The guided login works: it becomes the saved login, only if nobody saved one meanwhile (version guard).
+    let adopted: { port: number; tls: boolean; username: string } | null = null;
+    if (conn && g?.password) {
+      const next = {
+        enabled: true,
+        port: conn.port,
+        tls: conn.tls,
+        username: g.username,
+        password: g.password,
+      };
+      const u = await this.nas.raw().updateOne(
+        {
+          _id: n._id,
+          tenantId: n.tenantId,
+          version: n.version,
+          'api.password': { $exists: false },
+          'guidedSetup.password': g.password,
+        },
+        {
+          $set: { api: next, 'guidedSetup.adoptedAt': now, updatedAt: now },
+          $unset: { 'guidedSetup.password': '' },
+          $inc: { version: 1 },
+        },
+      );
+      if (u.modifiedCount === 1) {
+        this.live.pool.forget(n._id.toHexString());
+        adopted = { port: next.port, tls: next.tls, username: next.username };
+      }
+    }
     let state: NasManualConfig['state'] = 'failed';
     let message: string;
     let routerOs: string | undefined;
@@ -2138,6 +2313,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           routerOs: routerOs ?? null,
         },
         ...(av && 'setup.autoVerify.state' in stop ? { stoppedAutoVerify: av.attemptId } : {}),
+        // The guided setup's login logged in and is now the saved API login (password never logged).
+        ...(adopted ? { api: { ...adopted, adopted: 'guided-setup' } } : {}),
       },
       entityId: n._id,
     });
@@ -2263,6 +2440,21 @@ export class RouterSetupController {
   })
   manualVerify(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.s.manualVerify(ctx, p.id);
+  }
+
+  @Post('nas/:id/setup/guided')
+  @Endpoint({
+    summary:
+      'RouterOS v6 guided setup: step-by-step commands (preflight, RADIUS, PPP AAA, CoA, firewall, API group / user / service, readback) to paste on the router; no download, no trusted CA needed. Verify with manual verification.',
+    tags: ['nas'],
+    audit: 'nas.setup_guided',
+    permission: 'nas.write',
+    params: idParams,
+    body: guidedBody,
+    response: guidedView,
+  })
+  guided(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof guidedBody>) {
+    return this.s.guided(ctx, p.id, b);
   }
 
   @Post('nas/:id/setup/cancel')

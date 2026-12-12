@@ -191,7 +191,25 @@ export interface NasDeviceDoc extends Standard {
   verifyAt?: Date;
   /** Last manual configuration verification: read-only check of a router configured by hand (no setup script). */
   manualConfig?: NasManualConfig;
+  /** RouterOS v6 guided setup: commands the admin pastes step by step (no download), checked by manual verification. */
+  guidedSetup?: NasGuidedSetup;
   version: number;
+}
+
+/**
+ * The last generated guided (command-by-command) setup. Its API login is used by manual verification only while no
+ * API login is saved; once it logs in it becomes the saved login and the password is removed from here.
+ */
+export interface NasGuidedSetup {
+  generatedAt: Date;
+  generatedBy: string;
+  username: string;
+  /** Encrypted, AAD `nas.api:<id>` (same as `api.password`); absent once taken into use. */
+  password?: EncryptedField;
+  port: number;
+  /** false only with the admin's explicit consent to the unencrypted api. */
+  tls: boolean;
+  adoptedAt?: Date;
 }
 
 /**

@@ -12131,6 +12131,12 @@ export interface paths {
               } | null;
               /** @enum {string} */
               method: 'automatic' | 'manual' | 'none';
+              routerOsVersion: ('6' | '7') | null;
+              guided: {
+                generatedAt: string;
+                loginPending: boolean;
+                adoptedAt: string | null;
+              } | null;
               manual: {
                 /** @enum {string} */
                 state: 'checking' | 'verified' | 'failed';
@@ -12340,6 +12346,82 @@ export interface paths {
                 security: string;
               } | null;
               routerOs: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/guided': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** RouterOS v6 guided setup: step-by-step commands (preflight, RADIUS, PPP AAA, CoA, firewall, API group / user / service, readback) to paste on the router; no download, no trusted CA needed. Verify with manual verification. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            allowPlainApi?: boolean;
+            restrictApiService?: boolean;
+            apiPort?: number;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              steps: {
+                key: string;
+                title: string;
+                detail: string;
+                readOnly: boolean;
+                command: string;
+              }[];
+              login: {
+                username: string;
+                port: number;
+                tls: boolean;
+              };
+              warnings: string[];
             };
           };
         };

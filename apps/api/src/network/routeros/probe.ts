@@ -1,4 +1,10 @@
-import { RouterOsConnection, RouterOsError, type RouterOsErrorKind, type RouterOsTarget } from './client.js';
+import {
+  CONNECT_TIMEOUT_MS,
+  RouterOsConnection,
+  RouterOsError,
+  type RouterOsErrorKind,
+  type RouterOsTarget,
+} from './client.js';
 
 export interface Transport {
   port: number;
@@ -62,7 +68,9 @@ export async function probe(
   list: Transport[],
   open: Opener = (t, ms) => RouterOsConnection.open(t, ms),
 ): Promise<ProbeResult> {
-  const settled = await Promise.allSettled(list.map((t) => open({ host, username, password, ...t }, 3000)));
+  const settled = await Promise.allSettled(
+    list.map((t) => open({ host, username, password, ...t }, CONNECT_TIMEOUT_MS)),
+  );
   let ok: ProbeResult['ok'] = null;
   const attempts = settled.map((r, i): Attempt => {
     const t = list[i]!;
@@ -83,8 +91,20 @@ export async function probe(
 const allow = (ips: readonly string[]) =>
   ips.length ? ips.map((ip) => `${ip}/32`).join(', ') : 'this server’s outbound IP';
 
+/**
+ * What to check after a refused login, managed or hand-made user alike. RouterOS answers every cause the same way
+ * ("invalid user name or password"), so no single cause is claimed.
+ */
+export function loginHelp(sourceIps: readonly string[] = []): string {
+  return `RouterOS gives the same answer for each of these, so check all: the user name and password saved in the panel; that the user’s group has the api and read policies (System → Users → Groups); and that the user’s Allowed Address (System → Users) is empty or includes this server’s IPs (${allow(sourceIps)}): a user limited to other addresses is refused even with the right password.`;
+}
+
 /** One reason (and the checklist step) for a probe where nothing logged in. */
-export function diagnose(attempts: Attempt[], sourceIps: readonly string[] = []): Diagnosis {
+export function diagnose(
+  attempts: Attempt[],
+  sourceIps: readonly string[] = [],
+  username?: string,
+): Diagnosis {
   const has = (k: Attempt['kind']) => attempts.filter((a) => a.kind === k);
   const svc = (a: Transport) => (a.tls ? 'api-ssl' : 'api');
   const login = has('login');
@@ -92,7 +112,7 @@ export function diagnose(attempts: Attempt[], sourceIps: readonly string[] = [])
     return {
       step: 'login',
       kind: 'login',
-      message: `The router answered on port ${login[0]!.port} (${svc(login[0]!)}) but refused the login: check the user name and password, and that the user’s group has the api and read policies.`,
+      message: `The router answered on port ${login[0]!.port} (${svc(login[0]!)}) but refused the login${username ? ` for user "${username}"` : ''}. ${loginHelp(sourceIps)}`,
     };
   const refused = has('refused');
   if (refused.length)
@@ -108,6 +128,14 @@ export function diagnose(attempts: Attempt[], sourceIps: readonly string[] = [])
       step: 'service',
       kind: 'tls',
       message: `api-ssl answers on port ${tls[0]!.port} but has no usable certificate. Turn on the plain api service (IP → Services → api) or give api-ssl a certificate.`,
+    };
+  // Reached but too slow (TLS handshake or login): the firewall let this server through.
+  const slow = has('timeout');
+  if (slow.length)
+    return {
+      step: 'service',
+      kind: 'timeout',
+      message: `${slow[0]!.message}. The router was reached on port ${slow[0]!.port} (${svc(slow[0]!)}), so its firewall lets this server through. Try again; if it repeats, check the router’s CPU load (System → Resources) and that port ${slow[0]!.port} is its ${svc(slow[0]!)} service.`,
     };
   if (closed.length)
     return {

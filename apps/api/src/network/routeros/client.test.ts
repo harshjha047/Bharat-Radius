@@ -2,7 +2,16 @@ import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { routerError, rttMs } from '../router-live.js';
-import { RouterOsConnection, RouterOsError, SentenceReader, encodeLength, encodeSentence } from './client.js';
+import {
+  CONNECT_TIMEOUT_MS,
+  LOGIN_TIMEOUT_MS,
+  RouterOsConnection,
+  RouterOsError,
+  SentenceReader,
+  TLS_HANDSHAKE_TIMEOUT_MS,
+  encodeLength,
+  encodeSentence,
+} from './client.js';
 import { RouterOsPool } from './pool.js';
 
 /** Minimal RouterOS API server: answers the commands the panel sends. */
@@ -115,6 +124,41 @@ describe('RouterOS API client', () => {
       RouterOsConnection.open({ host: '127.0.0.1', port: 1, tls: false, username: 'a', password: 'b' }),
     ).rejects.toBeInstanceOf(RouterOsError);
     expect(Date.now() - t0).toBeLessThan(2500);
+  });
+
+  it('R2: login not answered within the login budget → timeout naming the login, bounded, no retry', async () => {
+    let logins = 0;
+    const server = net.createServer((s) =>
+      s.on('data', (d) => {
+        if (d.includes('/login')) logins++;
+        const tag = /\.tag=(\d+)/.exec(d.toString('latin1'))?.[1] ?? '1';
+        setTimeout(
+          () => s.writable && s.write(encodeSentence(['!done', `.tag=${tag}`])),
+          LOGIN_TIMEOUT_MS + 500,
+        );
+      }),
+    );
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    closers.push(() => server.close());
+    const port = (server.address() as net.AddressInfo).port;
+    const t0 = Date.now();
+    const err = await RouterOsConnection.open({
+      host: '127.0.0.1',
+      port,
+      tls: false,
+      username: 'u',
+      password: 'p',
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: 'timeout' });
+    expect((err as Error).message).toContain('login');
+    expect(Date.now() - t0).toBeLessThan(LOGIN_TIMEOUT_MS + 1500);
+    expect(logins).toBe(1);
+  }, 15_000);
+
+  it('separate budgets: TCP connect, TLS handshake and login are each bounded', () => {
+    expect(CONNECT_TIMEOUT_MS).toBeLessThanOrEqual(5000);
+    expect(TLS_HANDSHAKE_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+    expect(LOGIN_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
   });
 
   it('router that drops this server before login (API allow-list) → refused, with the IPs to add', async () => {
