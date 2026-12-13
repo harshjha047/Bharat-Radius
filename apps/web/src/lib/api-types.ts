@@ -1928,7 +1928,7 @@ export interface paths {
                 /** @enum {string} */
                 manualVerification: 'none' | 'checking' | 'verified' | 'failed';
                 /** @enum {string} */
-                oneClick: 'none' | 'confirming' | 'operational' | 'failed';
+                oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
                 apiUnencrypted: boolean;
                 routerOsBuild: string | null;
                 monitorPorts: {
@@ -2064,7 +2064,7 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -2186,7 +2186,7 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -2367,7 +2367,7 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -12219,7 +12219,7 @@ export interface paths {
                   message: string | null;
                 } | null;
                 /** @enum {string} */
-                outcome: 'none' | 'confirming' | 'operational' | 'failed';
+                outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
                 operational: boolean;
               } | null;
               coa: {
@@ -12585,7 +12585,7 @@ export interface paths {
                 message: string | null;
               } | null;
               /** @enum {string} */
-              outcome: 'none' | 'confirming' | 'operational' | 'failed';
+              outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
               operational: boolean;
             };
           };

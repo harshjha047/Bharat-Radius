@@ -218,8 +218,11 @@ const pushView = z.object({
       message: z.string().nullable(),
     })
     .nullable(),
-  /** confirming: Verify or the second readback still to come · failed: the push, Verify or the readback failed. */
-  outcome: z.enum(['none', 'confirming', 'operational', 'failed']),
+  /**
+   * confirming: Verify or the second readback still to come · failed: the push, Verify or the readback failed ·
+   * unconfirmed: still not confirmed 5 minutes after the push or the last Verify (Retry verify).
+   */
+  outcome: z.enum(['none', 'confirming', 'operational', 'failed', 'unconfirmed']),
   /** Configured, verified (readback and test CoA) and confirmed by the second readback. */
   operational: z.boolean(),
 });
@@ -2086,8 +2089,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         (!superseded && (av?.state === 'scheduled' || av?.state === 'running')) ||
         manual?.state === 'checking' ||
         coa.coa.probe === 'queued' ||
-        n.apiPush?.confirm?.state === 'scheduled' ||
-        n.apiPush?.confirm?.state === 'running' ||
+        pushOutcome(n.apiPush, m, n.coaProbe) === 'confirming' ||
         n.radiusId == null,
       completedAt: done0?.toISOString() ?? null,
       attempt,
@@ -2378,7 +2380,19 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             'setup.autoVerify.message': 'Stopped: the router’s configuration was verified manually.',
           }
         : {};
-    const write = { manualConfig: m, ...stop };
+    // Retry verify after a one-click setup: the second readback runs again too (over the panel's own user).
+    const p = n.apiPush;
+    const reconfirm =
+      p?.state === 'configured' && p.confirm?.state !== 'ok' && p.confirm?.state !== 'running'
+        ? {
+            'apiPush.confirm': {
+              state: 'scheduled' as const,
+              tries: 0,
+              nextAt: new Date(now.getTime() + PUSH_CONFIRM_MS),
+            },
+          }
+        : {};
+    const write = { manualConfig: m, ...stop, ...reconfirm };
     if (state === 'checking') await this.sendProbe(n, manualProbeId(m), {}, write, probeAt);
     else await this.nas.raw().updateOne({ _id: n._id, tenantId: n.tenantId }, { $set: write });
     noteChange({

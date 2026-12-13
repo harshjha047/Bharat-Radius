@@ -156,7 +156,7 @@ const nasView = z.object({
   /** The last manual configuration verification. */
   manualVerification: z.enum(['none', 'checking', 'verified', 'failed']),
   /** One-click setup (API push): none, confirming (Verify / second readback to come), operational or failed. */
-  oneClick: z.enum(['none', 'confirming', 'operational', 'failed']),
+  oneClick: z.enum(['none', 'confirming', 'operational', 'failed', 'unconfirmed']),
   /** The saved API login uses the unencrypted api (shown as a warning). */
   apiUnencrypted: z.boolean(),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */

@@ -180,6 +180,33 @@ describe('one-click setup (API push)', () => {
     expect(st.push.confirm.message).toMatch(/no longer match/);
   });
 
+  it('C-1: Retry verify after a failed second readback runs Verify and the readback again', async () => {
+    const { r, port, id } = await router();
+    expect((await push(admin, id, { username: ENGINEER, password: ENGINEER_PW, port })).status).toBe(201);
+    r.t('/ppp/aaa')[0]!['use-radius'] = 'false';
+    await col().updateOne({ _id: new ObjectId(id) }, { $set: { 'apiPush.confirm.nextAt': new Date() } });
+    await svc().runPushConfirms();
+    expect((await status(id)).push.outcome).toBe('failed');
+    // Fixed on the router, then Retry verify (the panel's own user; the engineer's login is not needed).
+    r.t('/ppp/aaa')[0]!['use-radius'] = 'true';
+    await col().updateOne({ _id: new ObjectId(id) }, { $unset: { verifyAt: '' } });
+    const v = await admin.req('POST', `/api/v1/nas/${id}/setup/manual-verify`);
+    expect(v.status, JSON.stringify(v.body)).toBe(201);
+    expect((await doc(id))!.apiPush!.confirm).toMatchObject({ state: 'scheduled', tries: 0 });
+    await col().updateOne(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          'coaProbe.at': new Date(Date.now() + 1000),
+          'coaProbe.result': 'nak',
+          'apiPush.confirm.nextAt': new Date(),
+        },
+      },
+    );
+    await svc().runPushConfirms();
+    expect((await status(id)).push).toMatchObject({ outcome: 'operational', operational: true });
+  });
+
   it('wrong password: 424 with the login text, audited, counted; the limit stops the next try before connecting', async () => {
     const { r, port, id } = await router();
     const bad = await push(admin, id, { username: ENGINEER, password: 'Wrong-Canary-Pw-1', port });

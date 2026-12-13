@@ -3419,7 +3419,7 @@
                           },
                           "oneClick": {
                             "type": "string",
-                            "enum": ["none", "confirming", "operational", "failed"]
+                            "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                           },
                           "apiUnencrypted": {
                             "type": "boolean"
@@ -3823,7 +3823,7 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed"]
+                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -4150,7 +4150,7 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed"]
+                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -4569,7 +4569,7 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed"]
+                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -27332,7 +27332,7 @@
                             },
                             "outcome": {
                               "type": "string",
-                              "enum": ["none", "confirming", "operational", "failed"]
+                              "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                             },
                             "operational": {
                               "type": "boolean"
@@ -28229,7 +28229,7 @@
                     },
                     "outcome": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed"]
+                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
                     },
                     "operational": {
                       "type": "boolean"

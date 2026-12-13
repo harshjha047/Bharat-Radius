@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useRadiusTarget } from '@/components/radius-target';
-import { OneClickResult, StepIcon, useStatus } from '@/components/router-setup';
+import { OneClickResult, StepIcon, useManualVerify, useStatus } from '@/components/router-setup';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -30,7 +30,7 @@ type Values = z.infer<typeof schema>;
 
 type Status = NonNullable<ReturnType<typeof useStatus>['data']>;
 
-type StepState = 'ok' | 'pending' | 'fail' | 'skip';
+type StepState = 'ok' | 'pending' | 'warn' | 'fail' | 'skip';
 export interface OnboardStep {
   key: 'add' | 'push' | 'verify' | 'confirm';
   label: string;
@@ -47,9 +47,10 @@ export function onboardSteps(
   s: Pick<Status, 'push' | 'manual'> | undefined,
 ): OnboardStep[] {
   const p = s?.push ?? null;
-  const m =
-    s?.manual && s.manual.source === 'api-push' && p && s.manual.requestedAt >= p.at ? s.manual : null;
+  const m = s?.manual && p && s.manual.requestedAt >= p.at ? s.manual : null;
   const configured = p?.state === 'configured';
+  // Open steps are shown as not confirmed once the 5 minutes are up (never spinning for ever).
+  const open: StepState = p?.outcome === 'unconfirmed' ? 'warn' : 'pending';
   // The router took the setup but the panel's own user could not log in afterwards.
   const ownLoginFailed = p?.state === 'failed' && p.failedStep === 'readback';
   return [
@@ -93,7 +94,7 @@ export function onboardSteps(
                 ? 'ok'
                 : m?.state === 'failed'
                   ? 'fail'
-                  : 'pending',
+                  : open,
       detail: configured && m && m.state !== 'verified' ? m.message || null : null,
     },
     {
@@ -106,7 +107,7 @@ export function onboardSteps(
             ? 'ok'
             : p.confirm?.state === 'failed'
               ? 'fail'
-              : 'pending',
+              : open,
       detail:
         o.busy !== 'push' && configured
           ? (p.confirm?.message ?? 'The panel reads the router back once more.')
@@ -147,6 +148,7 @@ export function RouterOnboard({
   });
   // Polls while the server still expects a change (Verify's test CoA, the second readback); stops by itself.
   const status = useStatus(routerId ?? '', ran, !!routerId && ran);
+  const retry = useManualVerify(routerId ?? '');
   const err = (k: keyof Values) => errors[k]?.message;
   const submit = handleSubmit(async (v) => {
     setFailure(null);
@@ -259,7 +261,16 @@ export function RouterOnboard({
           {routerId ? ' The router is added: fix the cause and submit again (nothing is duplicated).' : ''}
         </p>
       ) : null}
-      {s?.push && !failure && !busy ? <OneClickResult p={s.push} /> : null}
+      {s?.push && !failure && !busy ? (
+        <OneClickResult
+          p={s.push}
+          retry={{
+            run: () => retry.mutate(),
+            pending: retry.isPending,
+            error: retry.error ? errorText(retry.error) : null,
+          }}
+        />
+      ) : null}
       <div className={dialogActions}>
         <Button type="button" variant="ghost" onClick={onClassic} disabled={!!routerId || !!busy}>
           Other vendor, or add without connecting

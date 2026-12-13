@@ -154,6 +154,53 @@ describe('one-click setup result', () => {
   });
 });
 
+describe('C-1: not confirmed within 5 minutes', () => {
+  const stuck = push({ outcome: 'unconfirmed' });
+
+  it('open steps turn to a warning instead of spinning', () => {
+    expect(
+      states(onboardSteps({ routerId: 'r', busy: null }, { push: stuck, manual: manual('checking') })),
+    ).toEqual(['add:ok', 'push:ok', 'verify:warn', 'confirm:warn']);
+  });
+
+  it('Not confirmed badge and Retry verify (only when a retry is offered)', () => {
+    const run = vi.fn();
+    const html = renderToStaticMarkup(
+      createElement(OneClickResult, { p: stuck, retry: { run, pending: false, error: null } }),
+    );
+    expect(html).toContain('Not confirmed');
+    expect(html).toContain('Retry verify');
+    expect(html).toContain('could not confirm it within 5 minutes');
+    expect(renderToStaticMarkup(createElement(OneClickResult, { p: stuck }))).not.toContain('Retry verify');
+    expect(
+      renderToStaticMarkup(
+        createElement(OneClickResult, { p: push(), retry: { run, pending: false, error: null } }),
+      ),
+    ).not.toContain('Retry verify');
+  });
+
+  it('router list: Setup not confirmed', () => {
+    const html = renderToStaticMarkup(
+      createElement(SetupBadge, {
+        n: {
+          status: 'active',
+          radiusId: 1,
+          setupCompletedAt: null,
+          setupAttempt: 'none' as const,
+          setupAttemptSuperseded: false,
+          configMethod: 'none' as const,
+          manualVerification: 'none' as const,
+          oneClick: 'unconfirmed' as const,
+          apiUnencrypted: false,
+          lastSeenAt: null,
+          apiHealth: { ok: true },
+        },
+      }),
+    );
+    expect(html).toContain('Setup not confirmed');
+  });
+});
+
 describe('one-click add form', () => {
   it('name, IP, user name, password; the port under More; no version or SSL field', () => {
     const html = renderToStaticMarkup(

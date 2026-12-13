@@ -1,5 +1,5 @@
 import type { NasApiPush, NasManualConfig, NasSetup } from '@isp/db-mongo';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attemptState,
   connectionSecurity,
@@ -8,6 +8,7 @@ import {
   criticalErrors,
   durationSeconds,
   manualProbeId,
+  PUSH_CONFIRM_CAP_MS,
   pushOutcome,
   setupState,
 } from './setup-state.js';
@@ -222,20 +223,28 @@ describe('one-click setup outcome', () => {
   });
   const ok = { state: 'ok' as const, tries: 1 };
 
-  it('operational only when configured, its own Verify passed and the second readback confirmed', () => {
+  // A faked clock: 3 s after the push unless a test moves it.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: at.getTime() + 3000 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('operational only when configured, a Verify after it passed and the second readback confirmed', () => {
     expect(pushOutcome(undefined, undefined, undefined)).toBe('none');
     expect(pushOutcome(push(), manual('verified'), undefined)).toBe('confirming');
     const sent = new Date(at.getTime() + 2000);
     const checking = manual('checking', { probeRequestedAt: sent });
     const probe = { requestedAt: sent, attemptId: manualProbeId(checking) };
-    expect(pushOutcome(push({ confirm: ok }), checking, probe, sent.getTime() + 1000)).toBe('confirming');
+    expect(pushOutcome(push({ confirm: ok }), checking, probe)).toBe('confirming');
     expect(pushOutcome(push({ confirm: ok }), manual('verified'), undefined)).toBe('operational');
   });
 
-  it('a Verify by an admin or from before the push does not count', () => {
+  it('a Verify after the push counts whoever ran it (Retry verify); one from before the push does not', () => {
     const byAdmin = manual('verified');
     delete byAdmin.source;
-    expect(pushOutcome(push({ confirm: ok }), byAdmin, undefined)).toBe('confirming');
+    expect(pushOutcome(push({ confirm: ok }), byAdmin, undefined)).toBe('operational');
     expect(
       pushOutcome(
         push({ confirm: ok }),
@@ -243,6 +252,26 @@ describe('one-click setup outcome', () => {
         undefined,
       ),
     ).toBe('confirming');
+  });
+
+  it('C-1: still open 5 minutes after the push → unconfirmed; a Retry verify restarts the 5 minutes', () => {
+    vi.setSystemTime(at.getTime() + PUSH_CONFIRM_CAP_MS);
+    expect(pushOutcome(push(), undefined, undefined)).toBe('confirming');
+    vi.setSystemTime(at.getTime() + PUSH_CONFIRM_CAP_MS + 1);
+    expect(pushOutcome(push(), undefined, undefined)).toBe('unconfirmed');
+    // Verified (Verify at +1 s), but the second readback never ran: 5 minutes after that Verify.
+    vi.setSystemTime(at.getTime() + 1000 + PUSH_CONFIRM_CAP_MS + 1);
+    expect(pushOutcome(push(), manual('verified'), undefined)).toBe('unconfirmed');
+    // Retry verify at +4 min: its test CoA is waiting, and the 5 minutes start again.
+    const retry = new Date(at.getTime() + 4 * 60_000);
+    const again = manual('checking', { requestedAt: retry, probeRequestedAt: retry });
+    const probe = { requestedAt: retry, attemptId: manualProbeId(again) };
+    vi.setSystemTime(retry.getTime() + 60_000);
+    expect(pushOutcome(push(), again, probe)).toBe('confirming');
+    // A finished outcome is never overridden by the cap.
+    vi.setSystemTime(at.getTime() + 60 * 60_000);
+    expect(pushOutcome(push({ confirm: ok }), manual('verified'), undefined)).toBe('operational');
+    expect(pushOutcome(push({ state: 'failed' }), undefined, undefined)).toBe('failed');
   });
 
   it('a failed push, Verify or second readback fails it', () => {

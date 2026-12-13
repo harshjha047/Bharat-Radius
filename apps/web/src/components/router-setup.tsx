@@ -98,7 +98,7 @@ export function useVerify(id: string) {
 }
 
 /** Verify manual configuration (nas.write): read-only check over the saved API login, then a test CoA. */
-function useManualVerify(id: string) {
+export function useManualVerify(id: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: { silent: true },
@@ -151,7 +151,14 @@ export function TransportBadge({ tls }: { tls: boolean }) {
 }
 
 /** The push's result: badges, what TLS ended with, warnings and the delete-the-temporary-user advice. */
-export function OneClickResult({ p }: { p: PushResult }) {
+export function OneClickResult({
+  p,
+  retry,
+}: {
+  p: PushResult;
+  /** Retry verify (nas.write): Verify and the second readback again, over the panel's own user. */
+  retry?: { run: () => void; pending: boolean; error: string | null };
+}) {
   const tried = tlsTriedText(p);
   const warnings = p.warnings.filter((w) => !(p.plainUsed && w.startsWith('Unencrypted')));
   return (
@@ -161,6 +168,8 @@ export function OneClickResult({ p }: { p: PushResult }) {
           <Badge tone="success">Set up by the panel — Operational</Badge>
         ) : p.outcome === 'failed' ? (
           <Badge tone="danger">One-click setup failed</Badge>
+        ) : p.outcome === 'unconfirmed' ? (
+          <Badge tone="warning">Not confirmed</Badge>
         ) : (
           <Badge tone="info">Confirming setup</Badge>
         )}
@@ -170,6 +179,27 @@ export function OneClickResult({ p }: { p: PushResult }) {
         </span>
       </div>
       {p.state === 'failed' ? <p className="text-sm text-danger-text">{p.message}</p> : null}
+      {p.state === 'configured' && p.confirm?.state === 'failed' && p.confirm.message ? (
+        <p className="text-sm text-danger-text">{p.confirm.message}</p>
+      ) : null}
+      {p.outcome === 'unconfirmed' ? (
+        <p className="text-sm text-warning-text">
+          The router was configured, but the panel could not confirm it within 5 minutes (the test CoA or the
+          second readback did not come back).
+        </p>
+      ) : null}
+      {retry && p.state === 'configured' && (p.outcome === 'unconfirmed' || p.outcome === 'failed') ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" loading={retry.pending} onClick={retry.run}>
+            Retry verify
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Reads the router again with the panel’s own user and sends a test CoA. Your API login is not
+            needed.
+          </span>
+          {retry.error ? <span className="text-xs text-danger-text">{retry.error}</span> : null}
+        </div>
+      ) : null}
       {tried ? <p className="text-xs text-muted-foreground">{tried}</p> : null}
       {p.plainUsed ? (
         <p className="flex gap-2 rounded-lg border border-danger-text/30 bg-danger-bg p-3 text-sm text-danger-text">
@@ -287,7 +317,21 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
       {s.push ? (
         <div className="space-y-2 rounded-lg border p-3">
           <p className="text-sm font-medium">One-click setup</p>
-          <OneClickResult p={s.push} />
+          <OneClickResult
+            p={s.push}
+            {...(can('nas.write')
+              ? {
+                  retry: {
+                    run: () => {
+                      setPolling(true);
+                      manualVerify.mutate();
+                    },
+                    pending: manualVerify.isPending,
+                    error: manualVerify.error ? errorText(manualVerify.error) : null,
+                  },
+                }
+              : {})}
+          />
         </div>
       ) : null}
       {s.manual ? <ManualVerification m={s.manual} /> : null}
@@ -983,7 +1027,7 @@ export function SetupBadge({
     setupAttemptSuperseded: boolean;
     configMethod: 'automatic' | 'manual' | 'none';
     manualVerification: 'none' | 'checking' | 'verified' | 'failed';
-    oneClick: 'none' | 'confirming' | 'operational' | 'failed';
+    oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
     apiUnencrypted: boolean;
     lastSeenAt: string | null;
     apiHealth: { ok: boolean } | null;
@@ -1029,7 +1073,10 @@ export function SetupBadge({
   };
   // A cancelled attempt, or one older than a manual verification, is history only.
   const a = n.status === 'disabled' || n.setupAttemptSuperseded ? null : attempt[n.setupAttempt];
-  const oneClick: Record<typeof n.oneClick, [string, 'success' | 'info' | 'danger', string] | null> = {
+  const oneClick: Record<
+    typeof n.oneClick,
+    [string, 'success' | 'info' | 'warning' | 'danger', string] | null
+  > = {
     none: null,
     operational: [
       'Set up by the panel — Operational',
@@ -1042,8 +1089,13 @@ export function SetupBadge({
       'One-click setup ran; verification or the second readback is to come',
     ],
     failed: ['One-click setup failed', 'danger', 'Open the router to see which step failed'],
+    unconfirmed: [
+      'Setup not confirmed',
+      'warning',
+      'Configured, but not confirmed within 5 minutes: open the router and Retry verify',
+    ],
   };
-  const m: [string, 'success' | 'info' | 'danger', string] | null =
+  const m: [string, 'success' | 'info' | 'warning' | 'danger', string] | null =
     n.status === 'disabled'
       ? null
       : n.oneClick !== 'none'
