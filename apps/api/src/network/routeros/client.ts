@@ -34,6 +34,9 @@ export type RouterOsErrorKind =
   'offline' | 'portClosed' | 'refused' | 'tls' | 'login' | 'timeout' | 'trap' | 'closed';
 
 export class RouterOsError extends Error {
+  /** TLS: the handshake (and pin check) had succeeded when this failed, so TLS itself works on this port. */
+  tlsUp = false;
+
   constructor(
     readonly kind: RouterOsErrorKind,
     message: string,
@@ -241,7 +244,9 @@ export class RouterOsConnection {
       await c.login(t.username, t.password, t.port);
     } catch (e) {
       c.close();
-      throw c.refusedBeforeLogin(e, t.tls);
+      const err = c.refusedBeforeLogin(e, t.tls);
+      if (t.tls && err instanceof RouterOsError) err.tlsUp = true;
+      throw err;
     }
     return c;
   }

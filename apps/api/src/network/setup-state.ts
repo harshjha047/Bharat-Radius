@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import type { NasCoaProbe, NasManualConfig, NasSetup } from '@isp/db-mongo';
+import type { NasApiPush, NasCoaProbe, NasManualConfig, NasSetup } from '@isp/db-mongo';
 
 /** A test CoA the workers have not answered by then is reported as not run. */
 export const COA_PROBE_STALE_MS = 2 * 60_000;
@@ -344,4 +344,29 @@ export function configMethod(
   if (verifiedAt && !(s && confirmedThis(s) && s.issuedAt.getTime() > verifiedAt.getTime())) return 'manual';
   if (completedAt(s)) return 'automatic';
   return 'none';
+}
+
+/** How long a one-click setup may stay unconfirmed after the push (or a Retry verify) before it is reported. */
+export const PUSH_CONFIRM_CAP_MS = 5 * 60_000;
+
+/**
+ * One-click setup, end to end: operational once the push configured the router, a Verify run after the push
+ * (readback and test CoA) passed, and the second readback ~60 s later confirmed it. A failure at any of them fails
+ * it. Still open 5 minutes after the push or the last Verify: unconfirmed (never "confirming" for ever).
+ */
+export function pushOutcome(
+  p: NasApiPush | undefined,
+  m: NasManualConfig | undefined,
+  probe: NasCoaProbe | undefined,
+  now = Date.now(),
+): 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed' {
+  if (!p) return 'none';
+  if (p.state === 'failed' || p.confirm?.state === 'failed') return 'failed';
+  // The push's own Verify, or a Retry verify by an admin after it.
+  const after = m && m.requestedAt >= p.requestedAt ? m : undefined;
+  const own = after ? manualOutcome(after, probe, now).state : null;
+  if (own === 'failed') return 'failed';
+  if (own === 'verified' && p.confirm?.state === 'ok') return 'operational';
+  const since = Math.max(p.requestedAt.getTime(), after?.requestedAt.getTime() ?? 0);
+  return now - since > PUSH_CONFIRM_CAP_MS ? 'unconfirmed' : 'confirming';
 }

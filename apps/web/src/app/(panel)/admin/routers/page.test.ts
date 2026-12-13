@@ -26,6 +26,7 @@ vi.mock('@/components/radius-target', () => ({
 }));
 vi.mock('@/components/router-enroll', () => ({ RouterEnroll: () => null }));
 vi.mock('@/components/router-form', () => ({ RouterForm: () => null }));
+vi.mock('@/components/router-onboard', () => ({ RouterOnboard: () => null }));
 vi.mock('@/components/router-setup', () => ({
   RemoveFromRouter: () => null,
   SetupBadge: () => null,

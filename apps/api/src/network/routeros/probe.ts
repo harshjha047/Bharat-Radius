@@ -96,7 +96,7 @@ const allow = (ips: readonly string[]) =>
  * ("invalid user name or password"), so no single cause is claimed.
  */
 export function loginHelp(sourceIps: readonly string[] = []): string {
-  return `RouterOS gives the same answer for each of these, so check all: the user name and password saved in the panel; that the user’s group has the api and read policies (System → Users → Groups); and that the user’s Allowed Address (System → Users) is empty or includes this server’s IPs (${allow(sourceIps)}): a user limited to other addresses is refused even with the right password.`;
+  return `RouterOS gives the same answer for each of these, so check all: the user name and password saved in the panel; that the user’s group has the api and read policies (System → Users → Groups); and that the user’s Allowed Address (System → Users) is empty or includes this server’s IPs (${allow(sourceIps)}): a user limited to other addresses is refused even with the right password. The router also refuses a right password after too many recent logins: if all of this is right, wait a minute and try again.`;
 }
 
 /** One reason (and the checklist step) for a probe where nothing logged in. */

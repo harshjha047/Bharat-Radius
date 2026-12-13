@@ -1927,6 +1927,9 @@ export interface paths {
                 configMethod: 'automatic' | 'manual' | 'none';
                 /** @enum {string} */
                 manualVerification: 'none' | 'checking' | 'verified' | 'failed';
+                /** @enum {string} */
+                oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                apiUnencrypted: boolean;
                 routerOsBuild: string | null;
                 monitorPorts: {
                   interface: string;
@@ -2060,6 +2063,9 @@ export interface paths {
               configMethod: 'automatic' | 'manual' | 'none';
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
+              /** @enum {string} */
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2179,6 +2185,9 @@ export interface paths {
               configMethod: 'automatic' | 'manual' | 'none';
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
+              /** @enum {string} */
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -2357,6 +2366,9 @@ export interface paths {
               configMethod: 'automatic' | 'manual' | 'none';
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
+              /** @enum {string} */
+              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
                 interface: string;
@@ -9674,6 +9686,7 @@ export interface paths {
               radiusId: number | null;
               showUpdates: boolean;
               routerApiNetworks: string[];
+              requireEncryptedRouterApi: boolean;
               updatedAt: string;
             };
           };
@@ -9739,6 +9752,7 @@ export interface paths {
             };
             showUpdates?: boolean;
             routerApiNetworks?: string[];
+            requireEncryptedRouterApi?: boolean;
           };
         };
       };
@@ -9782,6 +9796,7 @@ export interface paths {
               radiusId: number | null;
               showUpdates: boolean;
               routerApiNetworks: string[];
+              requireEncryptedRouterApi: boolean;
               updatedAt: string;
             };
           };
@@ -9867,6 +9882,7 @@ export interface paths {
                 radiusId: number | null;
                 showUpdates: boolean;
                 routerApiNetworks: string[];
+                requireEncryptedRouterApi: boolean;
                 updatedAt: string;
               }[];
               nextCursor: string | null;
@@ -9973,6 +9989,7 @@ export interface paths {
               radiusId: number | null;
               showUpdates: boolean;
               routerApiNetworks: string[];
+              requireEncryptedRouterApi: boolean;
               updatedAt: string;
             };
           };
@@ -10059,6 +10076,7 @@ export interface paths {
               radiusId: number | null;
               showUpdates: boolean;
               routerApiNetworks: string[];
+              requireEncryptedRouterApi: boolean;
               updatedAt: string;
             };
           };
@@ -10126,6 +10144,7 @@ export interface paths {
             };
             showUpdates?: boolean;
             routerApiNetworks?: string[];
+            requireEncryptedRouterApi?: boolean;
             /** @enum {string} */
             status?: 'active' | 'suspended';
             domain?: string | null;
@@ -10172,6 +10191,7 @@ export interface paths {
               radiusId: number | null;
               showUpdates: boolean;
               routerApiNetworks: string[];
+              requireEncryptedRouterApi: boolean;
               updatedAt: string;
             };
           };
@@ -12139,6 +12159,8 @@ export interface paths {
               } | null;
               manual: {
                 /** @enum {string} */
+                source: 'admin' | 'api-push';
+                /** @enum {string} */
                 state: 'checking' | 'verified' | 'failed';
                 /** @enum {string} */
                 method: 'automatic' | 'manual' | 'none';
@@ -12159,6 +12181,46 @@ export interface paths {
                   security: string;
                 } | null;
                 routerOs: string | null;
+              } | null;
+              push: {
+                id: string;
+                /** @enum {string} */
+                state: 'configured' | 'failed';
+                at: string;
+                username: string;
+                routerOs: string | null;
+                transport: {
+                  port: number;
+                  tls: boolean;
+                  security: string;
+                } | null;
+                tlsTried: {
+                  port: number;
+                  kind: string;
+                } | null;
+                plainUsed: boolean;
+                attempts: {
+                  port: number;
+                  tls: boolean;
+                  kind: string;
+                }[];
+                steps: {
+                  key: string;
+                  changed: boolean;
+                  note: string | null;
+                }[];
+                failedStep: string | null;
+                message: string;
+                warnings: string[];
+                confirm: {
+                  /** @enum {string} */
+                  state: 'scheduled' | 'running' | 'ok' | 'failed';
+                  at: string | null;
+                  message: string | null;
+                } | null;
+                /** @enum {string} */
+                outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                operational: boolean;
               } | null;
               coa: {
                 /** @enum {string} */
@@ -12326,6 +12388,8 @@ export interface paths {
           content: {
             'application/json': {
               /** @enum {string} */
+              source: 'admin' | 'api-push';
+              /** @enum {string} */
               state: 'checking' | 'verified' | 'failed';
               /** @enum {string} */
               method: 'automatic' | 'manual' | 'none';
@@ -12422,6 +12486,107 @@ export interface paths {
                 tls: boolean;
               };
               warnings: string[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/setup/push': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            username: string;
+            password: string;
+            port?: number;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              /** @enum {string} */
+              state: 'configured' | 'failed';
+              at: string;
+              username: string;
+              routerOs: string | null;
+              transport: {
+                port: number;
+                tls: boolean;
+                security: string;
+              } | null;
+              tlsTried: {
+                port: number;
+                kind: string;
+              } | null;
+              plainUsed: boolean;
+              attempts: {
+                port: number;
+                tls: boolean;
+                kind: string;
+              }[];
+              steps: {
+                key: string;
+                changed: boolean;
+                note: string | null;
+              }[];
+              failedStep: string | null;
+              message: string;
+              warnings: string[];
+              confirm: {
+                /** @enum {string} */
+                state: 'scheduled' | 'running' | 'ok' | 'failed';
+                at: string | null;
+                message: string | null;
+              } | null;
+              /** @enum {string} */
+              outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              operational: boolean;
             };
           };
         };

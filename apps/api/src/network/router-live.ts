@@ -195,6 +195,14 @@ export function rttMs(v: string | undefined): number | null {
   return any ? Math.round(ms * 100) / 100 : null;
 }
 
+/** Once an encrypted login worked on this router (apiTlsSince), only TLS transports are tried (F4 candidates). */
+export function sticky(
+  n: Pick<NasDeviceDoc, 'apiTlsSince'>,
+  preferred?: { port: number; tls: boolean },
+): { port: number; tls: boolean } | undefined {
+  return n.apiTlsSince && preferred ? { ...preferred, tls: true } : preferred;
+}
+
 export function routerError(e: unknown, apiSourceIps: readonly string[] = []): AppError {
   if (e instanceof RouterOsError) {
     const status =
@@ -354,9 +362,11 @@ export class RouterLiveService implements OnModuleDestroy {
       ...(h.ok && h.tls !== undefined ? { tls: h.tls, pinned: h.tls && !!h.pinned } : {}),
       ...(h.ok && h.port ? { port: h.port } : {}),
     };
+    // An encrypted login worked: remembered (first time only), so the plain api is never used again (no downgrade).
+    const tlsSeen = h.ok && h.tls ? { $min: { apiTlsSince: new Date(now) } } : {};
     return this.nasDevices
       .raw()
-      .updateOne({ _id: id }, { $set: { apiHealth } })
+      .updateOne({ _id: id }, { $set: { apiHealth }, ...tlsSeen })
       .then(
         () => undefined,
         () => {
@@ -378,7 +388,7 @@ export class RouterLiveService implements OnModuleDestroy {
     host?: string,
   ) {
     const ip = await this.destination(n, host ?? n.api?.host ?? n.ip);
-    const r = await probe(ip, username, password, withPin(candidates(preferred), this.pinFor(n)));
+    const r = await probe(ip, username, password, withPin(candidates(sticky(n, preferred)), this.pinFor(n)));
     r.ok?.conn.close();
     const diag = r.ok ? null : diagnose(r.attempts, this.config.radiusTarget.apiSourceIps, username);
     return {
@@ -407,7 +417,7 @@ export class RouterLiveService implements OnModuleDestroy {
     commands: string[][],
   ) {
     const ip = await this.destination(n);
-    const r = await probe(ip, username, password, withPin(candidates(preferred), this.pinFor(n)));
+    const r = await probe(ip, username, password, withPin(candidates(sticky(n, preferred)), this.pinFor(n)));
     const reads: (Record<string, string>[] | null)[] = [];
     if (r.ok) {
       for (const words of commands)
@@ -513,6 +523,12 @@ export class RouterLiveService implements OnModuleDestroy {
     if (!b.password && !cur.api?.password) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter the API password');
     }
+    if (b.enabled && !b.tls && !b.auto && cur.apiTlsSince)
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'This router answered encrypted (api-ssl) before, so the panel does not use the unencrypted api for it. Keep api-ssl on.',
+      );
     const password = b.password ?? this.crypto.decrypt(cur.api!.password, aad(id));
     const host = b.host ?? cur.ip;
     // A destination the panel may not reach is refused before it is saved (F7).
@@ -525,7 +541,8 @@ export class RouterLiveService implements OnModuleDestroy {
       enabled: b.enabled,
       ...(b.host ? { host: b.host } : {}),
       port: check?.ok ? check.port! : b.port,
-      tls: check?.ok ? check.tls! : b.tls,
+      // Never saved as plain once an encrypted login worked (auto mode only tried TLS then).
+      tls: check?.ok ? check.tls! : b.tls || !!cur.apiTlsSince,
       username: b.username,
       password: b.password ? this.crypto.encrypt(b.password, aad(id)) : cur.api!.password,
     };

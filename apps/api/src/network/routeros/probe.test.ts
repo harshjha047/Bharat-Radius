@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RouterOsConnection, RouterOsError, type RouterOsTarget } from './client.js';
-import { candidates, diagnose, probe, stepOf, type Attempt } from './probe.js';
+import { candidates, diagnose, loginHelp, probe, stepOf, type Attempt } from './probe.js';
 
 const closers: (() => void)[] = [];
 afterEach(() => closers.splice(0).forEach((c) => c()));
@@ -133,5 +133,16 @@ describe('API transport probe', () => {
     expect(r.ok).toBeNull();
     expect(r.attempts[0]!.kind).toBe('portClosed');
     expect(['refused', 'tls']).toContain(r.attempts[1]!.kind);
+  });
+});
+
+describe('login refused', () => {
+  it('also names the login throttle (RouterOS 7 refuses a right password after too many recent logins)', () => {
+    expect(loginHelp(['192.0.2.10'])).toContain(
+      'The router also refuses a right password after too many recent logins: if all of this is right, wait a minute and try again.',
+    );
+    expect(
+      diagnose([{ port: 8729, tls: true, kind: 'login', message: 'x' }], ['192.0.2.10'], 'eng').message,
+    ).toMatch(/too many recent logins: if all of this is right, wait a minute/);
   });
 });
