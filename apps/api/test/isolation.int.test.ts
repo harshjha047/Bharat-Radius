@@ -41,6 +41,7 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/nas/:id/setup/verify': 'nasA',
   '/api/v1/nas/:id/setup/manual-verify': 'nasA',
   '/api/v1/nas/:id/setup/guided': 'nasA',
+  '/api/v1/nas/:id/setup/push': 'nasA',
   '/api/v1/nas/:id/setup/cancel': 'nasA',
   '/api/v1/nas/:id/setup/remove-script': 'nasA',
   '/api/v1/nas/:id/live/info': 'nasA',
@@ -142,6 +143,7 @@ const NOT_RECORD_ROUTES = new Set([
 const BODIES: Record<string, unknown> = {
   'PUT /api/v1/nas/:id/api': { enabled: true, username: 'api', password: 'x' },
   'POST /api/v1/nas/:id/setup': {},
+  'POST /api/v1/nas/:id/setup/push': { username: 'tenant-b', password: 'not-a-real-pw' },
   'POST /api/v1/nas/:id/pools': { name: 'b-pool', cidr: '10.99.0.0/24' },
   'PATCH /api/v1/ip-pools/:id': { name: 'changed-by-b' },
   'PUT /api/v1/resellers/:id/router-enroll': { enabled: true },
