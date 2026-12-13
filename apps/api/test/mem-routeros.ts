@@ -25,7 +25,7 @@ export class MemRouter {
   /** Every API login attempt on a served socket, by user name (RouterOS 7 throttles rapid logins). */
   readonly logins: string[] = [];
   /** Tests: refuse a command with this trap text (null = run it). */
-  trapOn: ((words: string[]) => string | null) | null = null;
+  trapOn: ((words: string[], user: string) => string | null) | null = null;
   private next = 1;
 
   constructor(opts: { version?: string | undefined; identity?: string | undefined } = {}) {
@@ -91,7 +91,7 @@ export class MemRouter {
 
   private apply(name: string, words: string[]): RouterOsReply {
     const trap = (m: string) => new RouterOsError('trap', m);
-    const forced = this.trapOn?.(words);
+    const forced = this.trapOn?.(words, name);
     if (forced) throw trap(forced);
     const cmd = words[0]!;
     const i = cmd.lastIndexOf('/');

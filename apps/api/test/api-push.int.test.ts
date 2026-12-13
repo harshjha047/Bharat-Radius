@@ -212,6 +212,44 @@ describe('one-click setup (API push)', () => {
     expect((await status(id)).push).toMatchObject({ outcome: 'operational', operational: true });
   });
 
+  it.each([
+    ['/radius/print', 'radius', 'Could not read /radius.'],
+    ['/ppp/aaa/print', 'ppp-aaa', 'Could not read /ppp aaa.'],
+    ['/radius/incoming/print', 'coa-config', 'Could not read /radius incoming.'],
+  ])(
+    'a failed read (%s) on the panel user’s shared connection fails Verify and never passes it',
+    async (cmd, key, detail) => {
+      const { r, port, id } = await router();
+      // Refused only in the panel user's first session: the push's check, whose reads Verify uses.
+      r.trapOn = (w, user) =>
+        user === 'isp-radius-api' && r.logins.filter((u) => u === user).length === 1 && w[0] === cmd
+          ? 'not enough permissions (9)'
+          : null;
+      const before = (await doc(id))!.coaProbe;
+      const res = await push(admin, id, { username: ENGINEER, password: ENGINEER_PW, port });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      let st = await status(id);
+      expect(st.manual).toMatchObject({ source: 'api-push', state: 'failed' });
+      expect(st.manual.checks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key, state: 'fail', detail }),
+          expect.objectContaining({ key: 'coa', state: 'skip' }),
+        ]),
+      );
+      // No test CoA was queued for a failed readback.
+      expect((await doc(id))!.coaProbe).toEqual(before);
+      expect(st.push).toMatchObject({ outcome: 'failed', operational: false });
+      // The second readback (a new session, reads fine) cannot turn it operational.
+      r.trapOn = null;
+      await col().updateOne({ _id: new ObjectId(id) }, { $set: { 'apiPush.confirm.nextAt': new Date() } });
+      await svc().runPushConfirms();
+      st = await status(id);
+      expect(st.push.confirm.state).toBe('ok');
+      expect(st.push).toMatchObject({ outcome: 'failed', operational: false });
+      expect(st.manual.state).toBe('failed');
+    },
+  );
+
   it('wrong password: 424 with the login text, audited, counted; the limit stops the next try before connecting', async () => {
     const { r, port, id } = await router();
     const bad = await push(admin, id, { username: ENGINEER, password: 'Wrong-Canary-Pw-1', port });
