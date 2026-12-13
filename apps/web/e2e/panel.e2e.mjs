@@ -126,6 +126,13 @@ step('create a plan', async () => {
 step('add a router; the one-line setup opens with the filled-in command', async () => {
   await (await sidebarLink('Routers')).click();
   await page.getByRole('button', { name: 'Add router' }).click();
+  // Add router opens the one-click form: name, IP, API user and password; the port only under More.
+  await page.getByRole('heading', { name: 'Add a MikroTik router' }).waitFor();
+  for (const id of ['#o-name', '#o-ip', '#o-user', '#o-pw']) await page.locator(id).waitFor();
+  assert.equal(await page.locator('#o-pw').getAttribute('type'), 'password');
+  assert.equal(await page.locator('#o-port').isVisible(), false);
+  // The full form (other vendors, or a router set up by the one-line install) is one click away.
+  await page.getByRole('button', { name: 'Other vendor, or add without connecting' }).click();
   await page.fill('#n-name', 'E2E POP-1');
   await page.fill('#n-ip', '198.51.100.7');
   await page.getByRole('button', { name: 'Add router', exact: true }).last().click();
