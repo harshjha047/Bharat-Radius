@@ -349,7 +349,7 @@ export function pushMessage(
           : '';
       const login = of('login');
       if (login)
-        return `The router refused user "${o.username}" on port ${login.port}. Check the password, that the user’s group has api, read, write and policy rights, and that its Allowed Address includes ${panel}. RouterOS gives the same answer for all three.`;
+        return `The router refused user "${o.username}" on port ${login.port}. Check the password, that the user’s group has api, read, write and policy rights, and that its Allowed Address includes ${panel}. RouterOS gives the same answer for all three, and also when it saw too many recent logins: if all three are right, wait a minute and submit again.`;
       const refused = of('refused');
       if (refused)
         return `Port ${refused.port} dropped the panel before login: add ${panel} to IP → Services → ${svc(refused.tls)} → Available From (keep the entries already there).${tlsOnly}`;

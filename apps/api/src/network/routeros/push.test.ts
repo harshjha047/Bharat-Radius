@@ -328,6 +328,9 @@ describe('API push: messages for the engineer', () => {
     pushMessage(new PushError('transport', 'x', { attempts }), { ...msgOpts, ...o });
 
   it('wrong password, IP not allowed, service off, port closed, firewall drop, slow, TLS-only', () => {
+    expect(t([at('login', 8729, true, true)])).toContain(
+      'and also when it saw too many recent logins: if all three are right, wait a minute and submit again.',
+    );
     expect(t([at('login', 8729, true, true)])).toMatch(
       /refused user "noc-eng" on port 8729.*198\.51\.100\.9\/32/,
     );

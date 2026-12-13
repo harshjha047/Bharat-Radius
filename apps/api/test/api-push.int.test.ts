@@ -127,6 +127,9 @@ describe('one-click setup (API push)', () => {
     expect(audited).toContain('"routerOs":"6.49.20 (long-term)"');
     expect(audited).toMatch(/"tlsTried":\{"port":\d+,"kind":"(tls|timeout|refused|closed)"\}/);
 
+    // Logins: the engineer once, then the panel's user once (its check also did Verify's reads; plain fallback adds a
+    // TLS handshake, not a login).
+    expect(r.logins).toEqual([ENGINEER, 'isp-radius-api']);
     // Verification ran right away over the panel's user; the router answers the test CoA (workers are not running).
     let st = await status(id);
     expect(st.manual).toMatchObject({ source: 'api-push', state: 'checking' });
@@ -146,6 +149,8 @@ describe('one-click setup (API push)', () => {
     expect(r.calls.filter((c) => c.user === ENGINEER)).toHaveLength(engineerCalls);
     st = await status(id);
     expect(st.push).toMatchObject({ operational: true, confirm: { state: 'ok' } });
+    // The second readback is the third and last login of the setup.
+    expect(r.logins).toEqual([ENGINEER, 'isp-radius-api', 'isp-radius-api']);
   });
 
   it('resubmit is idempotent; the panel password stays the same', async () => {

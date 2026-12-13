@@ -22,6 +22,8 @@ export class MemRouter {
   readonly tables = new Map<string, Row[]>();
   /** Every command sent, by user (login words are not recorded: they carry the password). */
   readonly calls: { user: string; words: string[] }[] = [];
+  /** Every API login attempt on a served socket, by user name (RouterOS 7 throttles rapid logins). */
+  readonly logins: string[] = [];
   /** Tests: refuse a command with this trap text (null = run it). */
   trapOn: ((words: string[]) => string | null) | null = null;
   private next = 1;
@@ -177,6 +179,7 @@ export class MemRouter {
           const words = s.filter((w) => w !== tag);
           const arg = (k: string) => words.find((w) => w.startsWith(`=${k}=`))?.slice(k.length + 2) ?? '';
           if (words[0] === '/login') {
+            this.logins.push(arg('name'));
             try {
               this.login(arg('name'), arg('password'));
               who = arg('name');

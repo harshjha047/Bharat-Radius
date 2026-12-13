@@ -263,8 +263,13 @@ panel logs in once with that login, which lives in the request only: it is never
   encrypted" (`requireEncryptedRouterApi`), when TLS ever worked on the router (`apiTlsSince`, set on the first
   encrypted login and never cleared), when the saved login uses TLS, or when a setup certificate is pinned. The
   status and the audit entry record the RouterOS version, the transport, that TLS was tried and the error kind it
-  ended with, and that plain was then used. Plain shows a red "unencrypted" warning: delete or disable the temporary
-  admin API user and turn on api-ssl.
+  ended with, and that plain was then used.
+- **Unencrypted warning.** When plain was used, the engineer's admin password and the router data crossed the network
+  unencrypted. The panel shows a red "Unencrypted API" badge (router page and router list) with the advice below; turn
+  on api-ssl with a certificate. A router where TLS worked once is never set up over plain again.
+- **Delete the temporary admin user.** The panel never keeps the engineer's login and works only with its own
+  address-limited `isp-radius-api` user, so once the router shows Operational, delete (or disable) the API user the
+  engineer made for the setup. Do it at once when the push used the unencrypted api.
 - **What it changes.** The guided-setup changes as API commands (same on v6 and v7): RADIUS entry
   (`isp-radius primary a=<push id>`), PPP AAA, CoA listener, CoA firewall rules, group and user `isp-radius-api`
   (address-limited to `ROUTER_API_SOURCE_IPS`). API services and API firewall rules are not touched. An operator's own
@@ -276,12 +281,19 @@ panel logs in once with that login, which lives in the request only: it is never
   (readback and test CoA) and a second readback ~60 s later over the panel's user (mark: the RADIUS entry's
   `a=<push id>`). Operational = configured, verified and confirmed.
 - **Limits** (`ROUTER_PUSH_PER_HOUR`, default 20 per ISP per hour; `ROUTER_PUSH_LOGIN_FAILS`, default 5 failed logins
-  per router IP per 15 minutes); one push per router at a time; 45 s for the whole push. `ROUTER_API_SOURCE_IPS` must
-  be set (the push refuses otherwise).
+  per ISP and router IP per 15 minutes); one push per router at a time; 45 s for the whole push.
+  `ROUTER_API_SOURCE_IPS` must be set (the push refuses otherwise).
+- **RouterOS login throttle.** RouterOS 7 (seen on 7.25.3 in the lab) refuses even the right password, on SSH and the
+  API alike, after many logins from one address in a few seconds (about 26 in under 10 s), and accepts it again after a
+  short pause. A push makes 3 logins: the engineer's, the panel user's check (which also does Verify's reads), and the
+  second readback a minute later. If "refused user" appears right after a lot of Winbox / SSH / API activity and the
+  password, rights and Allowed Address are right, wait a minute and submit again (the message says so); each such
+  refusal counts toward the failed-login limit.
 - **HA standby panel.** The router accepts the panel's user only from `ROUTER_API_SOURCE_IPS`, and only the addresses
-  the engineer allowed on the router's API service ("Available From") and firewall get through. List the HA standby
-  panel's outbound address in `ROUTER_API_SOURCE_IPS` and have the engineer allow it on the router's API service list
-  too, or the standby cannot reach routers after a failover.
+  the engineer allowed on the router's API service ("Available From", IP → Services → api-ssl / api) and firewall get
+  through. List the HA standby panel's outbound address in `ROUTER_API_SOURCE_IPS`, and have the engineer add it to
+  the router's API allowed list (Available From) and firewall next to the active panel's address, or the standby
+  cannot reach routers after a failover.
 
 ## API connection timeouts and errors
 

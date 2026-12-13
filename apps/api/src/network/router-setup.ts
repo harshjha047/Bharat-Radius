@@ -226,6 +226,20 @@ const pushView = z.object({
   /** Configured, verified (readback and test CoA) and confirmed by the second readback. */
   operational: z.boolean(),
 });
+/** What Verify reads (never the RADIUS secret): also read by the push over the panel user's check connection. */
+const MANUAL_READS = [
+  ['/radius/print', '=.proplist=address,service,authentication-port,accounting-port,disabled'],
+  ['/ppp/aaa/print'],
+  ['/radius/incoming/print'],
+  ['/system/resource/print', '=.proplist=version'],
+];
+/** Verify's readback when the caller already logged in as the saved user and read MANUAL_READS (one login less). */
+type VerifyReads = {
+  port: number;
+  tls: boolean;
+  pinned: boolean;
+  reads: (Record<string, string>[] | null)[];
+};
 const PUSH_BUDGET_MS = 45_000;
 const PUSH_LOCK_MS = 2 * 60_000;
 const PUSH_CONFIRM_MS = 60_000;
@@ -2215,6 +2229,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     ctx: AuthContext,
     id: ObjectId,
     source?: 'api-push',
+    pre?: VerifyReads,
   ): Promise<z.output<typeof manualView>> {
     const n0 = await this.nas.doc(ctx, id, 'manage');
     if ((n0.vendor ?? 'mikrotik') !== 'mikrotik')
@@ -2271,12 +2286,18 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
     const pw = this.crypto.decrypt(login.password, apiAad(n._id));
     // Read-only, and without the secret column (never read, logged or stored). Plain only when saved / consented so.
-    const c = await this.live.checkAndRead(n, login.username, pw, login.transport, [
-      ['/radius/print', '=.proplist=address,service,authentication-port,accounting-port,disabled'],
-      ['/ppp/aaa/print'],
-      ['/radius/incoming/print'],
-      ['/system/resource/print', '=.proplist=version'],
-    ]);
+    const c = pre
+      ? {
+          ok: true,
+          port: pre.port,
+          tls: pre.tls,
+          pinned: pre.pinned,
+          step: null,
+          kind: null,
+          message: '',
+          reads: pre.reads,
+        }
+      : await this.live.checkAndRead(n, login.username, pw, login.transport, MANUAL_READS);
     await this.live.noteHealth(
       n._id,
       c.ok
@@ -2614,19 +2635,30 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       conn.close();
     }
 
-    // The panel's own user must log in from here before it replaces any saved login.
+    // The panel's own user must log in from here before it replaces any saved login. The same session reads what
+    // Verify needs, so Verify does not log in again (one login less: RouterOS 7 throttles rapid logins).
     let own: RouterOsError | null = null;
+    const pinned = !!(tls && pin && pin.port === port);
+    let verifyReads: VerifyReads | undefined;
     try {
-      (
-        await RouterOsConnection.open({
-          host,
-          port,
-          tls,
-          username: API_USER,
-          password: apiPassword,
-          ...(tls && pin && pin.port === port ? { pin: pin.fingerprint } : {}),
-        })
-      ).close();
+      const c = await RouterOsConnection.open({
+        host,
+        port,
+        tls,
+        username: API_USER,
+        password: apiPassword,
+        ...(pinned ? { pin: pin!.fingerprint } : {}),
+      });
+      const reads: VerifyReads['reads'] = [];
+      for (const words of MANUAL_READS)
+        reads.push(
+          await c.run(words, 10_000).then(
+            (x) => x.re,
+            () => null,
+          ),
+        );
+      c.close();
+      verifyReads = { port, tls, pinned, reads };
     } catch (e) {
       if (!(e instanceof RouterOsError)) throw e;
       own = e;
@@ -2709,7 +2741,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     });
     // First readback and test CoA (Verify): its result decides Operational together with the second readback.
     let verifyNote: string | null = null;
-    await this.manualVerify(ctx, n._id, 'api-push').catch((e: unknown) => {
+    await this.manualVerify(ctx, n._id, 'api-push', verifyReads).catch((e: unknown) => {
       verifyNote =
         e instanceof AppError && e.status === 429 ? null : e instanceof Error ? e.message : String(e);
     });
