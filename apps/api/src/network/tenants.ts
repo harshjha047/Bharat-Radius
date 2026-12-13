@@ -69,6 +69,8 @@ const ownFields = {
     )
     .max(50)
     .optional(),
+  /** One-click onboarding never falls back to the unencrypted router API. */
+  requireEncryptedRouterApi: z.boolean().optional(),
 };
 const nonEmpty = (b: object) => Object.keys(b).length > 0;
 const ownUpdate = z.object(ownFields).refine(nonEmpty, 'nothing to change');
@@ -113,6 +115,7 @@ const tenantView = z.object({
   radiusId: z.number().nullable(),
   showUpdates: z.boolean(),
   routerApiNetworks: z.array(z.string()),
+  requireEncryptedRouterApi: z.boolean(),
   updatedAt: z.string(),
 });
 
@@ -131,6 +134,7 @@ const toView = (t: TenantDoc & { radiusId?: number }): z.output<typeof tenantVie
   radiusId: t.radiusId ?? null,
   showUpdates: t.ui?.showUpdates === true,
   routerApiNetworks: t.routerApiNetworks ?? [],
+  requireEncryptedRouterApi: t.requireEncryptedRouterApi === true,
   updatedAt: t.updatedAt.toISOString(),
 });
 
@@ -225,6 +229,8 @@ export class TenantsService {
     if (b.showUpdates !== undefined) set['ui.showUpdates'] = b.showUpdates;
     if ('routerApiNetworks' in b && b.routerApiNetworks !== undefined)
       set.routerApiNetworks = [...new Set(b.routerApiNetworks)];
+    if ('requireEncryptedRouterApi' in b && b.requireEncryptedRouterApi !== undefined)
+      set.requireEncryptedRouterApi = b.requireEncryptedRouterApi;
 
     const updated = await this.outbox.tx(async (session) => {
       const u = await this.col(ctx).findOneAndUpdate(

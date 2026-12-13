@@ -9,9 +9,12 @@ import {
   connectForPush,
   mustUseTls,
   parseRouterOs,
+  pushMessage,
   pushSetup,
   PushError,
+  safeText,
   supportedMajor,
+  type PushAttempt,
   type PushConn,
   type PushParams,
 } from './push.js';
@@ -47,6 +50,12 @@ function router(opts: { version?: string; group?: string } = {}) {
   r.add('/ip/firewall/filter', { chain: 'input', action: 'drop', comment: 'operator: drop rest' });
   return r;
 }
+const msgOpts = {
+  username: ENGINEER,
+  panelIps: ['198.51.100.9'],
+  requireTls: false,
+  port: undefined as number | undefined,
+};
 const writes = (r: MemRouter) => r.calls.filter((c) => !c.words[0]!.endsWith('/print'));
 const fwComments = (r: MemRouter) => r.t('/ip/firewall/filter').map((x) => x.comment);
 
@@ -76,8 +85,8 @@ describe('API push: the setup commands', () => {
         comment: 'isp-radius primary a=a1b2c3d4',
       }),
     ]);
-    expect(r.t('/ppp/aaa')[0]).toEqual({ 'use-radius': 'yes', accounting: 'yes', 'interim-update': '5m' });
-    expect(r.t('/radius/incoming')[0]).toEqual({ accept: 'yes', port: '3799' });
+    expect(r.t('/ppp/aaa')[0]).toEqual({ 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' });
+    expect(r.t('/radius/incoming')[0]).toEqual({ accept: 'true', port: '3799' });
     expect(fwComments(r)).toEqual([
       'isp-radius: CoA from RADIUS a=a1b2c3d4',
       'isp-radius: CoA from others',
@@ -227,32 +236,129 @@ describe('API push: stops before any write', () => {
   });
 });
 
-describe('API push: a refused command mid-way', () => {
-  it('names the step; a resubmit after the fix completes without duplicates', async () => {
+describe('API push: unreadable rights stop before any write', () => {
+  it.each([
+    [
+      'the engineer’s user cannot be read',
+      (w: string[]) => w[0] === '/user/print' && w[1] === `?name=${ENGINEER}`,
+    ],
+    [
+      'the engineer’s group cannot be read',
+      (w: string[]) => w[0] === '/user/group/print' && w[1] === '?name=full',
+    ],
+  ])('%s', async (_, hide) => {
     const r = router();
-    // A group without policy whose rights preflight cannot read: the router itself refuses /user/group/add.
-    r.t('/user').find((u) => u.name === ENGINEER)!.group = 'limited';
-    r.add('/user/group', { name: 'limited', policy: 'api,read,write,test' });
     const conn = r.as(ENGINEER);
     const hidden: PushConn = {
       run: (w) =>
-        w[0] === '/user/group/print' && w[1] === '?name=limited'
-          ? Promise.resolve({ re: [], done: {} })
-          : conn.run(w),
+        hide(w) ? Promise.reject(new RouterOsError('trap', 'not enough permissions (9)')) : conn.run(w),
       close: () => {},
     };
     const e = (await pushSetup(hidden, params()).catch((x: unknown) => x)) as PushError;
-    expect(e).toBeInstanceOf(PushError);
-    expect(e).toMatchObject({
-      code: 'trap',
-      message: 'not enough permissions (9)',
-      detail: { step: 'api-group' },
-    });
-    r.t('/user').find((u) => u.name === ENGINEER)!.group = 'full';
+    expect(e).toMatchObject({ code: 'rights-unreadable' });
+    expect(writes(r)).toEqual([]);
+    expect(pushMessage(e, msgOpts)).toMatch(/could not read your user’s rights.*changed nothing/);
+  });
+
+  it('a group listed without its policy is unreadable too; a lost connection stays a connection error', async () => {
+    const r = router();
+    const conn = r.as(ENGINEER);
+    const noPolicy: PushConn = {
+      run: (w) =>
+        w[0] === '/user/group/print' && w[1] === '?name=full'
+          ? Promise.resolve({ re: [{}], done: {} })
+          : conn.run(w),
+      close: () => {},
+    };
+    expect(await pushSetup(noPolicy, params()).catch((x: unknown) => (x as PushError).code)).toBe(
+      'rights-unreadable',
+    );
+    const lost: PushConn = {
+      run: (w) =>
+        w[0] === '/user/print'
+          ? Promise.reject(new RouterOsError('closed', 'Router closed the API connection'))
+          : conn.run(w),
+      close: () => {},
+    };
+    const e = await pushSetup(lost, params()).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(RouterOsError);
+    expect(writes(r)).toEqual([]);
+  });
+});
+
+describe('API push: a refused command mid-way', () => {
+  it('names the step, never echoes words, secrets or passwords; a resubmit completes without duplicates', async () => {
+    const r = router();
+    const conn = r.as(ENGINEER);
+    // A trap that echoes what it was given (some RouterOS versions do).
+    const echo = `failure: =interim-update=5m fake-radius-secret ${PANEL_PW} ${ENGINEER_PW} bad\x07value`;
+    const refusing: PushConn = {
+      run: (w) => (w[0] === '/ppp/aaa/set' ? Promise.reject(new RouterOsError('trap', echo)) : conn.run(w)),
+      close: () => {},
+    };
+    const e = (await pushSetup(refusing, params()).catch((x: unknown) => x)) as PushError;
+    expect(e).toMatchObject({ code: 'trap', detail: { step: 'ppp-aaa' } });
+    // The engineer's password is redacted by the caller (it never reaches pushSetup).
+    const shown = pushMessage(new PushError('trap', safeText(e.message, [ENGINEER_PW]), e.detail), msgOpts);
+    for (const bad of ['fake-radius-secret', PANEL_PW, ENGINEER_PW, '=interim-update=', '\x07'])
+      expect(shown).not.toContain(bad);
+    expect(shown).toContain('step “ppp-aaa”');
+    expect(r.t('/radius')).toHaveLength(1);
     await pushSetup(r.as(ENGINEER), params({ attemptId: 'f00dfeed' }));
     expect(r.t('/radius')).toHaveLength(1);
     expect(r.t('/ip/firewall/filter')).toHaveLength(4);
     expect(r.t('/user').filter((u) => u.name === 'isp-radius-api')).toHaveLength(1);
+  });
+
+  it('safeText: secrets, API words and control characters out; capped', () => {
+    expect(safeText('no =secret=abc here s3cr3t\r\n', ['s3cr3t'])).toBe('no [redacted] here [redacted]  ');
+    expect(safeText('x'.repeat(500), [])).toHaveLength(200);
+    expect(safeText('a', ['', 'a'])).toBe('[redacted]');
+  });
+});
+
+describe('API push: messages for the engineer', () => {
+  const at = (kind: PushAttempt['kind'], port = 8729, tls = true, tlsUp = false): PushAttempt => ({
+    port,
+    tls,
+    kind,
+    tlsUp,
+  });
+  const t = (attempts: PushAttempt[], o: Partial<typeof msgOpts> = {}) =>
+    pushMessage(new PushError('transport', 'x', { attempts }), { ...msgOpts, ...o });
+
+  it('wrong password, IP not allowed, service off, port closed, firewall drop, slow, TLS-only', () => {
+    expect(t([at('login', 8729, true, true)])).toMatch(
+      /refused user "noc-eng" on port 8729.*198\.51\.100\.9\/32/,
+    );
+    expect(t([at('portClosed'), at('refused', 8728, false)])).toMatch(
+      /Port 8728 dropped.*IP → Services → api → Available From/,
+    );
+    expect(t([at('portClosed'), at('portClosed', 8728, false)])).toBe(
+      'Nothing listens on 8729 or 8728: turn on IP → Services → api-ssl or api.',
+    );
+    expect(t([at('portClosed', 2001), at('portClosed', 2001, false)], { port: 2001 })).toBe(
+      'Nothing listens on port 2001 (encrypted or plain). Check the port under More.',
+    );
+    expect(t([at('offline'), at('offline', 8728, false)])).toMatch(
+      /No answer on port 8729 or 8728: allow 198\.51\.100\.9\/32/,
+    );
+    expect(t([at('timeout', 8729, true, true)])).toMatch(/did not finish the login in time/);
+    expect(t([at('portClosed')], { requireTls: true })).toMatch(/did not try the unencrypted api/);
+  });
+
+  it('version, rights, own and foreign users', () => {
+    const m = (e: PushError) => pushMessage(e, msgOpts);
+    expect(m(new PushError('version', 'older than 6.43', { routerOs: '6.40.8' }))).toBe(
+      'RouterOS 6.40.8 is older than 6.43 and not supported. Upgrade to 6.49 long-term or v7, then submit again.',
+    );
+    expect(m(new PushError('version', 'not supported', { routerOs: '' }))).toMatch(/version unknown/);
+    expect(m(new PushError('rights', 'x', { missing: ['write', 'policy'] }))).toMatch(
+      /lacks the write, policy rights/,
+    );
+    expect(m(new PushError('own-user', 'x'))).toMatch(/panel’s own read-only user/);
+    expect(m(new PushError('foreign-user', 'x'))).toMatch(/not made by the panel.*Nothing was changed/);
+    expect(m(new PushError('budget', 'x'))).toMatch(/not duplicated/);
   });
 });
 

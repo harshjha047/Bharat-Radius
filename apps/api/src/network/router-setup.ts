@@ -25,14 +25,18 @@ import {
   type NasDeviceDoc,
   type NasDiscovered,
   type NasHealthDoc,
+  type NasApiPush,
   type NasManualConfig,
   type NasSetupOptions,
   type PlanDoc,
   type ResellerDoc,
+  type TenantDoc,
 } from '@isp/db-mongo';
 import { AuditService } from '../audit/audit.js';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
+import { actorOf } from '../auth/context.js';
+import { RateLimiter } from '../auth/rate-limit.js';
 import { CONFIG, type Config } from '../config.js';
 import { AppError, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
@@ -56,7 +60,18 @@ import {
   importCommand,
   LEFTOVER_CLEANUP,
 } from './routeros/setup-script.js';
+import { RouterOsConnection, RouterOsError } from './routeros/client.js';
 import { renderGuidedV6 } from './routeros/guided-v6.js';
+import {
+  connectForPush,
+  mustUseTls,
+  pushMessage,
+  pushSetup,
+  PushError,
+  hasControl,
+  type PushConn,
+  type PushResult,
+} from './routeros/push.js';
 import {
   ATTEMPT_MS,
   COA_PROBE_STALE_MS,
@@ -165,6 +180,52 @@ const guidedBody = z.object({
   /** The router's API service port, when it is not the standard one (8729 api-ssl, 8728 api). */
   apiPort: z.number().int().min(1).max(65535).optional(),
 });
+/** One-click setup: the engineer's API login, used for this request only (never stored, logged or returned). */
+const pushBody = z.object({
+  username: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((u) => !hasControl(u), 'no control characters'),
+  password: z.string().min(1).max(128),
+  /** Optional ("More"): the router's API port; blank = 8729 encrypted, then 8728. */
+  port: z.number().int().min(1).max(65535).optional(),
+});
+const pushView = z.object({
+  id: z.string(),
+  /** configured: every step applied and the panel's own user logged in. */
+  state: z.enum(['configured', 'failed']),
+  at: z.string(),
+  username: z.string(),
+  routerOs: z.string().nullable(),
+  /** The transport the push used (unencrypted is never described as secure). */
+  transport: z.object({ port: z.number(), tls: z.boolean(), security: z.string() }).nullable(),
+  /** TLS was tried first and ended with this error kind (null: TLS worked, or was not reached). */
+  tlsTried: z.object({ port: z.number(), kind: z.string() }).nullable(),
+  /** The unencrypted api was used after TLS failed. */
+  plainUsed: z.boolean(),
+  attempts: z.array(z.object({ port: z.number(), tls: z.boolean(), kind: z.string() })),
+  steps: z.array(z.object({ key: z.string(), changed: z.boolean(), note: z.string().nullable() })),
+  failedStep: z.string().nullable(),
+  message: z.string(),
+  warnings: z.array(z.string()),
+  /** The second readback ~60 s after the push, over the panel's own user. */
+  confirm: z
+    .object({
+      state: z.enum(['scheduled', 'running', 'ok', 'failed']),
+      at: z.string().nullable(),
+      message: z.string().nullable(),
+    })
+    .nullable(),
+  /** Configured, verified (readback and test CoA) and confirmed by the second readback. */
+  operational: z.boolean(),
+});
+const PUSH_BUDGET_MS = 45_000;
+const PUSH_LOCK_MS = 2 * 60_000;
+const PUSH_CONFIRM_MS = 60_000;
+const PUSH_CONFIRM_TRIES = 3;
+const PUSH_FAIL_WINDOW_S = 15 * 60;
+
 const guidedView = z.object({
   steps: z.array(
     z.object({
@@ -181,6 +242,8 @@ const guidedView = z.object({
 });
 
 const manualView = z.object({
+  /** api-push: run by the one-click setup right after it configured the router. */
+  source: z.enum(['admin', 'api-push']),
   /** checking: configuration read back, test CoA not answered yet. */
   state: z.enum(['checking', 'verified', 'failed']),
   method: z.enum(['automatic', 'manual', 'none']),
@@ -279,6 +342,8 @@ const statusView = z.object({
     .nullable(),
   /** The last manual configuration verification (null: never run). */
   manual: manualView.nullable(),
+  /** The last one-click setup (API push) and its confirmation (null: never run). */
+  push: pushView.nullable(),
   /** Connectivity (an authenticated reply) is not the same as a disconnect that worked. */
   coa: z.object({
     connectivity: z.enum(['verified', 'failed', 'unknown']),
@@ -411,6 +476,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(EgressService) private readonly egress: EgressService,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
@@ -1437,10 +1503,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (this.config.NODE_ENV !== 'test')
-      this.timer = setInterval(
-        () => void this.runDue().catch((e: unknown) => this.log.warn({ err: e }, 'auto verify')),
-        AUTO_TICK_MS,
-      );
+      this.timer = setInterval(() => {
+        void this.runDue().catch((e: unknown) => this.log.warn({ err: e }, 'auto verify'));
+        void this.runPushConfirms().catch((e: unknown) => this.log.warn({ err: e }, 'push confirm'));
+      }, AUTO_TICK_MS);
   }
 
   onModuleDestroy() {
@@ -2017,6 +2083,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         (!superseded && (av?.state === 'scheduled' || av?.state === 'running')) ||
         manual?.state === 'checking' ||
         coa.coa.probe === 'queued' ||
+        n.apiPush?.confirm?.state === 'scheduled' ||
+        n.apiPush?.confirm?.state === 'running' ||
         n.radiusId == null,
       completedAt: done0?.toISOString() ?? null,
       attempt,
@@ -2030,6 +2098,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       manual,
+      push: n.apiPush ? this.pushViewOf(n, n.apiPush) : null,
       coa: coa.coa,
       discovered: d
         ? {
@@ -2112,6 +2181,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const state = o.state === 'none' ? 'failed' : o.state;
     const last = state === 'verified' ? m.requestedAt : m.lastVerifiedAt;
     return {
+      source: m.source ?? 'admin',
       state,
       method: configMethod(n.setup, m, state),
       message: o.message || m.message || '',
@@ -2136,7 +2206,11 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
    * services, PPP AAA and CoA settings, then sends a harmless test CoA. Never writes to the router, never changes the
    * saved login, needs no setup attempt. Stops automatic verification of an older attempt so it cannot overwrite this.
    */
-  async manualVerify(ctx: AuthContext, id: ObjectId): Promise<z.output<typeof manualView>> {
+  async manualVerify(
+    ctx: AuthContext,
+    id: ObjectId,
+    source?: 'api-push',
+  ): Promise<z.output<typeof manualView>> {
     const n0 = await this.nas.doc(ctx, id, 'manage');
     if ((n0.vendor ?? 'mikrotik') !== 'mikrotik')
       throw new AppError(
@@ -2288,6 +2362,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       message,
       ...(conn ? { transport: conn } : {}),
       ...(routerOs ? { routerOs } : {}),
+      ...(source ? { source } : {}),
       ...(state === 'checking' ? { probeRequestedAt: probeAt } : { finishedAt: probeAt }),
       ...(lastVerifiedAt ? { lastVerifiedAt } : {}),
     };
@@ -2326,6 +2401,540 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       },
       m,
     );
+  }
+
+  // ---- One-click setup (API push with the engineer's login)
+
+  /**
+   * One-click setup (POST, nas.write, audited): logs in once with the engineer's API user (TLS first; plain only when
+   * no TLS session came up and TLS is not required), applies the guided-setup changes over the API, checks that the
+   * panel's own address-limited user logs in, saves only that user, then verifies (readback and test CoA) and
+   * schedules a second readback ~60 s later. The engineer's password lives in this request only: it is never
+   * stored, logged, audited or returned.
+   */
+  async push(
+    ctx: AuthContext,
+    id: ObjectId,
+    b: z.output<typeof pushBody>,
+  ): Promise<z.output<typeof pushView>> {
+    const n0 = await this.nas.doc(ctx, id, 'manage');
+    if ((n0.vendor ?? 'mikrotik') !== 'mikrotik')
+      throw new AppError(409, 'CONFLICT', 'One-click setup configures RouterOS: MikroTik routers only.');
+    if (n0.status !== 'active')
+      throw new AppError(409, 'CONFLICT', 'The router is disabled. Turn it on first.');
+    const coaProblem = this.coaSourceProblem();
+    if (coaProblem) throw new AppError(409, 'CONFLICT', coaProblem);
+    const t = this.config.radiusTarget;
+    if (!t.host || !isIPv4(t.host))
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'RADIUS_PUBLIC_HOST must be this server’s IPv4 address: routers need it for /radius.',
+      );
+    if (!n0.ip || !isIPv4(n0.ip)) throw new AppError(409, 'CONFLICT', 'The router needs an IPv4 address');
+    // D3: the panel's router user must be limited to the panel's own addresses.
+    if (!t.apiSourceIps.length)
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'ROUTER_API_SOURCE_IPS is not set on this server, so the panel cannot limit its router user to its own addresses. Set it (with the HA standby panel’s address too) and try again.',
+      );
+    const rs = this.config.routerSetup;
+    const failKey = `router-push-login:${n0.ip}`;
+    const fails = await this.limiter.peek(failKey);
+    if (fails.count >= rs.pushLoginFails)
+      throw new AppError(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        `Too many failed logins to ${n0.ip}. Check the user name and password, then try again in ${Math.ceil(fails.retryAfterSecs / 60)} min.`,
+        undefined,
+        { 'retry-after': String(fails.retryAfterSecs) },
+      );
+    const quota = await this.limiter.hit(`router-push:${n0.tenantId.toHexString()}`, 3600);
+    if (quota.count > rs.pushPerHour)
+      throw new AppError(
+        429,
+        'TOO_MANY_ATTEMPTS',
+        `One-click setup is limited to ${rs.pushPerHour} runs per hour for this ISP. Try again in ${Math.ceil(quota.retryAfterSecs / 60)} min.`,
+        undefined,
+        { 'retry-after': String(quota.retryAfterSecs) },
+      );
+    const now = new Date();
+    const n = await this.nas.raw().findOneAndUpdate(
+      {
+        _id: n0._id,
+        tenantId: n0.tenantId,
+        status: 'active',
+        $or: [{ apiPushLockUntil: { $exists: false } }, { apiPushLockUntil: { $lt: now } }],
+      },
+      { $set: { apiPushLockUntil: new Date(now.getTime() + PUSH_LOCK_MS) } },
+      { returnDocument: 'after' },
+    );
+    if (!n)
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'A setup of this router is already running. Wait for it to finish.',
+      );
+    try {
+      return await this.pushLocked(ctx, n, b, failKey);
+    } finally {
+      await this.nas.raw().updateOne({ _id: n._id }, { $unset: { apiPushLockUntil: '' } });
+    }
+  }
+
+  private async pushLocked(
+    ctx: AuthContext,
+    n: NasDeviceDoc,
+    b: z.output<typeof pushBody>,
+    failKey: string,
+  ): Promise<z.output<typeof pushView>> {
+    const t = this.config.radiusTarget;
+    const tenant = await this.mongo.db
+      .collection<TenantDoc>('tenants')
+      .findOne({ _id: n.tenantId }, { projection: { requireEncryptedRouterApi: 1 } });
+    const pin = this.live.pinFor(n);
+    const requireTls = mustUseTls({
+      requireEncrypted: tenant?.requireEncryptedRouterApi === true,
+      tlsSince: n.apiTlsSince ?? null,
+      savedTls: !!n.api?.password && n.api.tls,
+      pinned: !!pin,
+    });
+    if (!n.ip) throw new AppError(409, 'CONFLICT', 'The router needs an IPv4 address');
+    const host = await this.live.destination(n);
+    const started = new Date();
+    const base = {
+      id: randomBytes(4).toString('hex'),
+      requestedAt: started,
+      requestedBy: ctx.userId.toHexString(),
+      username: b.username,
+    };
+    const apiPassword = this.apiPassword(n);
+    const radiusSecret = this.crypto.decrypt(n.radiusSecret, secretAad(n._id));
+    // Nothing the router echoes may carry a credential (the engineer's password is never sent after the login).
+    const clean = (m: string) => (b.password.length >= 6 ? m.split(b.password).join('[redacted]') : m);
+    const msgOpts = { username: b.username, panelIps: t.apiSourceIps, port: b.port, requireTls };
+    const failed = (
+      e: PushError,
+      extra: Partial<NasApiPush> & { attempts: NasApiPush['attempts'] },
+    ): Promise<never> =>
+      this.pushFailed(
+        n,
+        {
+          ...base,
+          state: 'failed',
+          message: clean(pushMessage(e, msgOpts)),
+          warnings: [],
+          steps: [],
+          ...(e.detail.step ? { failedStep: e.detail.step } : {}),
+          ...(e.detail.routerOs ? { routerOs: e.detail.routerOs } : {}),
+          ...extra,
+        },
+        ctx,
+        e,
+      );
+    const strip = (a: { port: number; tls: boolean; kind: string }[]) =>
+      a.map((x) => ({ port: x.port, tls: x.tls, kind: x.kind }));
+
+    let connected: Awaited<ReturnType<typeof connectForPush>>;
+    try {
+      connected = await connectForPush(
+        { host, ...(b.port ? { port: b.port } : {}), username: b.username, password: b.password },
+        { requireTls, pin },
+        (x) => RouterOsConnection.open(x),
+      );
+    } catch (e) {
+      if (!(e instanceof PushError)) throw e;
+      if (e.detail.attempts?.some((a) => a.kind === 'login'))
+        await this.limiter.hit(failKey, PUSH_FAIL_WINDOW_S);
+      return failed(e, { attempts: strip(e.detail.attempts ?? []) });
+    }
+    const { conn, port, tls } = connected;
+    const attempts = strip(connected.attempts);
+    const used = { port, tls };
+    // 45 s for the whole push: each command gets what is left (at most 15 s).
+    const deadline = started.getTime() + PUSH_BUDGET_MS;
+    const budgeted: PushConn = {
+      run: (w) => {
+        const left = deadline - Date.now();
+        return left <= 0
+          ? Promise.reject(new PushError('budget', 'budget'))
+          : conn.run(w, Math.min(15_000, left));
+      },
+      close: () => conn.close(),
+    };
+    const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
+    let result: PushResult;
+    try {
+      result = await pushSetup(budgeted, {
+        username: b.username,
+        radiusIp: t.host!,
+        radiusSecret,
+        authPort: t.authPort,
+        acctPort: t.acctPort,
+        srcAddress: n.ip,
+        interimSeconds: pg?.interim ?? 300,
+        coaPort: n.coaPort,
+        coaIps: this.coaSources(),
+        fallbackIp: n.setup?.options?.fallback?.ip ?? '',
+        apiIps: t.apiSourceIps,
+        apiPassword,
+        writePolicy: n.setup?.options?.managePools ?? false,
+        attemptId: base.id,
+      });
+    } catch (e) {
+      const pe =
+        e instanceof PushError
+          ? e
+          : e instanceof RouterOsError
+            ? new PushError('budget', 'connection lost or too slow')
+            : null;
+      if (!pe) throw e;
+      return failed(pe, { attempts, transport: used });
+    } finally {
+      conn.close();
+    }
+
+    // The panel's own user must log in from here before it replaces any saved login.
+    let own: RouterOsError | null = null;
+    try {
+      (
+        await RouterOsConnection.open({
+          host,
+          port,
+          tls,
+          username: API_USER,
+          password: apiPassword,
+          ...(tls && pin && pin.port === port ? { pin: pin.fingerprint } : {}),
+        })
+      ).close();
+    } catch (e) {
+      if (!(e instanceof RouterOsError)) throw e;
+      own = e;
+    }
+    const steps = result.steps.map((x) => ({
+      key: x.key,
+      changed: x.changed,
+      ...(x.note ? { note: x.note } : {}),
+    }));
+    if (own)
+      return this.pushFailed(
+        n,
+        {
+          ...base,
+          state: 'failed',
+          routerOs: result.routerOs,
+          transport: used,
+          attempts,
+          steps,
+          failedStep: 'readback',
+          message: `The router is configured, but the panel’s own user ${API_USER} could not log in from this server (${own.kind}). It accepts only ${t.apiSourceIps.join(', ')}: check that this server’s outbound address is one of them (an HA standby panel needs its own address listed too), then submit again.`,
+          warnings: [],
+        },
+        ctx,
+        null,
+      );
+
+    const warnings = await this.pushWarnings(n, result, used);
+    const record: NasApiPush = {
+      ...base,
+      state: 'configured',
+      routerOs: result.routerOs,
+      transport: used,
+      attempts,
+      steps,
+      message: `Configured over the ${tls ? 'encrypted (api-ssl)' : 'unencrypted'} API on port ${port}.`,
+      warnings,
+      confirm: { state: 'scheduled', tries: 0, nextAt: new Date(Date.now() + PUSH_CONFIRM_MS) },
+    };
+    const api = {
+      enabled: true,
+      ...(n.api?.host ? { host: n.api.host } : {}),
+      port,
+      tls,
+      username: API_USER,
+      password: this.crypto.encrypt(apiPassword, apiAad(n._id)),
+    };
+    const u = await this.nas.raw().updateOne(
+      { _id: n._id, tenantId: n.tenantId, version: n.version },
+      {
+        $set: { api, apiPush: record, routerOsVersion: result.major, updatedAt: new Date() },
+        // The Verify right after belongs to this push: not held back by an earlier run's once-a-minute limit.
+        $unset: { 'guidedSetup.password': '', 'setup.pendingApi': '', verifyAt: '' },
+        $inc: { version: 1 },
+        ...(tls ? { $min: { apiTlsSince: started } } : {}),
+      },
+    );
+    if (u.modifiedCount !== 1)
+      return this.pushFailed(
+        n,
+        {
+          ...base,
+          state: 'failed',
+          routerOs: result.routerOs,
+          transport: used,
+          attempts,
+          steps,
+          failedStep: 'save',
+          message: 'The router is configured, but its record in the panel changed meanwhile. Submit again.',
+          warnings,
+        },
+        ctx,
+        null,
+      );
+    this.live.pool.forget(n._id.toHexString());
+    // No entityId: kept next to the verification's own entry (noteChange keeps one note per entity).
+    noteChange({
+      before: { api: n.api ? { ...transport(n.api), username: n.api.username } : null },
+      after: { api: { ...used, username: API_USER }, apiPush: this.pushAudit(record) },
+    });
+    // First readback and test CoA (Verify): its result decides Operational together with the second readback.
+    let verifyNote: string | null = null;
+    await this.manualVerify(ctx, n._id, 'api-push').catch((e: unknown) => {
+      verifyNote =
+        e instanceof AppError && e.status === 429 ? null : e instanceof Error ? e.message : String(e);
+    });
+    const fresh = await this.nas.raw().findOne({ _id: n._id });
+    const view = this.pushViewOf(fresh ?? { ...n, apiPush: record }, record);
+    return verifyNote
+      ? { ...view, warnings: [...view.warnings, `Verification did not run: ${verifyNote}`] }
+      : view;
+  }
+
+  /** Warnings for a configured router (shown and audited; never blocking). */
+  private async pushWarnings(
+    n: NasDeviceDoc,
+    r: PushResult,
+    transport: { port: number; tls: boolean },
+  ): Promise<string[]> {
+    const w: string[] = [];
+    if (!transport.tls)
+      w.push(
+        'Unencrypted: the API login and the router data crossed the network unencrypted. Delete or disable the temporary admin API user on the router now, and turn on api-ssl.',
+      );
+    else w.push('The panel did not keep your login: you can delete the API user you made for this setup.');
+    const note = (k: string) => r.steps.find((x) => x.key === k)?.note;
+    if (note('radius') === 'foreign-entry')
+      w.push(
+        `A RADIUS entry for ${this.config.radiusTarget.host} that the panel did not make exists on the router: it was left as it is, and the verification checks it.`,
+      );
+    if (note('radius') === 'not-ppp')
+      w.push('The panel’s RADIUS entry is not used for PPP: add ppp to its service.');
+    // D4: shared secrets are flagged, never blocked.
+    const mine = this.crypto.decrypt(n.radiusSecret, secretAad(n._id));
+    const others = this.nas
+      .raw()
+      .find(
+        { tenantId: n.tenantId, _id: { $ne: n._id }, status: { $ne: 'deleted' } },
+        { projection: { radiusSecret: 1 } },
+      );
+    for await (const o of others) {
+      let same = false;
+      try {
+        same = this.crypto.decrypt(o.radiusSecret, secretAad(o._id)) === mine;
+      } catch {
+        // unreadable secret: not comparable
+      }
+      if (same) {
+        w.push(
+          'Another router of this ISP uses the same RADIUS secret. Give each router its own (Edit → Rotate secret).',
+        );
+        break;
+      }
+    }
+    return w;
+  }
+
+  /** Records a refused or failed push (status and audit: never a credential) and answers with its message. */
+  private async pushFailed(
+    n: NasDeviceDoc,
+    record: NasApiPush,
+    ctx: AuthContext,
+    e: PushError | null,
+  ): Promise<never> {
+    await this.nas.raw().updateOne({ _id: n._id, tenantId: n.tenantId }, { $set: { apiPush: record } });
+    await this.audit.record({
+      tenantId: n.tenantId,
+      actor: actorOf(ctx),
+      action: 'nas.setup_push',
+      entity: { type: 'nas', id: n._id.toHexString() },
+      after: { apiPush: this.pushAudit(record) },
+    });
+    const transportFail = e?.code === 'transport';
+    throw new AppError(
+      transportFail || e?.code === 'trap' || e?.code === 'budget' ? 424 : 409,
+      transportFail ? 'ROUTER_UNAVAILABLE' : 'CONFLICT',
+      record.message,
+      { push: e?.code ?? record.failedStep ?? 'failed', step: record.failedStep ?? null },
+    );
+  }
+
+  /** The audit entry: version, transport, what TLS ended with and whether plain was used; no credential. */
+  private pushAudit(r: NasApiPush) {
+    const v = this.pushViewOf(null, r);
+    return {
+      runId: r.id,
+      outcome: r.state,
+      username: r.username,
+      routerOs: r.routerOs ?? null,
+      transport: r.transport ?? null,
+      tlsTried: v.tlsTried,
+      plainUsed: v.plainUsed,
+      attempts: r.attempts,
+      steps: Object.fromEntries(r.steps.map((x) => [x.key, x.note ?? (x.changed ? 'changed' : 'unchanged')])),
+      failedStep: r.failedStep ?? null,
+      message: r.message,
+      warnings: r.warnings,
+    };
+  }
+
+  private pushViewOf(n: NasDeviceDoc | null, r: NasApiPush): z.output<typeof pushView> {
+    const first = r.attempts[0];
+    const tlsTried = first?.tls && first.kind !== 'ok' ? { port: first.port, kind: first.kind } : null;
+    const m = n?.manualConfig;
+    const verified =
+      !!m &&
+      m.source === 'api-push' &&
+      m.requestedAt >= r.requestedAt &&
+      manualOutcome(m, n.coaProbe).state === 'verified';
+    return {
+      id: r.id,
+      state: r.state,
+      at: r.requestedAt.toISOString(),
+      username: r.username,
+      routerOs: r.routerOs ?? null,
+      transport: r.transport
+        ? {
+            ...r.transport,
+            security: connectionSecurity({ tls: r.transport.tls, pinned: false }, r.transport.tls),
+          }
+        : null,
+      tlsTried,
+      plainUsed: !!r.transport && !r.transport.tls,
+      attempts: r.attempts,
+      steps: r.steps.map((x) => ({ key: x.key, changed: x.changed, note: x.note ?? null })),
+      failedStep: r.failedStep ?? null,
+      message: r.message,
+      warnings: r.warnings,
+      confirm: r.confirm
+        ? {
+            state: r.confirm.state,
+            at: r.confirm.at?.toISOString() ?? null,
+            message: r.confirm.message ?? null,
+          }
+        : null,
+      operational: r.state === 'configured' && r.confirm?.state === 'ok' && verified,
+    };
+  }
+
+  /**
+   * The second readback (~60 s after a push), over the panel's saved user only: the RADIUS-critical settings must
+   * still match. Retries a connection failure up to PUSH_CONFIRM_TRIES; a mismatch fails it. Exposed for tests.
+   */
+  async runPushConfirms(limit = 20): Promise<number> {
+    let done = 0;
+    for (; done < limit; done++) {
+      const now = new Date();
+      const claimId = randomBytes(6).toString('hex');
+      const n = await this.nas.raw().findOneAndUpdate(
+        {
+          status: 'active',
+          'apiPush.state': 'configured',
+          'apiPush.confirm.state': { $in: ['scheduled', 'running'] },
+          'apiPush.confirm.nextAt': { $lte: now },
+        },
+        {
+          $set: {
+            'apiPush.confirm.state': 'running',
+            'apiPush.confirm.claimId': claimId,
+            'apiPush.confirm.nextAt': new Date(now.getTime() + AUTO_RECLAIM_MS),
+          },
+          $inc: { 'apiPush.confirm.tries': 1 },
+        },
+        { returnDocument: 'after' },
+      );
+      if (!n?.apiPush?.confirm) break;
+      await this.pushConfirmOne(n, n.apiPush, claimId);
+    }
+    return done;
+  }
+
+  private async pushConfirmOne(n: NasDeviceDoc, p: NasApiPush, claimId: string) {
+    const t = this.config.radiusTarget;
+    let state: 'ok' | 'failed' | 'scheduled';
+    let message: string;
+    if (!n.api?.password || !n.api.enabled || n.api.username !== API_USER) {
+      state = 'failed';
+      message = 'The panel’s router login was changed after the setup: not confirmed.';
+    } else {
+      const pg = await this.sessions.pgTenant(n.tenantId).catch(() => null);
+      const c = await this.live.checkAndRead(
+        n,
+        API_USER,
+        this.crypto.decrypt(n.api.password, apiAad(n._id)),
+        { port: n.api.port, tls: n.api.tls },
+        [
+          [
+            '/radius/print',
+            '=.proplist=address,service,authentication-port,accounting-port,disabled,comment',
+          ],
+          ['/ppp/aaa/print'],
+          ['/radius/incoming/print'],
+        ],
+      );
+      if (!c.ok) {
+        const retry = (p.confirm?.tries ?? 1) < PUSH_CONFIRM_TRIES && c.step !== 'login';
+        state = retry ? 'scheduled' : 'failed';
+        message = `The panel could not read the router back: ${c.message}`;
+      } else {
+        const r = manualConfigCheck(
+          { radius: c.reads[0] ?? null, pppAaa: c.reads[1] ?? null, incoming: c.reads[2] ?? null },
+          {
+            radiusIp: t.host ?? '',
+            authPort: t.authPort,
+            acctPort: t.acctPort,
+            coaPort: n.coaPort,
+            interimMax: pg?.interim ?? 300,
+          },
+        );
+        // The push's mark is on its RADIUS entry (rewritten on every push; unchanged CoA rules keep an older mark).
+        const marked = (c.reads[0] ?? []).some((x) => (x.comment ?? '').includes(` a=${p.id}`));
+        const ownEntry = p.steps.find((x) => x.key === 'radius')?.note !== 'foreign-entry';
+        const bad = r.checks.filter((x) => x.state === 'fail').map((x) => MANUAL_LABELS[x.key] ?? x.key);
+        if (r.ok && (marked || !ownEntry)) {
+          state = 'ok';
+          message = 'Read back again after a minute: the RADIUS settings are still in place.';
+        } else {
+          state = 'failed';
+          message = r.ok
+            ? 'The RADIUS entry this setup made is no longer on the router.'
+            : `Read back after a minute, the router’s settings no longer match (${bad.join('; ').toLowerCase()}). Something on the router changed them: check and submit again.`;
+        }
+      }
+    }
+    const at = new Date();
+    const u = await this.nas.raw().updateOne(
+      { _id: n._id, 'apiPush.id': p.id, 'apiPush.confirm.claimId': claimId },
+      {
+        $set: {
+          'apiPush.confirm.state': state,
+          'apiPush.confirm.at': at,
+          'apiPush.confirm.message': message.slice(0, 300),
+          ...(state === 'scheduled'
+            ? { 'apiPush.confirm.nextAt': new Date(at.getTime() + PUSH_CONFIRM_MS) }
+            : {}),
+        },
+        ...(state === 'scheduled' ? {} : { $unset: { 'apiPush.confirm.nextAt': '' } }),
+      },
+    );
+    if (u.modifiedCount === 1 && state !== 'scheduled')
+      await this.audit.record({
+        tenantId: n.tenantId,
+        actor: { id: 'system:router-setup', type: 'system', name: 'Router setup' },
+        action: 'nas.setup_push_confirm',
+        entity: { type: 'nas', id: n._id.toHexString() },
+        after: { runId: p.id, result: state, message },
+      });
   }
 
   /**
@@ -2455,6 +3064,21 @@ export class RouterSetupController {
   })
   guided(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof guidedBody>) {
     return this.s.guided(ctx, p.id, b);
+  }
+
+  @Post('nas/:id/setup/push')
+  @Endpoint({
+    summary:
+      'One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies',
+    tags: ['nas'],
+    audit: 'nas.setup_push',
+    permission: 'nas.write',
+    params: idParams,
+    body: pushBody,
+    response: pushView,
+  })
+  push(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof pushBody>) {
+    return this.s.push(ctx, p.id, b);
   }
 
   @Post('nas/:id/setup/cancel')

@@ -43,6 +43,8 @@ export interface TenantDoc extends Standard {
   privacy?: { notice: string; version: number; updatedAt: Date; updatedBy: string };
   /** Private networks (CIDR) the panel may reach router APIs in (VPN / management LAN). */
   routerApiNetworks?: string[];
+  /** One-click onboarding never falls back to the unencrypted router API (default off). */
+  requireEncryptedRouterApi?: boolean;
   version: number;
 }
 
@@ -193,7 +195,45 @@ export interface NasDeviceDoc extends Standard {
   manualConfig?: NasManualConfig;
   /** RouterOS v6 guided setup: commands the admin pastes step by step (no download), checked by manual verification. */
   guidedSetup?: NasGuidedSetup;
+  /** First successful encrypted (api-ssl) login to this router: from then on the panel never uses the plain api. */
+  apiTlsSince?: Date;
+  /** Last one-click onboarding (API push with the engineer's login, which is never stored). */
+  apiPush?: NasApiPush;
+  /** One push at a time per router. */
+  apiPushLockUntil?: Date;
   version: number;
+}
+
+/**
+ * One-click onboarding: what the push did with the engineer's login (never stored), and the readback ~60 s later
+ * over the panel's own user.
+ */
+export interface NasApiPush {
+  id: string;
+  requestedAt: Date;
+  requestedBy: string;
+  /** configured: every step applied and the panel's own user logged in. */
+  state: 'configured' | 'failed';
+  /** The engineer's RouterOS user name (not a secret; the password is never kept). */
+  username: string;
+  routerOs?: string;
+  /** The transport the push used. */
+  transport?: { port: number; tls: boolean };
+  /** Every login attempt in order: TLS first; plain only after TLS failed before a session came up. */
+  attempts: { port: number; tls: boolean; kind: string }[];
+  steps: { key: string; changed: boolean; note?: string }[];
+  failedStep?: string;
+  message: string;
+  warnings: string[];
+  /** The second readback over the panel's user (no engineer credential). */
+  confirm?: {
+    state: 'scheduled' | 'running' | 'ok' | 'failed';
+    tries: number;
+    nextAt?: Date;
+    claimId?: string;
+    at?: Date;
+    message?: string;
+  };
 }
 
 /**
@@ -227,6 +267,8 @@ export interface NasManualConfig {
   /** The API connection that was used (what it verified, never claimed beyond that). */
   transport?: { port: number; tls: boolean; pinned: boolean };
   routerOs?: string;
+  /** Run by the one-click onboarding right after its push (else by an admin). */
+  source?: 'api-push';
   probeRequestedAt?: Date;
   finishedAt?: Date;
   message?: string;

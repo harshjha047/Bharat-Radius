@@ -22,6 +22,8 @@ export class MemRouter {
   readonly tables = new Map<string, Row[]>();
   /** Every command sent, by user (login words are not recorded: they carry the password). */
   readonly calls: { user: string; words: string[] }[] = [];
+  /** Tests: refuse a command with this trap text (null = run it). */
+  trapOn: ((words: string[]) => string | null) | null = null;
   private next = 1;
 
   constructor(opts: { version?: string | undefined; identity?: string | undefined } = {}) {
@@ -87,6 +89,8 @@ export class MemRouter {
 
   private apply(name: string, words: string[]): RouterOsReply {
     const trap = (m: string) => new RouterOsError('trap', m);
+    const forced = this.trapOn?.(words);
+    if (forced) throw trap(forced);
     const cmd = words[0]!;
     const i = cmd.lastIndexOf('/');
     const menu = cmd.slice(0, i);
@@ -112,7 +116,11 @@ export class MemRouter {
       if (!r) throw trap('no such item');
       return r;
     };
-    const { '.id': id, '.proplist': proplist, numbers, destination, ...fields } = args;
+    const { '.id': id, '.proplist': proplist, numbers, destination, ...given } = args;
+    // RouterOS stores yes/no and prints true/false.
+    const fields = Object.fromEntries(
+      Object.entries(given).map(([k, v]) => [k, v === 'yes' ? 'true' : v === 'no' ? 'false' : v]),
+    );
     switch (verb) {
       case 'print': {
         const keep = proplist?.split(',');
@@ -151,7 +159,7 @@ export class MemRouter {
 
   /** Serves this router's API on a real socket (plain, or TLS with the given key and certificate). */
   serve(
-    opts: { tls?: { key: string; cert: string } } = {},
+    opts: { tls?: { key: string; cert: string }; host?: string } = {},
   ): Promise<{ port: number; close: () => Promise<void> }> {
     const sockets = new Set<net.Socket>();
     const handle = (sock: net.Socket) => {
@@ -199,7 +207,7 @@ export class MemRouter {
     };
     const server = opts.tls ? tls.createServer(opts.tls, handle) : net.createServer(handle);
     return new Promise((resolve) =>
-      server.listen(0, '127.0.0.1', () =>
+      server.listen(0, opts.host ?? '127.0.0.1', () =>
         resolve({
           port: (server.address() as net.AddressInfo).port,
           close: () =>

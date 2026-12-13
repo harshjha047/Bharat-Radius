@@ -27,7 +27,15 @@ export interface PushAttempt {
 }
 
 export type PushErrorCode =
-  'transport' | 'version' | 'rights' | 'own-user' | 'foreign-user' | 'foreign-group' | 'trap';
+  | 'transport'
+  | 'version'
+  | 'rights'
+  | 'rights-unreadable'
+  | 'own-user'
+  | 'foreign-user'
+  | 'foreign-group'
+  | 'trap'
+  | 'budget';
 
 export class PushError extends Error {
   constructor(
@@ -148,6 +156,22 @@ export interface PushResult {
   steps: { key: PushStepKey; changed: boolean; note?: string }[];
 }
 
+const isControl = (c: string) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127;
+/** True when the text has a control character (rejected in user names). */
+export const hasControl = (s: string) => Array.from(s).some(isControl);
+
+/**
+ * Router text made safe to show and audit: the given secrets and anything shaped like an API word (=name=value) are
+ * removed, control characters dropped, length capped. Traps echo values on some RouterOS versions.
+ */
+export function safeText(text: string, secrets: readonly string[]): string {
+  let t = text;
+  for (const x of secrets) if (x) t = t.split(x).join('[redacted]');
+  return Array.from(t.replace(/=[^\s=]+=\S*/g, '[redacted]'), (c) => (isControl(c) ? ' ' : c))
+    .join('')
+    .slice(0, 200);
+}
+
 const MARK = 'isp-radius';
 const ours = (comment: string | undefined) => (comment ?? '').includes(MARK);
 const rosTime = (s: number) => (s % 60 === 0 ? `${s / 60}m` : `${s}s`);
@@ -159,7 +183,8 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
     try {
       return await conn.run(words);
     } catch (e) {
-      if (e instanceof RouterOsError && e.kind === 'trap') throw new PushError('trap', e.message, { step });
+      if (e instanceof RouterOsError && e.kind === 'trap')
+        throw new PushError('trap', safeText(e.message, [p.radiusSecret, p.apiPassword]), { step });
       throw e;
     }
   };
@@ -173,15 +198,21 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
   const identity = ((await rows(['/system/identity/print']))[0]?.name ?? '').slice(0, 64);
   if (p.username === API_USER)
     throw new PushError('own-user', `${API_USER} is the panel's own read-only user`, { routerOs });
-  const me = (await rows(['/user/print', `?name=${p.username}`, '=.proplist=group']))[0];
-  const group = me?.group
-    ? (await rows(['/user/group/print', `?name=${me.group}`, '=.proplist=policy']))[0]
-    : undefined;
-  if (group?.policy !== undefined) {
-    const has = new Set(group.policy.split(',').filter((x) => x && !x.startsWith('!')));
-    const missing = PUSH_RIGHTS.filter((r) => !has.has(r));
-    if (missing.length) throw new PushError('rights', 'missing rights', { routerOs, missing });
-  }
+  // The rights must be readable: unknown rights stop here, before any write (never a half-applied setup).
+  const unreadable = () => new PushError('rights-unreadable', 'rights not readable', { routerOs });
+  // A refused read counts as unreadable; a lost connection stays a connection failure.
+  const readOrNone = (words: string[]) =>
+    rows(words).catch((e: unknown) => {
+      if (e instanceof PushError) return [];
+      throw e;
+    });
+  const me = (await readOrNone(['/user/print', `?name=${p.username}`, '=.proplist=group']))[0];
+  if (!me?.group) throw unreadable();
+  const group = (await readOrNone(['/user/group/print', `?name=${me.group}`, '=.proplist=policy']))[0];
+  if (group?.policy === undefined) throw unreadable();
+  const has = new Set(group.policy.split(',').filter((x) => x && !x.startsWith('!')));
+  const missing = PUSH_RIGHTS.filter((r) => !has.has(r));
+  if (missing.length) throw new PushError('rights', 'missing rights', { routerOs, missing });
   const [apiUser] = await rows(['/user/print', `?name=${API_USER}`, '=.proplist=.id,comment']);
   if (apiUser && !ours(apiUser.comment))
     throw new PushError('foreign-user', `${API_USER} exists without the ${MARK} comment`, { routerOs });
@@ -295,4 +326,62 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
   steps.push({ key: 'api-user', changed: true });
 
   return { routerOs, major, identity, steps };
+}
+
+const svc = (tls: boolean) => (tls ? 'api-ssl' : 'api');
+
+/**
+ * What the engineer sees (and the audit records) for a refused push. Fixed texts: the IP and ports they entered, the
+ * user name, the router's version; never a password, the RADIUS secret or a raw socket message.
+ */
+export function pushMessage(
+  e: PushError,
+  o: { username: string; panelIps: readonly string[]; port?: number | undefined; requireTls: boolean },
+): string {
+  const panel = o.panelIps.map((ip) => `${ip}/32`).join(', ');
+  switch (e.code) {
+    case 'transport': {
+      const a = e.detail.attempts ?? [];
+      const of = (k: PushAttempt['kind']) => a.find((x) => x.kind === k);
+      const tlsOnly =
+        o.requireTls && a.length === 1
+          ? ' The panel did not try the unencrypted api: this router answered encrypted before, or your ISP requires encryption.'
+          : '';
+      const login = of('login');
+      if (login)
+        return `The router refused user "${o.username}" on port ${login.port}. Check the password, that the user’s group has api, read, write and policy rights, and that its Allowed Address includes ${panel}. RouterOS gives the same answer for all three.`;
+      const refused = of('refused');
+      if (refused)
+        return `Port ${refused.port} dropped the panel before login: add ${panel} to IP → Services → ${svc(refused.tls)} → Available From (keep the entries already there).${tlsOnly}`;
+      const slow = of('timeout');
+      if (slow)
+        return `The router accepted the connection on port ${slow.port} but did not finish the ${slow.tlsUp ? 'login' : 'TLS handshake'} in time: it is busy, or this port is not the ${svc(slow.tls)} service. Try again.${tlsOnly}`;
+      if (a.length && a.every((x) => x.kind === 'portClosed'))
+        return o.port
+          ? `Nothing listens on port ${o.port}${tlsOnly ? '' : ' (encrypted or plain)'}. Check the port under More.${tlsOnly}`
+          : `Nothing listens on ${a.map((x) => x.port).join(' or ')}: turn on IP → Services → ${a.length > 1 ? 'api-ssl or api' : 'api-ssl'}.${tlsOnly}`;
+      const badTls = of('tls');
+      if (badTls && o.requireTls)
+        return `The router’s encrypted API on port ${badTls.port} failed (no certificate, or not the certificate the panel saw before).${tlsOnly}`;
+      return `No answer on port ${[...new Set(a.map((x) => x.port))].join(' or ')}: allow ${panel} to the API port in the router’s firewall (input chain), and check the router’s IP.${tlsOnly}`;
+    }
+    case 'version':
+      return e.message === 'older than 6.43'
+        ? `RouterOS ${e.detail.routerOs} is older than 6.43 and not supported. Upgrade to 6.49 long-term or v7, then submit again.`
+        : `RouterOS ${e.detail.routerOs || '(version unknown)'} is not supported yet.`;
+    case 'rights':
+      return `User "${o.username}" lacks the ${(e.detail.missing ?? []).join(', ')} right${(e.detail.missing ?? []).length > 1 ? 's' : ''}. Use a user in a group with api, read, write and policy rights (System → Users → Groups).`;
+    case 'rights-unreadable':
+      return `The panel could not read your user’s rights on the router, so it changed nothing. Use a user in a group with api, read, write and policy rights.`;
+    case 'own-user':
+      return `${API_USER} is the panel’s own read-only user. Log in with an admin API user.`;
+    case 'foreign-user':
+      return `A user named ${API_USER} already exists on the router and was not made by the panel (no isp-radius comment). Rename or remove it, then submit again. Nothing was changed.`;
+    case 'foreign-group':
+      return `A user group named ${GUIDED_GROUP} already exists on the router and was not made by the panel (no isp-radius comment). Rename or remove it, then submit again. Nothing was changed.`;
+    case 'trap':
+      return `The router refused a change at step “${e.detail.step}”: ${e.message}. The steps before it were applied; fix the cause and submit again (repeating is safe).`;
+    case 'budget':
+      return 'The router did not finish the setup in time. Submit again: what was already applied is kept and not duplicated.';
+  }
 }

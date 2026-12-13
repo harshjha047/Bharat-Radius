@@ -66,6 +66,9 @@ const schema = z
       .enum(['true', 'false'])
       .optional()
       .transform((v) => v === 'true'),
+    /** One-click onboarding: pushes per ISP per hour, and failed router logins per router IP per 15 minutes (D7). */
+    ROUTER_PUSH_PER_HOUR: z.coerce.number().int().min(1).max(1000).default(20),
+    ROUTER_PUSH_LOGIN_FAILS: z.coerce.number().int().min(1).max(100).default(5),
     /** Walled-garden pay page port on the app server (router dst-nat target). */
     ROUTER_PAY_PORT: z.coerce.number().int().min(1).max(65535).default(8089),
     /** Returns this server's outbound IPv4 as plain text (e.g. https://api.ipify.org); unset = no check. */
@@ -145,6 +148,8 @@ const schema = z
         coaSourceIps: c.ROUTER_COA_SOURCE_IPS,
         apiBlockedCidrs: c.ROUTER_API_BLOCKED_CIDRS,
         apiAllowLoopback: c.ROUTER_API_ALLOW_LOOPBACK,
+        pushPerHour: c.ROUTER_PUSH_PER_HOUR,
+        pushLoginFails: c.ROUTER_PUSH_LOGIN_FAILS,
         /** Off unless configured: no third-party call by default. */
         egressCheckUrl: c.EGRESS_CHECK_URL?.trim() || null,
       },
