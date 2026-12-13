@@ -2440,7 +2440,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         'ROUTER_API_SOURCE_IPS is not set on this server, so the panel cannot limit its router user to its own addresses. Set it (with the HA standby panel’s address too) and try again.',
       );
     const rs = this.config.routerSetup;
-    const failKey = `router-push-login:${n0.ip}`;
+    // Per ISP and router IP: one ISP's failed logins never lock out another's (whatever the IP index).
+    const failKey = `router-push-login:${n0.tenantId.toHexString()}:${n0.ip}`;
     const fails = await this.limiter.peek(failKey);
     if (fails.count >= rs.pushLoginFails)
       throw new AppError(
@@ -2449,15 +2450,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         `Too many failed logins to ${n0.ip}. Check the user name and password, then try again in ${Math.ceil(fails.retryAfterSecs / 60)} min.`,
         undefined,
         { 'retry-after': String(fails.retryAfterSecs) },
-      );
-    const quota = await this.limiter.hit(`router-push:${n0.tenantId.toHexString()}`, 3600);
-    if (quota.count > rs.pushPerHour)
-      throw new AppError(
-        429,
-        'TOO_MANY_ATTEMPTS',
-        `One-click setup is limited to ${rs.pushPerHour} runs per hour for this ISP. Try again in ${Math.ceil(quota.retryAfterSecs / 60)} min.`,
-        undefined,
-        { 'retry-after': String(quota.retryAfterSecs) },
       );
     const now = new Date();
     const n = await this.nas.raw().findOneAndUpdate(
@@ -2477,6 +2469,16 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         'A setup of this router is already running. Wait for it to finish.',
       );
     try {
+      // Counted only once this run holds the router (a refused concurrent submit uses no quota).
+      const quota = await this.limiter.hit(`router-push:${n0.tenantId.toHexString()}`, 3600);
+      if (quota.count > rs.pushPerHour)
+        throw new AppError(
+          429,
+          'TOO_MANY_ATTEMPTS',
+          `One-click setup is limited to ${rs.pushPerHour} runs per hour for this ISP. Try again in ${Math.ceil(quota.retryAfterSecs / 60)} min.`,
+          undefined,
+          { 'retry-after': String(quota.retryAfterSecs) },
+        );
       return await this.pushLocked(ctx, n, b, failKey);
     } finally {
       await this.nas.raw().updateOne({ _id: n._id }, { $unset: { apiPushLockUntil: '' } });
@@ -2512,7 +2514,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const apiPassword = this.apiPassword(n);
     const radiusSecret = this.crypto.decrypt(n.radiusSecret, secretAad(n._id));
     // Nothing the router echoes may carry a credential (the engineer's password is never sent after the login).
-    const clean = (m: string) => (b.password.length >= 6 ? m.split(b.password).join('[redacted]') : m);
+    const clean = (m: string) => m.split(b.password).join('[redacted]');
     const msgOpts = { username: b.username, panelIps: t.apiSourceIps, port: b.port, requireTls };
     const failed = (
       e: PushError,

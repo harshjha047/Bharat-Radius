@@ -291,6 +291,48 @@ describe('one-click setup (API push)', () => {
     expect(res.body.error.message).toMatch(/limited to 20 runs per hour/);
   });
 
+  it('B-1 B-4: failed logins are counted per ISP and router IP; a failed push writes one audit entry', async () => {
+    const { port, id } = await router();
+    const ip = (await doc(id))!.ip;
+    expect((await push(admin, id, { username: ENGINEER, password: 'Wrong-Canary-Pw-3', port })).status).toBe(
+      424,
+    );
+    const keys = (await h.db.collection('rate_limits').find({}).toArray()).map((x) => String(x._id));
+    expect(keys).toContain(`router-push-login:${tenantId.toHexString()}:${ip}`);
+    expect(keys.some((k) => k === `router-push-login:${ip}`)).toBe(false);
+    expect(
+      await h.db.collection('audit_logs').countDocuments({ action: 'nas.setup_push', 'entity.id': id }),
+    ).toBe(1);
+  });
+
+  it('B-2: a submit refused because a push is running uses no quota', async () => {
+    const { port, id } = await router();
+    await col().updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { apiPushLockUntil: new Date(Date.now() + 60_000) } },
+    );
+    const res = await push(admin, id, { username: ENGINEER, password: ENGINEER_PW, port });
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toMatch(/already running/);
+    expect(
+      await h.db
+        .collection('rate_limits')
+        .countDocuments({ _id: `router-push:${tenantId.toHexString()}` } as never),
+    ).toBe(0);
+  });
+
+  it('B-3: a short password echoed by the router is redacted too', async () => {
+    const short = 'Zq!7';
+    const { r, port, id } = await router();
+    r.t('/user').find((u) => u.name === ENGINEER)!.password = short;
+    r.trapOn = (w) => (w[0] === '/radius/incoming/set' ? `failure: got ${short} here` : null);
+    const res = await push(admin, id, { username: ENGINEER, password: short, port });
+    expect(res.status).toBe(424);
+    expect(res.body.error.message).toMatch(/step “coa-listener”/);
+    expect(JSON.stringify(res.body)).not.toContain(short);
+    expect(await stored(id)).not.toContain(short);
+  });
+
   it('an isp-radius-api user not made by the panel: 409, untouched (D5)', async () => {
     const { r, port, id } = await router();
     r.user('isp-radius-api', 'someone-elses-fake', 'read', { comment: 'monitoring' });
