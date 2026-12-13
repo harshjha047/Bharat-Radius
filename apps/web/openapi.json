@@ -3417,6 +3417,13 @@
                             "type": "string",
                             "enum": ["none", "checking", "verified", "failed"]
                           },
+                          "oneClick": {
+                            "type": "string",
+                            "enum": ["none", "confirming", "operational", "failed"]
+                          },
+                          "apiUnencrypted": {
+                            "type": "boolean"
+                          },
                           "routerOsBuild": {
                             "type": ["string", "null"]
                           },
@@ -3538,6 +3545,8 @@
                           "setupAttemptSuperseded",
                           "configMethod",
                           "manualVerification",
+                          "oneClick",
+                          "apiUnencrypted",
                           "routerOsBuild",
                           "monitorPorts",
                           "owner",
@@ -3812,6 +3821,13 @@
                       "type": "string",
                       "enum": ["none", "checking", "verified", "failed"]
                     },
+                    "oneClick": {
+                      "type": "string",
+                      "enum": ["none", "confirming", "operational", "failed"]
+                    },
+                    "apiUnencrypted": {
+                      "type": "boolean"
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -3933,6 +3949,8 @@
                     "setupAttemptSuperseded",
                     "configMethod",
                     "manualVerification",
+                    "oneClick",
+                    "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -4130,6 +4148,13 @@
                       "type": "string",
                       "enum": ["none", "checking", "verified", "failed"]
                     },
+                    "oneClick": {
+                      "type": "string",
+                      "enum": ["none", "confirming", "operational", "failed"]
+                    },
+                    "apiUnencrypted": {
+                      "type": "boolean"
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -4251,6 +4276,8 @@
                     "setupAttemptSuperseded",
                     "configMethod",
                     "manualVerification",
+                    "oneClick",
+                    "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -4540,6 +4567,13 @@
                       "type": "string",
                       "enum": ["none", "checking", "verified", "failed"]
                     },
+                    "oneClick": {
+                      "type": "string",
+                      "enum": ["none", "confirming", "operational", "failed"]
+                    },
+                    "apiUnencrypted": {
+                      "type": "boolean"
+                    },
                     "routerOsBuild": {
                       "type": ["string", "null"]
                     },
@@ -4661,6 +4695,8 @@
                     "setupAttemptSuperseded",
                     "configMethod",
                     "manualVerification",
+                    "oneClick",
+                    "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
                     "owner",
@@ -27294,6 +27330,10 @@
                                 }
                               ]
                             },
+                            "outcome": {
+                              "type": "string",
+                              "enum": ["none", "confirming", "operational", "failed"]
+                            },
                             "operational": {
                               "type": "boolean"
                             }
@@ -27313,6 +27353,7 @@
                             "message",
                             "warnings",
                             "confirm",
+                            "outcome",
                             "operational"
                           ],
                           "additionalProperties": false
@@ -28186,6 +28227,10 @@
                         }
                       ]
                     },
+                    "outcome": {
+                      "type": "string",
+                      "enum": ["none", "confirming", "operational", "failed"]
+                    },
                     "operational": {
                       "type": "boolean"
                     }
@@ -28205,6 +28250,7 @@
                     "message",
                     "warnings",
                     "confirm",
+                    "outcome",
                     "operational"
                   ],
                   "additionalProperties": false

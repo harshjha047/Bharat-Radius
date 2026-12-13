@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import type { NasCoaProbe, NasManualConfig, NasSetup } from '@isp/db-mongo';
+import type { NasApiPush, NasCoaProbe, NasManualConfig, NasSetup } from '@isp/db-mongo';
 
 /** A test CoA the workers have not answered by then is reported as not run. */
 export const COA_PROBE_STALE_MS = 2 * 60_000;
@@ -344,4 +344,24 @@ export function configMethod(
   if (verifiedAt && !(s && confirmedThis(s) && s.issuedAt.getTime() > verifiedAt.getTime())) return 'manual';
   if (completedAt(s)) return 'automatic';
   return 'none';
+}
+
+/**
+ * One-click setup, end to end: operational once the push configured the router, its own Verify (readback and test
+ * CoA, run after the push) passed and the second readback ~60 s later confirmed it. A failure at any of them fails it.
+ */
+export function pushOutcome(
+  p: NasApiPush | undefined,
+  m: NasManualConfig | undefined,
+  probe: NasCoaProbe | undefined,
+  now = Date.now(),
+): 'none' | 'confirming' | 'operational' | 'failed' {
+  if (!p) return 'none';
+  if (p.state === 'failed' || p.confirm?.state === 'failed') return 'failed';
+  const own =
+    m && m.source === 'api-push' && m.requestedAt >= p.requestedAt
+      ? manualOutcome(m, probe, now).state
+      : null;
+  if (own === 'failed') return 'failed';
+  return own === 'verified' && p.confirm?.state === 'ok' ? 'operational' : 'confirming';
 }

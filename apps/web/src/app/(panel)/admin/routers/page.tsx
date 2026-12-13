@@ -23,6 +23,7 @@ import { toast } from '@/lib/toast';
 import { RadiusTarget, useRadiusTarget } from '@/components/radius-target';
 import { RouterEnroll } from '@/components/router-enroll';
 import { RouterForm } from '@/components/router-form';
+import { RouterOnboard } from '@/components/router-onboard';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -62,6 +63,8 @@ export default function RoutersPage() {
   const selfReseller = meUser?.type === 'reseller' ? meUser.resellerId : null;
   const logs = (n: Nas) => router.push(`/admin/radius-log?nas=${encodeURIComponent(n.ip)}`);
   const [editing, setEditing] = useState<Nas | 'new' | null>(null);
+  /** One-click add (MikroTik): the default way to add a router. */
+  const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<{ nas: Nas; value: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [setup, setSetup] = useState<Setup>(null);
@@ -165,7 +168,7 @@ export default function RoutersPage() {
         }
         actions={
           write ? (
-            <Button onClick={() => setEditing('new')}>
+            <Button onClick={() => setAdding(true)}>
               <Plus /> Add router
             </Button>
           ) : null
@@ -370,6 +373,28 @@ export default function RoutersPage() {
           ]}
         />
       )}
+
+      <Dialog
+        open={adding}
+        onOpenChange={(o) => {
+          if (o) return;
+          setAdding(false);
+          void qc.invalidateQueries({ queryKey: ['nas'] });
+        }}
+      >
+        <DialogContent wide title="Add a MikroTik router">
+          {adding ? (
+            <RouterOnboard
+              onOpen={(id) => router.push(`/admin/routers/${id}`)}
+              onClassic={() => {
+                setAdding(false);
+                setEditing('new');
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent

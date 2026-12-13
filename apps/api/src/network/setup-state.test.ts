@@ -1,4 +1,4 @@
-import type { NasSetup } from '@isp/db-mongo';
+import type { NasApiPush, NasManualConfig, NasSetup } from '@isp/db-mongo';
 import { describe, expect, it } from 'vitest';
 import {
   attemptState,
@@ -7,6 +7,8 @@ import {
   configCheck,
   criticalErrors,
   durationSeconds,
+  manualProbeId,
+  pushOutcome,
   setupState,
 } from './setup-state.js';
 
@@ -191,5 +193,63 @@ describe('CoA only from the RADIUS server (CHR-018)', () => {
 
   it('a leftover found by the script is critical', () => {
     expect(criticalErrors(['final-coa-leftover', 'coa-operator'])).toEqual(['final-coa-leftover']);
+  });
+});
+
+describe('one-click setup outcome', () => {
+  const at = new Date('2026-12-01T10:00:00Z');
+  const push = (p: Partial<NasApiPush> = {}): NasApiPush => ({
+    id: 'p1',
+    requestedAt: at,
+    requestedBy: 'u',
+    state: 'configured',
+    username: 'eng',
+    attempts: [],
+    steps: [],
+    message: '',
+    warnings: [],
+    confirm: { state: 'scheduled', tries: 0 },
+    ...p,
+  });
+  const manual = (state: NasManualConfig['state'], o: Partial<NasManualConfig> = {}): NasManualConfig => ({
+    id: 'm1',
+    requestedAt: new Date(at.getTime() + 1000),
+    requestedBy: 'u',
+    state,
+    checks: [],
+    source: 'api-push',
+    ...o,
+  });
+  const ok = { state: 'ok' as const, tries: 1 };
+
+  it('operational only when configured, its own Verify passed and the second readback confirmed', () => {
+    expect(pushOutcome(undefined, undefined, undefined)).toBe('none');
+    expect(pushOutcome(push(), manual('verified'), undefined)).toBe('confirming');
+    const sent = new Date(at.getTime() + 2000);
+    const checking = manual('checking', { probeRequestedAt: sent });
+    const probe = { requestedAt: sent, attemptId: manualProbeId(checking) };
+    expect(pushOutcome(push({ confirm: ok }), checking, probe, sent.getTime() + 1000)).toBe('confirming');
+    expect(pushOutcome(push({ confirm: ok }), manual('verified'), undefined)).toBe('operational');
+  });
+
+  it('a Verify by an admin or from before the push does not count', () => {
+    const byAdmin = manual('verified');
+    delete byAdmin.source;
+    expect(pushOutcome(push({ confirm: ok }), byAdmin, undefined)).toBe('confirming');
+    expect(
+      pushOutcome(
+        push({ confirm: ok }),
+        manual('verified', { requestedAt: new Date(at.getTime() - 1) }),
+        undefined,
+      ),
+    ).toBe('confirming');
+  });
+
+  it('a failed push, Verify or second readback fails it', () => {
+    expect(pushOutcome(push({ state: 'failed' }), undefined, undefined)).toBe('failed');
+    expect(pushOutcome(push({ confirm: { state: 'failed', tries: 1 } }), manual('verified'), undefined)).toBe(
+      'failed',
+    );
+    expect(pushOutcome(push({ confirm: ok }), manual('failed'), undefined)).toBe('failed');
   });
 });

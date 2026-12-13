@@ -47,8 +47,56 @@ export default function SettingsPage() {
       />
       <UpdatesCard on={t.data!.showUpdates} />
       <RouterNetworksCard key={t.data!.routerApiNetworks.join(',')} nets={t.data!.routerApiNetworks} />
+      <RequireEncryptedCard on={t.data!.requireEncryptedRouterApi} />
       <PrivacyNoticeCard />
     </>
+  );
+}
+
+/**
+ * One-click router setup never falls back to the unencrypted RouterOS api for this ISP (off by default: a router
+ * without api-ssl then cannot be set up in one click).
+ */
+function RequireEncryptedCard({ on }: { on: boolean }) {
+  const qc = useQueryClient();
+  const toggle = useMutation({
+    meta: { silent: true },
+    mutationFn: (requireEncryptedRouterApi: boolean) =>
+      unwrap(api.PATCH('/api/v1/tenant', { body: { requireEncryptedRouterApi } })),
+    onSuccess: (n) => {
+      qc.setQueryData(['tenant'], n);
+      toast.success(
+        n.requireEncryptedRouterApi
+          ? 'One-click setup now uses encrypted (api-ssl) connections only.'
+          : 'One-click setup may use the unencrypted api when api-ssl is not available.',
+      );
+    },
+    onError: () => toast.error('Could not change the setting. Try again.'),
+  });
+  const checked = toggle.isPending ? toggle.variables : on;
+  return (
+    <Card className="mt-5">
+      <CardHeader>
+        <CardTitle>Encrypted router setup</CardTitle>
+        <CardDescription>
+          One-click router setup tries api-ssl first. Without this, it falls back to the unencrypted api when
+          api-ssl does not answer, and marks the router “Unencrypted API”. A router where api-ssl worked once
+          is never downgraded.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <label className="flex items-center gap-2.5 text-sm font-semibold">
+          <Checkbox
+            role="switch"
+            aria-checked={checked}
+            checked={checked}
+            disabled={toggle.isPending}
+            onChange={(e) => toggle.mutate(e.target.checked)}
+          />
+          Require encrypted (api-ssl) for one-click setup
+        </label>
+      </CardContent>
+    </Card>
   );
 }
 

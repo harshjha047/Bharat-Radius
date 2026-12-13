@@ -87,6 +87,7 @@ import {
   manualConfigCheck,
   manualOutcome,
   manualProbeId,
+  pushOutcome,
   setupState,
   supersededAttempt,
 } from './setup-state.js';
@@ -217,6 +218,8 @@ const pushView = z.object({
       message: z.string().nullable(),
     })
     .nullable(),
+  /** confirming: Verify or the second readback still to come · failed: the push, Verify or the readback failed. */
+  outcome: z.enum(['none', 'confirming', 'operational', 'failed']),
   /** Configured, verified (readback and test CoA) and confirmed by the second readback. */
   operational: z.boolean(),
 });
@@ -2793,12 +2796,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
   private pushViewOf(n: NasDeviceDoc | null, r: NasApiPush): z.output<typeof pushView> {
     const first = r.attempts[0];
     const tlsTried = first?.tls && first.kind !== 'ok' ? { port: first.port, kind: first.kind } : null;
-    const m = n?.manualConfig;
-    const verified =
-      !!m &&
-      m.source === 'api-push' &&
-      m.requestedAt >= r.requestedAt &&
-      manualOutcome(m, n.coaProbe).state === 'verified';
     return {
       id: r.id,
       state: r.state,
@@ -2825,7 +2822,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             message: r.confirm.message ?? null,
           }
         : null,
-      operational: r.state === 'configured' && r.confirm?.state === 'ok' && verified,
+      outcome: pushOutcome(r, n?.manualConfig, n?.coaProbe),
+      operational: pushOutcome(r, n?.manualConfig, n?.coaProbe) === 'operational',
     };
   }
 
