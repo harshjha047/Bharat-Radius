@@ -430,7 +430,7 @@ describe('keys without an IP lock (owner decision: any address, mitigated by aud
     expect(await audits('integration.new_address', id)).toBe(2);
     expect(await audits('integration.alert', id)).toBe(1);
     const doc = await integrationClients(h.db).findOne({ _id: id });
-    expect(doc!.seen!.map((s) => s.ip).sort()).toEqual([FAR, FAR2]);
+    expect(doc!.seen!.map((s) => s.ip).sort()).toEqual([FAR, FAR2].sort());
     expect(doc!.alerts!.new_address).toBeInstanceOf(Date);
   });
 
