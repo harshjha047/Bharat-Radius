@@ -434,6 +434,36 @@ describe('keys without an IP lock (owner decision: any address, mitigated by aud
     expect(doc!.alerts!.new_address).toBeInstanceOf(Date);
   });
 
+  it('IPv6 addresses count by /64: one host rotating inside its /64 is one address', async () => {
+    const k = await key(alpha, ['customer']);
+    const get = (ip: string) =>
+      call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, ip);
+    for (const ip of ['2001:db8:1:2::1', '2001:db8:1:2::ffff', '2001:db8:1:2:aaaa:bbbb:cccc:9'])
+      expect((await get(ip)).status, ip).toBe(200);
+    expect(await audits('integration.new_address', k.client._id)).toBe(1);
+    expect((await get('2001:db8:1:3::1')).status).toBe(200);
+    const doc = await integrationClients(h.db).findOne({ _id: k.client._id });
+    expect(doc!.seen!.map((s) => s.ip).sort()).toEqual(['2001:db8:1:2::/64', '2001:db8:1:3::/64']);
+    expect(await audits('integration.new_address', k.client._id)).toBe(2);
+    const a = await h.db
+      .collection<AuditLogDoc>('audit_logs')
+      .findOne({ action: 'integration.new_address', 'entity.id': k.client._id.toHexString() });
+    expect(a!.after).toMatchObject({ ip: '2001:db8:1:2::1', network: '2001:db8:1:2::/64' });
+  });
+
+  it('new-address audit entries are capped at 10 an hour per key; the alert stays once an hour', async () => {
+    const k = await key(alpha, ['customer']);
+    for (let i = 1; i <= 12; i++)
+      expect(
+        (await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, `198.18.1.${i}`))
+          .status,
+      ).toBe(200);
+    expect(await audits('integration.new_address', k.client._id)).toBe(10);
+    expect(await audits('integration.alert', k.client._id, { 'after.kind': 'new_address' })).toBe(1);
+    const doc = await integrationClients(h.db).findOne({ _id: k.client._id });
+    expect(doc!.seen).toHaveLength(12);
+  });
+
   it('keeps only the 50 most recently used addresses', async () => {
     const k = await key(alpha, ['customer']);
     for (let i = 1; i <= 52; i++)

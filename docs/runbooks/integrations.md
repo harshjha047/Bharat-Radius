@@ -68,9 +68,9 @@ X-Actor-Name: <app user name>
 | What | Limit / record |
 |---|---|
 | All calls | `INTEGRATION_RATE_PER_MIN` (600) per key per minute; over it: 429 with `Retry-After` |
-| Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute; over it: 429 with `Retry-After`; the first refusal in a minute is audited `integration.sensitive_limited` |
+| Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute and `INTEGRATION_SENSITIVE_PER_HOUR` (300) per key per hour; over either: 429 with `Retry-After`; the first refusal in each window is audited `integration.sensitive_limited` (`perMinute` / `perHour`) |
 | Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
-| New address | Each key keeps the 50 addresses it was used from most recently (`seen`). A new one is audited `integration.new_address` and alerts (`IntegrationKeyNewAddress`, warning) |
+| New address | Each key keeps the 50 addresses it was used from most recently (`seen`); IPv6 counts by /64 (`2001:db8:1:2::/64`), so one host rotating inside its /64 is one address. A new one is audited `integration.new_address` (at most 10 entries per key per hour) and alerts (`IntegrationKeyNewAddress`, warning) |
 | Bulk | More than 20 sensitive calls by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical) |
 
 Each alert fires at most once per key per hour (`integration.alert` in the audit log). The API stamps the key; the
@@ -87,7 +87,7 @@ within 30 s), then look at what was revealed (`subscriber.password_reveal`, `kyc
 Owner decision: a key without `--ip` can reveal PPPoE passwords and open KYC documents from any address. Whoever
 holds a leaked staff key can do so until it is rotated, disabled or expires; it stays inside that key's ISP (tenant
 scoping is unchanged). Mitigations: one key per app, the audit trail above, the per-key limits (30 sensitive
-calls a minute), the new-address and bulk alerts, and optional expiry. The IP lock remains available and is still
+calls a minute, 300 an hour), the new-address and bulk alerts, and optional expiry. The IP lock remains available and is still
 the stronger control.
 
 Phone sign-in proves nothing (no OTP until DLT): verify is limited per phone (10), app device (20) and end-user IP

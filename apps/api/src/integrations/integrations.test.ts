@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
 import { checkWebhookUrl, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
-import { allowList, hasScope } from './integration-auth.js';
+import { addressKey, allowList, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
 const claims = {
@@ -47,6 +47,18 @@ describe('integration keys', () => {
     expect(parseIpAllow(undefined)).toEqual([]);
     expect(parseIpAllow(' , ')).toEqual([]);
     expect(parseIpAllow('203.0.113.7, 2001:db8::/48')).toEqual(['203.0.113.7', '2001:db8::/48']);
+  });
+
+  it('remembers IPv4 addresses as is and IPv6 by /64', () => {
+    expect(addressKey('203.0.113.5')).toBe('203.0.113.5');
+    expect(addressKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:db8:1:2:aaaa:bbbb:cccc:9')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:0db8:0001:0002:0000:0000:0000:0001')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(addressKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressKey('::1')).toBe('0:0:0:0::/64');
+    expect(addressKey('64:ff9b::198.51.100.1')).toBe('64:ff9b:0:0::/64');
+    expect(addressKey('1:2:3:4:5:6:198.51.100.1')).toBe('1:2:3:4::/64');
   });
 
   it('expiry must be a real date in the future', () => {

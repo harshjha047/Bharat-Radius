@@ -47,6 +47,8 @@ export const SEEN_MAX = 50;
 export const BULK_MAX = 20;
 const BULK_WINDOW_SECS = 600;
 const ALERT_EVERY_MS = 3600_000;
+/** New-address audit entries per key per hour (one IPv6 /64 is one address; the alert stays once an hour). */
+export const NEW_ADDRESS_AUDITS_PER_HOUR = 10;
 
 const CACHE_TTL_MS = 30_000;
 const TOUCH_EVERY_MS = 60_000;
@@ -80,6 +82,24 @@ export function allowList(cidrs: readonly string[]): BlockList {
 
 /** req.ip (Fastify, TRUST_PROXY-aware) with IPv4-mapped IPv6 unwrapped. */
 const clientIp = (ip: string) => (ip.startsWith('::ffff:') ? ip.slice(7) : ip);
+
+/**
+ * How an address is remembered: IPv4 as is, IPv6 as its /64 ("2001:db8:1:2::/64"), since one host can hold a whole
+ * /64 and would otherwise make every call look new.
+ */
+export function addressKey(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const [head = '', tail = ''] = ip.split('::');
+  const part = (x: string) => (x ? x.split(':') : []);
+  const width = (g: string[]) => g.reduce((n, x) => n + (x.includes('.') ? 2 : 1), 0);
+  const h = part(head);
+  const t = part(tail);
+  const groups = ip.includes('::') ? [...h, ...Array<string>(8 - width(h) - width(t)).fill('0'), ...t] : h;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(':')}::/64`;
+}
 
 function allowed(list: BlockList, ip: string): boolean {
   const family = isIP(ip);
@@ -182,6 +202,13 @@ export class IntegrationAuth {
     const bulk = await this.limiter.hit(`integration:bulk:${id}`, BULK_WINDOW_SECS);
     if (bulk.count > BULK_MAX)
       await this.alert(doc, 'bulk_sensitive', req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+    const maxH = this.config.INTEGRATION_SENSITIVE_PER_HOUR;
+    const hour = await this.limiter.hit(`integration:sensitive-hour:${id}`, 3600);
+    if (hour.count > maxH) {
+      if (hour.count === maxH + 1)
+        await this.note(doc, req, 'integration.sensitive_limited', { perHour: maxH });
+      throw tooMany(hour.retryAfterSecs);
+    }
     const max = this.config.INTEGRATION_SENSITIVE_PER_MIN;
     const s = await this.limiter.hit(`integration:sensitive:${id}`, 60);
     if (s.count > max) {
@@ -190,9 +217,13 @@ export class IntegrationAuth {
     }
   }
 
-  /** Remember the address (50 most recent); a new one is audited and alerted. Also keeps lastUsedAt fresh. */
-  private async seen(c: Cached, ip: string, req: FastifyRequest): Promise<void> {
+  /**
+   * Remember the address (50 most recent; IPv6 by /64); a new one is audited (10 an hour per key at most) and
+   * alerted (once an hour). Also keeps lastUsedAt fresh.
+   */
+  private async seen(c: Cached, addr: string, req: FastifyRequest): Promise<void> {
     const now = new Date();
+    const ip = addressKey(addr);
     const known = c.doc.seen?.find((s) => s.ip === ip);
     if (known) {
       if (now.getTime() - known.lastAt.getTime() < TOUCH_EVERY_MS) return;
@@ -214,8 +245,13 @@ export class IntegrationAuth {
       },
     );
     if (!r.modifiedCount) return;
-    await this.note(c.doc, req, 'integration.new_address', { ip });
-    await this.alert(c.doc, 'new_address', req, { ip });
+    const n = await this.limiter.hit(`integration:new-address:${c.doc._id.toHexString()}`, 3600);
+    if (n.count <= NEW_ADDRESS_AUDITS_PER_HOUR)
+      await this.note(c.doc, req, 'integration.new_address', {
+        ip: addr,
+        ...(ip !== addr ? { network: ip } : {}),
+      });
+    await this.alert(c.doc, 'new_address', req, { ip: addr });
   }
 
   async authenticate(

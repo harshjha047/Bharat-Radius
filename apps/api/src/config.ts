@@ -108,6 +108,8 @@ const schema = z
     INTEGRATION_RATE_PER_MIN: z.coerce.number().int().min(1).default(600),
     /** Password reveals and KYC views/opens per minute per integration key. */
     INTEGRATION_SENSITIVE_PER_MIN: z.coerce.number().int().min(1).default(30),
+    /** The same calls per hour per integration key. */
+    INTEGRATION_SENSITIVE_PER_HOUR: z.coerce.number().int().min(1).default(300),
   })
   .refine(
     (c) =>
