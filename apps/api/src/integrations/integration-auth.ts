@@ -111,7 +111,7 @@ const header = (req: FastifyRequest, name: string) => {
   return typeof v === 'string' ? v.trim() : undefined;
 };
 
-/** Bearer server keys for the ISP's own apps: hash check, IP allow-list (if any), scope, actor, limits, alerts. */
+/** Bearer server keys for the ISP's own apps: hash check, IP allow-list (if enforced), scope, actor, limits, alerts. */
 @Injectable()
 export class IntegrationAuth {
   private readonly cache = new Map<string, Cached>();
@@ -266,8 +266,9 @@ export class IntegrationAuth {
     const got = Buffer.from(hashIntegrationSecret(key.secret), 'hex');
     if (!c || !timingSafeEqual(want, got)) throw unauthenticated('Integration key not valid');
     const ip = clientIp(req.ip);
-    // Opt-in lock: a key with an allow-list is held to it on every route; an empty list means any address.
-    if (c.allow && !allowed(c.allow, ip))
+    // Owner decision: no IP lock unless INTEGRATION_IP_ALLOW_ENFORCED; then a key with an allow-list is held to it
+    // on every route (an empty list means any address).
+    if (this.config.INTEGRATION_IP_ALLOW_ENFORCED && c.allow && !allowed(c.allow, ip))
       throw forbidden('Calls from this address are not allowed for this key');
 
     const scopes = new Set(c.doc.scopes);

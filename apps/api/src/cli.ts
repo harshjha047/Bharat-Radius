@@ -25,6 +25,8 @@ import { benchSearch, removeScale, seedScale } from './scale-seed.js';
 import { email as emailSchema, phone as phoneSchema } from './http/schemas.js';
 import {
   ANY_ADDRESS_WARNING,
+  IP_IGNORED_NOTE,
+  ipAllowEnforced,
   createIntegrationClient,
   listIntegrationClients,
   parseExpiry,
@@ -57,7 +59,7 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
   integration-create  --tenant <slug> --name <n> --scopes <staff|customer> [--ip <cidr,...>] [--expires <date>]
-                      [--webhook <https url>]   no --ip: the key works from any address
+                      [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
@@ -373,7 +375,8 @@ async function main() {
           ...(v.webhook ? { webhookUrl: v.webhook } : {}),
         });
         console.log(`integration ${r.client._id.toHexString()} for ${t.name}: ${r.client.scopes.join(', ')}`);
-        if (!r.client.ipAllow.length) console.log(ANY_ADDRESS_WARNING);
+        if (r.client.ipAllow.length && !ipAllowEnforced()) console.log(IP_IGNORED_NOTE);
+        console.log(ANY_ADDRESS_WARNING);
         console.log(`key (shown once, store it in the app's secret store): ${r.key}`);
         if (r.webhookSecret) console.log(`webhook signing secret (shown once): ${r.webhookSecret}`);
         return;
@@ -388,7 +391,9 @@ async function main() {
               c.name,
               c.status,
               c.scopes.join('+'),
-              c.ipAllow.join(',') || 'any address',
+              c.ipAllow.length
+                ? `${c.ipAllow.join(',')}${ipAllowEnforced() ? '' : ' (ignored)'}`
+                : 'any address',
               c.expiresAt ? `expires ${c.expiresAt.toISOString()}` : 'no expiry',
               c.webhook?.url ?? '-',
               c.lastUsedAt?.toISOString() ?? 'never used',

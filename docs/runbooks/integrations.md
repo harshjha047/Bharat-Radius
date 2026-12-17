@@ -21,10 +21,13 @@ sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
 The key (`brk_<id>_<secret>`) and the webhook signing secret (`whsec_…`) are printed once; put them in the app's
 secret store. Only a SHA-256 of the key is kept.
 
-- `--ip <cidr,…>` (optional) locks the key to those addresses on every route; calls from anywhere else get 403.
-  Without `--ip` the key works from any address, password and KYC included (see "Risk accepted" below), and the
-  command prints: *This key works from any address, including password reveal and KYC: keep it secret, rotate it
-  if exposed.* Prefer `--ip` whenever the app has a fixed address.
+- IP lock: off for every key. While `INTEGRATION_IP_ALLOW_ENFORCED=false` (the default) every key works from any
+  address on every route, password and KYC included, even a key that has addresses listed (see "Risk accepted"
+  below). The command prints for every new key: *This key works from any address, including password reveal and
+  KYC: keep it secret, rotate it if exposed.*
+- `--ip <cidr,…>` (optional) is still accepted and stored, but while enforcement is off the command prints
+  `--ip: ignored while INTEGRATION_IP_ALLOW_ENFORCED is false` and `integration-list` marks the list `(ignored)`.
+  To turn the lock back on, see "IP lock (off by default)" below.
 - `--expires <date>` (optional, ISO date or date-time) refuses the key after that moment (401, audited
   `integration.key_expired`, at most once a minute per key). Rotate or create a new key before it runs out.
 
@@ -35,12 +38,21 @@ Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …
 
 | Task | Command |
 |---|---|
-| List | `integration-list [--tenant <slug>]` (id, scopes, IPs or `any address`, expiry, webhook, last use) |
+| List | `integration-list [--tenant <slug>]` (id, scopes, IPs (`(ignored)` while the lock is off) or `any address`, expiry, webhook, last use) |
 | New key (leak, staff change) | `integration-rotate --id <id>`; the old key stops within 30 s |
 | Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
 | Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
 
 Every command is written to the audit log (`integration.*`, actor `cli`).
+
+### IP lock (off by default)
+
+The API logs one line at startup with the state (`integration keys: IP allow-lists ignored …` or `… enforced`). To
+enforce the lock again: set `INTEGRATION_IP_ALLOW_ENFORCED=true` in `/etc/isp-app/app.env`, give each key that needs it an
+allow-list (`integration-create … --ip`; a key without one keeps working from any address), restart the API
+(`sudo docker compose up -d api`) and check the startup line. From then on a key with an allow-list gets 403 from any
+other address, on every route. Stored lists are never deleted while the lock is off, so turning it on restores them
+as they were; check `integration-list` first, since an outdated list will lock the app out.
 
 ## Calling the API
 
@@ -84,11 +96,12 @@ within 30 s), then look at what was revealed (`subscriber.password_reveal`, `kyc
 
 ## Risk accepted
 
-Owner decision: a key without `--ip` can reveal PPPoE passwords and open KYC documents from any address. Whoever
-holds a leaked staff key can do so until it is rotated, disabled or expires; it stays inside that key's ISP (tenant
-scoping is unchanged). Mitigations: one key per app, the audit trail above, the per-key limits (30 sensitive
-calls a minute, 300 an hour), the new-address and bulk alerts, and optional expiry. The IP lock remains available and is still
-the stronger control.
+Owner decision: no IP-based access control for integration keys. With `INTEGRATION_IP_ALLOW_ENFORCED=false` (the
+default) this applies to ALL keys, including keys with addresses listed: any staff key can reveal PPPoE passwords
+and open KYC documents from any address. Whoever holds a leaked staff key can do so until it is rotated, disabled or
+expires; it stays inside that key's ISP (tenant scoping is unchanged). Mitigations: one key per app, the audit trail
+above, the per-key limits (30 sensitive calls a minute, 300 an hour), the new-address and bulk alerts, and optional
+expiry. The IP lock is the stronger control and can be turned back on (see "IP lock (off by default)").
 
 Phone sign-in proves nothing (no OTP until DLT): verify is limited per phone (10), app device (20) and end-user IP
 (30) per 15 minutes; every attempt is audited with the phone masked. When OTP goes live, end every phone-only

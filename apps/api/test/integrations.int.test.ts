@@ -51,7 +51,8 @@ async function call(
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'isp-int-'));
-  h = await startHarness({ FILES_DIR: dir });
+  // This file covers the opt-in lock (INTEGRATION_IP_ALLOW_ENFORCED=true); integration-ip-off covers the default.
+  h = await startHarness({ FILES_DIR: dir, INTEGRATION_IP_ALLOW_ENFORCED: 'true' });
   alpha = await seedTenant(h.db, 'alpha');
   bravo = await seedTenant(h.db, 'bravo');
   subA = await seedSubscriber(h, alpha, 'alpha-user');
@@ -386,7 +387,7 @@ describe('keys without an IP lock (owner decision: any address, mitigated by aud
     ).toBe(200);
   });
 
-  it('a key with a lock is held to it on every route; X-Forwarded-For from outside is ignored', async () => {
+  it('with INTEGRATION_IP_ALLOW_ENFORCED=true a key with a lock is held to it on every route; X-Forwarded-For from outside is ignored', async () => {
     const locked = await key(alpha, ['staff'], { ipAllow: ['203.0.113.0/24'] });
     for (const path of [`customers/${subA}`, `customers/${subA}/password`, `customers/${subA}/kyc`]) {
       const url = `/api/v1/integrations/${path}`;

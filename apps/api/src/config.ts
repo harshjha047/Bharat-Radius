@@ -110,6 +110,8 @@ const schema = z
     INTEGRATION_SENSITIVE_PER_MIN: z.coerce.number().int().min(1).default(30),
     /** The same calls per hour per integration key. */
     INTEGRATION_SENSITIVE_PER_HOUR: z.coerce.number().int().min(1).default(300),
+    /** Off (default): every key's ipAllow is ignored on every route. On: a key with an ipAllow is held to it. */
+    INTEGRATION_IP_ALLOW_ENFORCED: bool.transform((v) => v ?? false),
   })
   .refine(
     (c) =>

@@ -40,7 +40,11 @@ export function parseScopes(raw: string): IntegrationScope[] {
   return s as IntegrationScope[];
 }
 
-/** Printed when a key is created without an IP lock. */
+/** INTEGRATION_IP_ALLOW_ENFORCED as the API reads it (config.ts `bool`): off unless "true" or "1". */
+export const ipAllowEnforced = (v = process.env.INTEGRATION_IP_ALLOW_ENFORCED) => v === 'true' || v === '1';
+export const IP_IGNORED_NOTE = '--ip: ignored while INTEGRATION_IP_ALLOW_ENFORCED is false';
+
+/** Printed for every new key. */
 export const ANY_ADDRESS_WARNING =
   'This key works from any address, including password reveal and KYC: keep it secret, rotate it if exposed.';
 

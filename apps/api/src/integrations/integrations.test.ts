@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
-import { checkWebhookUrl, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
+import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
 import { addressKey, allowList, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
@@ -99,5 +99,15 @@ describe('KYC file links', () => {
     expect(links.verify(`${p}.${s}x`, 1_000)).toBeNull();
     expect(links.verify(`${p}.${s}.x`, 1_000)).toBeNull();
     expect(new KycLinks('y'.repeat(64)).verify(t, 1_000)).toBeNull();
+  });
+});
+
+describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
+  it('is off unless "true" or "1", like the API config', () => {
+    expect(ipAllowEnforced(undefined)).toBe(false);
+    expect(ipAllowEnforced('false')).toBe(false);
+    expect(ipAllowEnforced('0')).toBe(false);
+    expect(ipAllowEnforced('true')).toBe(true);
+    expect(ipAllowEnforced('1')).toBe(true);
   });
 });
