@@ -19,6 +19,7 @@ import {
   INTEGRATION_EVENT_TYPES,
   ScopedDb,
   customerProfiles,
+  integrationClients,
   type IncidentDoc,
   type IntegrationEventDoc,
   type InvoiceDoc,
@@ -44,7 +45,7 @@ import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { Files } from '../storage/storage.js';
 import { SubscribersService } from '../subscribers/subscribers.js';
-import { hasScope } from './integration-auth.js';
+import { IntegrationAuth, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
 const WINDOW_SECS = 15 * 60;
@@ -324,6 +325,7 @@ export class IntegrationsService {
     @Inject(KycService) private readonly kycs: KycService,
     @Inject(Files) private readonly files: Files,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(IntegrationAuth) private readonly auth: IntegrationAuth,
   ) {
     this.links = new KycLinks(config.JWT_SIGNING_KEY);
   }
@@ -523,12 +525,23 @@ export class IntegrationsService {
     };
   }
 
-  /** Opens a file from a link (no key: the link is the credential, valid a few minutes). */
+  /**
+   * Opens a file from a link (no key: the link is the credential, valid a few minutes). Counts as a sensitive call
+   * of the key it was issued to (expiry, limits, bulk alert); no IP lock, since the app user's browser opens it.
+   */
   async kycFile(token: string, req: FastifyRequest) {
     const c = this.links.verify(token);
-    if (!c)
-      throw new AppError(410, 'LINK_EXPIRED', 'This link has expired. Open the document again from the app.');
+    const expired = () =>
+      new AppError(410, 'LINK_EXPIRED', 'This link has expired. Open the document again from the app.');
+    if (!c) throw expired();
     const tenantId = new ObjectId(c.t);
+    const key = await integrationClients(this.mongo.db).findOne({
+      _id: new ObjectId(c.c),
+      tenantId,
+      status: 'active',
+    });
+    if (!key) throw expired();
+    await this.auth.admit(key, req, true);
     const d = await this.mongo.db
       .collection<KycDocumentDoc>('kyc_documents')
       .findOne({ _id: new ObjectId(c.d), tenantId, removed: { $exists: false } });
@@ -537,7 +550,7 @@ export class IntegrationsService {
     if (!data) throw new AppError(410, 'NOT_FOUND', 'The file is missing from storage');
     await this.audit.record({
       tenantId,
-      actor: { id: `${c.c}:${c.a}`, type: 'integration', name: c.n },
+      actor: { id: `${c.c}:${c.a}`, type: 'integration', name: `${key.name} · ${c.n}` },
       action: 'kyc.view',
       entity: { type: 'subscriber', id: d.subscriberId.toHexString() },
       after: { documentId: d._id.toHexString(), kind: d.kind, via: 'integration-link' },

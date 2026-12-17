@@ -158,6 +158,21 @@ groups:
           runbook: docs/runbooks/billing.md
 
       # ---- WP 4.9 ----
+      # ---- Integration keys: a key may have no IP lock (docs/runbooks/integrations.md, "Risk accepted") ----
+      - alert: IntegrationKeyNewAddress
+        expr: time() - isp_integration_alert_timestamp_seconds{kind="new_address"} < 3600
+        labels: { severity: warning }
+        annotations:
+          summary: 'App key "{{ $labels.client }}" was used from an address it never used before (audit: integration.new_address)'
+          runbook: docs/runbooks/integrations.md
+
+      - alert: IntegrationKeyBulkSensitive
+        expr: time() - isp_integration_alert_timestamp_seconds{kind="bulk_sensitive"} < 3600
+        labels: { severity: critical }
+        annotations:
+          summary: 'App key "{{ $labels.client }}" made more than 20 password/KYC calls in 10 minutes'
+          runbook: docs/runbooks/integrations.md
+
       - alert: OutboxErrors
         expr: increase(isp_outbox_errors_total[15m]) > 10
         for: 15m

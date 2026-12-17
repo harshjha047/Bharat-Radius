@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
-import { checkWebhookUrl, parseIpAllow, parseScopes } from './clients.js';
-import { allowList, hasScope } from './integration-auth.js';
+import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
+import { addressKey, allowList, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
 const claims = {
@@ -40,7 +40,32 @@ describe('integration keys', () => {
     expect(b.check('2001:db8::1', 'ipv6')).toBe(true);
     expect(() => allowList(['10.0.0.0/33'])).toThrow();
     expect(() => allowList(['example.com'])).toThrow();
-    expect(() => parseIpAllow(' , ')).toThrow();
+    expect(() => parseIpAllow('example.com')).toThrow();
+  });
+
+  it('the IP lock is optional: no --ip means any address', () => {
+    expect(parseIpAllow(undefined)).toEqual([]);
+    expect(parseIpAllow(' , ')).toEqual([]);
+    expect(parseIpAllow('203.0.113.7, 2001:db8::/48')).toEqual(['203.0.113.7', '2001:db8::/48']);
+  });
+
+  it('remembers IPv4 addresses as is and IPv6 by /64', () => {
+    expect(addressKey('203.0.113.5')).toBe('203.0.113.5');
+    expect(addressKey('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:db8:1:2:aaaa:bbbb:cccc:9')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:0db8:0001:0002:0000:0000:0000:0001')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(addressKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressKey('::1')).toBe('0:0:0:0::/64');
+    expect(addressKey('64:ff9b::198.51.100.1')).toBe('64:ff9b:0:0::/64');
+    expect(addressKey('1:2:3:4:5:6:198.51.100.1')).toBe('1:2:3:4::/64');
+  });
+
+  it('expiry must be a real date in the future', () => {
+    const now = new Date('2026-12-17T00:00:00Z');
+    expect(parseExpiry('2027-06-30', now)).toEqual(new Date('2027-06-30T00:00:00Z'));
+    expect(() => parseExpiry('2026-01-01', now)).toThrow('future');
+    expect(() => parseExpiry('soon', now)).toThrow();
   });
 
   it('checks scopes and webhook URLs given on the command line', () => {
@@ -74,5 +99,15 @@ describe('KYC file links', () => {
     expect(links.verify(`${p}.${s}x`, 1_000)).toBeNull();
     expect(links.verify(`${p}.${s}.x`, 1_000)).toBeNull();
     expect(new KycLinks('y'.repeat(64)).verify(t, 1_000)).toBeNull();
+  });
+});
+
+describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
+  it('is off unless "true" or "1", like the API config', () => {
+    expect(ipAllowEnforced(undefined)).toBe(false);
+    expect(ipAllowEnforced('false')).toBe(false);
+    expect(ipAllowEnforced('0')).toBe(false);
+    expect(ipAllowEnforced('true')).toBe(true);
+    expect(ipAllowEnforced('1')).toBe(true);
   });
 });

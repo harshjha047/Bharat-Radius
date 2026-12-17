@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   connectMongo,
   expiryReminders,
+  integrationClients,
   notifications,
   pendingMigrations,
   postpaidInvoices,
@@ -155,6 +156,20 @@ async function metrics(): Promise<string> {
     '# HELP isp_sms_failed_24h SMS that failed after all retries in the last 24 hours.',
     '# TYPE isp_sms_failed_24h gauge',
     `isp_sms_failed_24h ${smsFailed}`,
+  );
+  const keys = await integrationClients(db)
+    .find({ alerts: { $exists: true } }, { projection: { name: 1, alerts: 1 } })
+    .toArray();
+  const label = (v: string) => v.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n');
+  lines.push(
+    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive.',
+    '# TYPE isp_integration_alert_timestamp_seconds gauge',
+    ...keys.flatMap((k) =>
+      Object.entries(k.alerts ?? {}).map(
+        ([kind, at]) =>
+          `isp_integration_alert_timestamp_seconds{client_id="${k._id.toHexString()}",client="${label(k.name)}",kind="${kind}"} ${at.getTime() / 1000}`,
+      ),
+    ),
   );
   const jobs = await db.collection<JobDoc>('_jobs').find({}).toArray();
   lines.push(

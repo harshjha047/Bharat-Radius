@@ -24,8 +24,12 @@ import { filesFromEnv } from './storage/storage.js';
 import { benchSearch, removeScale, seedScale } from './scale-seed.js';
 import { email as emailSchema, phone as phoneSchema } from './http/schemas.js';
 import {
+  ANY_ADDRESS_WARNING,
+  IP_IGNORED_NOTE,
+  ipAllowEnforced,
   createIntegrationClient,
   listIntegrationClients,
+  parseExpiry,
   parseIpAllow,
   parseScopes,
   rotateIntegrationKey,
@@ -54,7 +58,8 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
-  integration-create  --tenant <slug> --name <n> --scopes <staff|customer> --ip <cidr,...> [--webhook <https url>]
+  integration-create  --tenant <slug> --name <n> --scopes <staff|customer> [--ip <cidr,...>] [--expires <date>]
+                      [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
@@ -115,6 +120,7 @@ async function main() {
         'id',
         'scopes',
         'ip',
+        'expires',
         'webhook',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
@@ -358,16 +364,19 @@ async function main() {
         return t;
       };
       if (cmd === 'integration-create') {
-        need(v, 'tenant', 'name', 'scopes', 'ip');
+        need(v, 'tenant', 'name', 'scopes');
         const t = await tenantBySlug(v.tenant!);
         const r = await createIntegrationClient(db, crypto(), {
           tenantId: t._id,
           name: v.name!,
           scopes: parseScopes(v.scopes!),
-          ipAllow: parseIpAllow(v.ip!),
+          ipAllow: parseIpAllow(v.ip),
+          ...(v.expires ? { expiresAt: parseExpiry(v.expires) } : {}),
           ...(v.webhook ? { webhookUrl: v.webhook } : {}),
         });
         console.log(`integration ${r.client._id.toHexString()} for ${t.name}: ${r.client.scopes.join(', ')}`);
+        if (r.client.ipAllow.length && !ipAllowEnforced()) console.log(IP_IGNORED_NOTE);
+        console.log(ANY_ADDRESS_WARNING);
         console.log(`key (shown once, store it in the app's secret store): ${r.key}`);
         if (r.webhookSecret) console.log(`webhook signing secret (shown once): ${r.webhookSecret}`);
         return;
@@ -382,7 +391,10 @@ async function main() {
               c.name,
               c.status,
               c.scopes.join('+'),
-              c.ipAllow.join(','),
+              c.ipAllow.length
+                ? `${c.ipAllow.join(',')}${ipAllowEnforced() ? '' : ' (ignored)'}`
+                : 'any address',
+              c.expiresAt ? `expires ${c.expiresAt.toISOString()}` : 'no expiry',
               c.webhook?.url ?? '-',
               c.lastUsedAt?.toISOString() ?? 'never used',
             ].join('\t'),

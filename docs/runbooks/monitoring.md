@@ -54,6 +54,8 @@ sudo systemctl disable --now isp-radius-status.timer prometheus-postgres-exporte
 | ReconcileStale | Nightly reconciliation has not succeeded for 26 h | billing.md; `$C run-job reconcile-wallets` |
 | BackupMissing (critical) | A backup kind (`mongo`, `postgres`, `etc`) not successful for 26 h | backups.md |
 | BackupNeverRan | No backup metric at all for 26 h (backups not installed) | backups.md |
+| IntegrationKeyNewAddress | An app key was used from an address it never used before (fires for 1 h, at most hourly per key) | integrations.md, "Limits, audit and alerts" |
+| IntegrationKeyBulkSensitive (critical) | One app key made > 20 password/KYC calls in 10 min | integrations.md; rotate the key if the calls are not the app's |
 
 ### Synthetic login
 
