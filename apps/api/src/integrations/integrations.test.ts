@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
-import { checkWebhookUrl, parseIpAllow, parseScopes } from './clients.js';
+import { checkWebhookUrl, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
 import { allowList, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
@@ -40,7 +40,20 @@ describe('integration keys', () => {
     expect(b.check('2001:db8::1', 'ipv6')).toBe(true);
     expect(() => allowList(['10.0.0.0/33'])).toThrow();
     expect(() => allowList(['example.com'])).toThrow();
-    expect(() => parseIpAllow(' , ')).toThrow();
+    expect(() => parseIpAllow('example.com')).toThrow();
+  });
+
+  it('the IP lock is optional: no --ip means any address', () => {
+    expect(parseIpAllow(undefined)).toEqual([]);
+    expect(parseIpAllow(' , ')).toEqual([]);
+    expect(parseIpAllow('203.0.113.7, 2001:db8::/48')).toEqual(['203.0.113.7', '2001:db8::/48']);
+  });
+
+  it('expiry must be a real date in the future', () => {
+    const now = new Date('2026-12-17T00:00:00Z');
+    expect(parseExpiry('2027-06-30', now)).toEqual(new Date('2027-06-30T00:00:00Z'));
+    expect(() => parseExpiry('2026-01-01', now)).toThrow('future');
+    expect(() => parseExpiry('soon', now)).toThrow();
   });
 
   it('checks scopes and webhook URLs given on the command line', () => {

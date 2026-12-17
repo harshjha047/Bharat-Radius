@@ -1316,6 +1316,43 @@ const ipPools: Migration = {
   },
 };
 
+/** Integration keys: no IP lock needed (empty ipAllow = any address), optional expiry, seen addresses, alerts. */
+const integrationKeysAnyIp: Migration = {
+  id: '027_integration_keys_any_ip',
+  async up(db) {
+    await ensureCollection(db, 'integration_clients', {
+      bsonType: 'object',
+      required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
+      properties: {
+        tenantId: oid,
+        name: str,
+        keyId: { bsonType: 'string', pattern: '^[0-9a-f]{16}$' },
+        keyHash: { bsonType: 'string', pattern: '^[0-9a-f]{64}$' },
+        scopes: { bsonType: 'array', minItems: 1, items: { enum: ['customer', 'staff'] } },
+        ipAllow: { bsonType: 'array', items: str },
+        expiresAt: date,
+        seen: {
+          bsonType: 'array',
+          maxItems: 50,
+          items: {
+            bsonType: 'object',
+            required: ['ip', 'firstAt', 'lastAt'],
+            properties: { ip: str, firstAt: date, lastAt: date },
+          },
+        },
+        alerts: { bsonType: 'object', properties: { new_address: date, bulk_sensitive: date } },
+        webhook: {
+          bsonType: 'object',
+          required: ['url', 'secret'],
+          properties: { url: str, secret: encrypted, cursor: oid },
+        },
+        status: { enum: ['active', 'disabled'] },
+        ...standard,
+      },
+    });
+  },
+};
+
 const macBind: Migration = {
   id: '026_mac_bind',
   async up(db) {
@@ -1357,4 +1394,5 @@ export const MIGRATIONS: readonly Migration[] = [
   setupAutoVerify,
   ipPools,
   macBind,
+  integrationKeysAnyIp,
 ];

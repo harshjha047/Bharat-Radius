@@ -11,6 +11,9 @@ import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
  */
 export const INTEGRATION_SCOPES = ['customer', 'staff'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
+/** new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls. */
+export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive'] as const;
+export type IntegrationAlertKind = (typeof INTEGRATION_ALERT_KINDS)[number];
 
 export interface IntegrationClientDoc {
   _id: ObjectId;
@@ -21,8 +24,17 @@ export interface IntegrationClientDoc {
   /** SHA-256 (hex) of the secret part. */
   keyHash: string;
   scopes: IntegrationScope[];
-  /** CIDRs the client's server calls from; a call from anywhere else is refused. */
+  /**
+   * CIDRs the client's server calls from; a call from anywhere else is refused. Empty = any address, for every
+   * route (password and KYC included): the owner's accepted risk, see docs/runbooks/integrations.md.
+   */
   ipAllow: string[];
+  /** After this the key is refused (optional). */
+  expiresAt?: Date;
+  /** Addresses the key was used from: the 50 most recently used. A new one is audited and alerted. */
+  seen?: { ip: string; firstAt: Date; lastAt: Date }[];
+  /** When each alert last fired for this key (at most once an hour each); the workers export them to Prometheus. */
+  alerts?: Partial<Record<IntegrationAlertKind, Date>>;
   webhook?: {
     url: string;
     /** HMAC-SHA256 signing secret (AAD `integration.webhook:<clientId>`). */

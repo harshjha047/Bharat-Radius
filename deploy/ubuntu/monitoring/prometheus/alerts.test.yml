@@ -73,6 +73,32 @@ tests:
 
   - interval: 1m
     input_series:
+      # Stamped at t=0: fires for an hour, then resolves until the key is stamped again.
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="new_address"}'
+        values: '0x70'
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="bulk_sensitive"}'
+        values: '0x70'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IntegrationKeyNewAddress
+        exp_alerts:
+          - exp_labels: { severity: warning, job: workers, client_id: c1, client: App, kind: new_address }
+            exp_annotations:
+              summary: 'App key "App" was used from an address it never used before (audit: integration.new_address)'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 5m
+        alertname: IntegrationKeyBulkSensitive
+        exp_alerts:
+          - exp_labels: { severity: critical, job: workers, client_id: c1, client: App, kind: bulk_sensitive }
+            exp_annotations:
+              summary: 'App key "App" made more than 20 password/KYC calls in 10 minutes'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 61m
+        alertname: IntegrationKeyNewAddress
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
       - series: 'isp_wallets_frozen{job="workers"}'
         values: '0 0 1x10'
     alert_rule_test:

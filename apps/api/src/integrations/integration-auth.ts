@@ -6,13 +6,17 @@ import {
   hashIntegrationSecret,
   integrationClients,
   parseIntegrationKey,
+  type IntegrationAlertKind,
   type IntegrationClientDoc,
   type IntegrationScope,
   type MongoHandle,
 } from '@isp/db-mongo';
 import type { Permission } from '@isp/shared';
+import { AuditService } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
-import { AppError, forbidden, unauthenticated } from '../errors.js';
+import { RateLimiter } from '../auth/rate-limit.js';
+import { CONFIG, type Config } from '../config.js';
+import { AppError, forbidden, tooMany, unauthenticated } from '../errors.js';
 import type { EndpointOptions } from '../http/endpoint.js';
 import { MONGO } from '../infra/infra.module.js';
 
@@ -36,6 +40,14 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
   ],
 };
 
+/** Routes guarded by these are "sensitive": their own per-key limit and the bulk alert (plus KYC file opens). */
+export const SENSITIVE: ReadonlySet<Permission> = new Set(['subscribers.password.reveal', 'kyc.view']);
+export const SEEN_MAX = 50;
+/** More than this many sensitive calls by one key in BULK_WINDOW_SECS raises the bulk alert. */
+export const BULK_MAX = 20;
+const BULK_WINDOW_SECS = 600;
+const ALERT_EVERY_MS = 3600_000;
+
 const CACHE_TTL_MS = 30_000;
 const TOUCH_EVERY_MS = 60_000;
 const ACTOR_ID = /^[\w.@:-]{1,64}$/;
@@ -43,7 +55,8 @@ const ACTOR_ID = /^[\w.@:-]{1,64}$/;
 interface Cached {
   at: number;
   doc: IntegrationClientDoc;
-  allow: BlockList;
+  /** null: no IP lock (any address). */
+  allow: BlockList | null;
 }
 
 export const hasScope = (scopes: ReadonlySet<IntegrationScope>, need: IntegrationScope) =>
@@ -65,10 +78,12 @@ export function allowList(cidrs: readonly string[]): BlockList {
   return b;
 }
 
+/** req.ip (Fastify, TRUST_PROXY-aware) with IPv4-mapped IPv6 unwrapped. */
+const clientIp = (ip: string) => (ip.startsWith('::ffff:') ? ip.slice(7) : ip);
+
 function allowed(list: BlockList, ip: string): boolean {
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  const family = isIP(v4);
-  return family !== 0 && list.check(v4, family === 6 ? 'ipv6' : 'ipv4');
+  const family = isIP(ip);
+  return family !== 0 && list.check(ip, family === 6 ? 'ipv6' : 'ipv4');
 }
 
 const header = (req: FastifyRequest, name: string) => {
@@ -76,22 +91,31 @@ const header = (req: FastifyRequest, name: string) => {
   return typeof v === 'string' ? v.trim() : undefined;
 };
 
-/** Bearer server keys for the ISP's own apps: hash check, IP allow-list, scope and actor rules. */
+/** Bearer server keys for the ISP's own apps: hash check, IP allow-list (if any), scope, actor, limits, alerts. */
 @Injectable()
 export class IntegrationAuth {
   private readonly cache = new Map<string, Cached>();
 
-  constructor(@Inject(MONGO) private readonly mongo: MongoHandle) {}
+  constructor(
+    @Inject(MONGO) private readonly mongo: MongoHandle,
+    @Inject(CONFIG) private readonly config: Config,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  private get col() {
+    return integrationClients(this.mongo.db);
+  }
 
   private async client(keyId: string): Promise<Cached | null> {
     const hit = this.cache.get(keyId);
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit;
-    const doc = await integrationClients(this.mongo.db).findOne({ keyId, status: 'active' });
+    const doc = await this.col.findOne({ keyId, status: 'active' });
     if (!doc) {
       this.cache.delete(keyId);
       return null;
     }
-    const v = { at: Date.now(), doc, allow: allowList(doc.ipAllow) };
+    const v = { at: Date.now(), doc, allow: doc.ipAllow.length ? allowList(doc.ipAllow) : null };
     this.cache.set(keyId, v);
     return v;
   }
@@ -100,7 +124,104 @@ export class IntegrationAuth {
     this.cache.clear();
   }
 
-  async authenticate(req: FastifyRequest, opts: Pick<EndpointOptions, 'integration'>): Promise<AuthContext> {
+  private note(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    action: string,
+    after: Record<string, unknown>,
+  ) {
+    return this.audit.record({
+      tenantId: doc.tenantId,
+      actor: { id: doc._id.toHexString(), type: 'integration', name: doc.name },
+      action,
+      entity: { type: 'integration', id: doc._id.toHexString() },
+      after,
+      req,
+    });
+  }
+
+  /** At most once per key per hour per kind: stamp the key (the workers export it; Prometheus alerts on it). */
+  private async alert(
+    doc: IntegrationClientDoc,
+    kind: IntegrationAlertKind,
+    req: FastifyRequest,
+    after = {},
+  ) {
+    const now = new Date();
+    const field = `alerts.${kind}`;
+    const r = await this.col.updateOne(
+      {
+        _id: doc._id,
+        $or: [
+          { [field]: { $exists: false } },
+          { [field]: { $lt: new Date(now.getTime() - ALERT_EVERY_MS) } },
+        ],
+      },
+      { $set: { [field]: now } },
+    );
+    if (!r.modifiedCount) return;
+    req.log.warn({ integration: doc._id.toHexString(), kind }, 'integration key alert');
+    await this.note(doc, req, 'integration.alert', { kind, ...after });
+  }
+
+  /**
+   * Expiry and per-key limits for one call made with this key: every bearer call, and every KYC file opened from
+   * a link the key was given (`sensitive`). Throws 401 (expired) or 429 (with Retry-After).
+   */
+  async admit(doc: IntegrationClientDoc, req: FastifyRequest, sensitive: boolean): Promise<void> {
+    const id = doc._id.toHexString();
+    if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) {
+      // One audit entry a minute per key, so a leaked expired key cannot flood the log.
+      if ((await this.limiter.hit(`integration:expired:${id}`, 60)).count === 1)
+        await this.note(doc, req, 'integration.key_expired', { expiresAt: doc.expiresAt.toISOString() });
+      throw unauthenticated('Integration key has expired');
+    }
+    const all = await this.limiter.hit(`integration:all:${id}`, 60);
+    if (all.count > this.config.INTEGRATION_RATE_PER_MIN) throw tooMany(all.retryAfterSecs);
+    if (!sensitive) return;
+    const bulk = await this.limiter.hit(`integration:bulk:${id}`, BULK_WINDOW_SECS);
+    if (bulk.count > BULK_MAX)
+      await this.alert(doc, 'bulk_sensitive', req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+    const max = this.config.INTEGRATION_SENSITIVE_PER_MIN;
+    const s = await this.limiter.hit(`integration:sensitive:${id}`, 60);
+    if (s.count > max) {
+      if (s.count === max + 1) await this.note(doc, req, 'integration.sensitive_limited', { perMinute: max });
+      throw tooMany(s.retryAfterSecs);
+    }
+  }
+
+  /** Remember the address (50 most recent); a new one is audited and alerted. Also keeps lastUsedAt fresh. */
+  private async seen(c: Cached, ip: string, req: FastifyRequest): Promise<void> {
+    const now = new Date();
+    const known = c.doc.seen?.find((s) => s.ip === ip);
+    if (known) {
+      if (now.getTime() - known.lastAt.getTime() < TOUCH_EVERY_MS) return;
+      known.lastAt = c.doc.lastUsedAt = now;
+      void this.col
+        .updateOne({ _id: c.doc._id, 'seen.ip': ip }, { $set: { 'seen.$.lastAt': now, lastUsedAt: now } })
+        .catch((err: unknown) => req.log.warn({ err }, 'integration lastUsedAt update failed'));
+      return;
+    }
+    const entry = { ip, firstAt: now, lastAt: now };
+    c.doc.seen = [...(c.doc.seen ?? []), entry];
+    c.doc.lastUsedAt = now;
+    // The filter makes this atomic across API replicas: only the first call from a new address modifies.
+    const r = await this.col.updateOne(
+      { _id: c.doc._id, 'seen.ip': { $ne: ip } },
+      {
+        $push: { seen: { $each: [entry], $sort: { lastAt: 1 }, $slice: -SEEN_MAX } },
+        $set: { lastUsedAt: now },
+      },
+    );
+    if (!r.modifiedCount) return;
+    await this.note(c.doc, req, 'integration.new_address', { ip });
+    await this.alert(c.doc, 'new_address', req, { ip });
+  }
+
+  async authenticate(
+    req: FastifyRequest,
+    opts: Pick<EndpointOptions, 'integration' | 'permission'>,
+  ): Promise<AuthContext> {
     const auth = header(req, 'authorization');
     const key = auth?.startsWith('Bearer ') ? parseIntegrationKey(auth.slice(7).trim()) : null;
     if (!key) throw unauthenticated('Integration key required');
@@ -108,7 +229,10 @@ export class IntegrationAuth {
     const want = Buffer.from(c?.doc.keyHash ?? '0'.repeat(64), 'hex');
     const got = Buffer.from(hashIntegrationSecret(key.secret), 'hex');
     if (!c || !timingSafeEqual(want, got)) throw unauthenticated('Integration key not valid');
-    if (!allowed(c.allow, req.ip)) throw forbidden('Calls from this address are not allowed for this key');
+    const ip = clientIp(req.ip);
+    // Opt-in lock: a key with an allow-list is held to it on every route; an empty list means any address.
+    if (c.allow && !allowed(c.allow, ip))
+      throw forbidden('Calls from this address are not allowed for this key');
 
     const scopes = new Set(c.doc.scopes);
     const need = opts.integration?.scope ?? 'staff';
@@ -122,12 +246,8 @@ export class IntegrationAuth {
       throw new AppError(400, 'VALIDATION_FAILED', 'Name the signed-in user: X-Actor-Id and X-Actor-Name');
     const actor = actorId && actorName ? { id: actorId, name: actorName } : undefined;
 
-    if (!c.doc.lastUsedAt || Date.now() - c.doc.lastUsedAt.getTime() > TOUCH_EVERY_MS) {
-      c.doc.lastUsedAt = new Date();
-      void integrationClients(this.mongo.db)
-        .updateOne({ _id: c.doc._id }, { $set: { lastUsedAt: c.doc.lastUsedAt } })
-        .catch((err: unknown) => req.log.warn({ err }, 'integration lastUsedAt update failed'));
-    }
+    await this.admit(c.doc, req, opts.permission !== undefined && SENSITIVE.has(opts.permission));
+    await this.seen(c, ip, req);
 
     return {
       userId: c.doc._id,

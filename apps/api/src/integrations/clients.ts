@@ -40,14 +40,27 @@ export function parseScopes(raw: string): IntegrationScope[] {
   return s as IntegrationScope[];
 }
 
-export function parseIpAllow(raw: string): string[] {
-  const list = raw
+/** Printed when a key is created without an IP lock. */
+export const ANY_ADDRESS_WARNING =
+  'This key works from any address, including password reveal and KYC: keep it secret, rotate it if exposed.';
+
+/** Optional lock: empty (no --ip) = any address. */
+export function parseIpAllow(raw: string | undefined): string[] {
+  const list = (raw ?? '')
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
-  if (!list.length) throw new Error('give at least one --ip (the app server address or CIDR)');
   allowList(list);
   return list;
+}
+
+/** --expires: an ISO date or date-time in the future. */
+export function parseExpiry(raw: string, now = new Date()): Date {
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime()))
+    throw new Error('--expires must be a date, e.g. 2027-06-30 or 2027-06-30T18:00:00+05:30');
+  if (d <= now) throw new Error('--expires must be in the future');
+  return d;
 }
 
 async function audit(db: Db, c: IntegrationClientDoc, action: string, after: Record<string, unknown>) {
@@ -70,6 +83,7 @@ export async function createIntegrationClient(
     name: string;
     scopes: IntegrationScope[];
     ipAllow: string[];
+    expiresAt?: Date;
     webhookUrl?: string;
   },
 ): Promise<{ client: IntegrationClientDoc; key: string; webhookSecret: string | null }> {
@@ -85,6 +99,7 @@ export async function createIntegrationClient(
     keyHash: k.keyHash,
     scopes: input.scopes,
     ipAllow: input.ipAllow,
+    ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
     ...(input.webhookUrl && webhookSecret
       ? {
           webhook: {
@@ -106,6 +121,7 @@ export async function createIntegrationClient(
     name: client.name,
     scopes: client.scopes,
     ipAllow: client.ipAllow,
+    expiresAt: client.expiresAt?.toISOString() ?? null,
     webhook: client.webhook?.url ?? null,
   });
   return { client, key: k.key, webhookSecret };
@@ -178,7 +194,7 @@ export async function listIntegrationClients(db: Db, tenantId?: ObjectId) {
   return integrationClients(db)
     .find(tenantId ? { tenantId } : {}, {
       sort: { createdAt: 1 },
-      projection: { keyHash: 0, 'webhook.secret': 0 },
+      projection: { keyHash: 0, 'webhook.secret': 0, seen: 0 },
     })
     .toArray();
 }

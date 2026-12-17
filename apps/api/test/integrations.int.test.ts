@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { publishEvent, type AuditLogDoc, type IncidentDoc } from '@isp/db-mongo';
+import { integrationClients, publishEvent, type AuditLogDoc, type IncidentDoc } from '@isp/db-mongo';
 import { createIntegrationClient, setIntegrationStatus } from '../src/integrations/clients.js';
 import { IntegrationAuth } from '../src/integrations/integration-auth.js';
 import { Files } from '../src/storage/storage.js';
@@ -25,15 +25,28 @@ let farKey: string;
 const ACTOR = { 'x-actor-id': 'agent-7', 'x-actor-name': 'Ravi (support)' };
 
 type Method = 'GET' | 'POST';
-async function call(key: string | null, method: Method, url: string, body?: unknown, headers = {}) {
+async function call(
+  key: string | null,
+  method: Method,
+  url: string,
+  body?: unknown,
+  headers = {},
+  remoteAddress = '127.0.0.1',
+) {
   const res = await h.app.inject({
     method,
     url,
+    remoteAddress,
     headers: { host: HOST, ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers },
     ...(body !== undefined ? { payload: body as object } : {}),
   });
   const json = /^application\/json/.test(String(res.headers['content-type'] ?? ''));
-  return { status: res.statusCode, body: json && res.body ? JSON.parse(res.body) : {}, raw: res.rawPayload };
+  return {
+    status: res.statusCode,
+    headers: res.headers,
+    body: json && res.body ? JSON.parse(res.body) : {},
+    raw: res.rawPayload,
+  };
 }
 
 beforeAll(async () => {
@@ -296,5 +309,210 @@ describe('outages and events', () => {
     expect(after.body.items.map((e: { data: { n: number } }) => e.data.n)).toEqual([2]);
     const typed = await call(staffKey, 'GET', '/api/v1/integrations/events?types=payment.captured');
     expect(typed.body.items).toEqual([]);
+  });
+});
+
+describe('keys without an IP lock (owner decision: any address, mitigated by audit, limits, alerts, expiry)', () => {
+  // Documentation ranges (RFC 5737): "the internet", never the test runner's own loopback.
+  const FAR = '198.51.100.9';
+  const FAR2 = '198.51.100.10';
+  const audits = (action: string, clientId: ObjectId, extra = {}) =>
+    h.db
+      .collection<AuditLogDoc>('audit_logs')
+      .countDocuments({ action, 'entity.id': clientId.toHexString(), ...extra });
+  const key = async (
+    tenantId: ObjectId,
+    scopes: ('staff' | 'customer')[],
+    more: { ipAllow?: string[]; expiresAt?: Date } = {},
+  ) =>
+    createIntegrationClient(h.db, h.crypto, { tenantId, name: 'Anywhere app', scopes, ipAllow: [], ...more });
+  const seedKyc = async (subscriberId: ObjectId) => {
+    const docId = new ObjectId();
+    const storageKey = `kyc/${alpha.toHexString()}/${subscriberId.toHexString()}/${docId.toHexString()}.jpg`;
+    await h.app.get(Files).put(storageKey, Buffer.from('fake-jpeg'));
+    await h.db.collection('kyc_documents').insertOne({
+      _id: docId,
+      tenantId: alpha,
+      subscriberId,
+      ancestors: [],
+      kind: 'photo',
+      storageKey,
+      sha256: 'x',
+      mimeType: 'image/jpeg',
+      sizeBytes: 9,
+      uploadedBy: 'test',
+      uploadedVia: 'staff',
+      createdAt: new Date(),
+    });
+  };
+
+  it('a staff key with no lock works from any address, on normal routes and on password and KYC', async () => {
+    const k = await key(alpha, ['staff']);
+    expect(k.client.ipAllow).toEqual([]);
+    expect(
+      (await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR)).status,
+    ).toBe(200);
+    const pw = await call(
+      k.key,
+      'GET',
+      `/api/v1/integrations/customers/${subA}/password`,
+      undefined,
+      ACTOR,
+      FAR2,
+    );
+    expect(pw.status).toBe(200);
+    expect(pw.body.pppoePassword).toBe('seeded-pw');
+    const kyc = await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}/kyc`, undefined, ACTOR, FAR);
+    expect(kyc.status).toBe(200);
+    // The reveal is audited with key name, client address and subscriber; never the password.
+    const a = await h.db.collection<AuditLogDoc>('audit_logs').findOne({
+      action: 'subscriber.password_reveal',
+      'actor.id': `${k.client._id.toHexString()}:agent-7`,
+    });
+    expect(a).toMatchObject({ entity: { id: subA.toHexString() }, ip: FAR2 });
+    expect(a!.actor.name).toBe('Anywhere app · Ravi (support)');
+    expect(JSON.stringify(a)).not.toContain('seeded-pw');
+  });
+
+  it('a customer key with no lock still gets 403 on password and KYC', async () => {
+    const k = await key(alpha, ['customer']);
+    for (const path of [`customers/${subA}/password`, `customers/${subA}/kyc`])
+      expect(
+        (await call(k.key, 'GET', `/api/v1/integrations/${path}`, undefined, ACTOR, FAR)).status,
+        path,
+      ).toBe(403);
+    expect(
+      (await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR)).status,
+    ).toBe(200);
+  });
+
+  it('a key with a lock is held to it on every route; X-Forwarded-For from outside is ignored', async () => {
+    const locked = await key(alpha, ['staff'], { ipAllow: ['203.0.113.0/24'] });
+    for (const path of [`customers/${subA}`, `customers/${subA}/password`, `customers/${subA}/kyc`]) {
+      const url = `/api/v1/integrations/${path}`;
+      expect((await call(locked.key, 'GET', url, undefined, ACTOR, '203.0.113.5')).status, path).toBe(200);
+      expect((await call(locked.key, 'GET', url, undefined, ACTOR, FAR)).status, path).toBe(403);
+      // A caller that is not the trusted proxy cannot claim an allowed address.
+      const spoof = { ...ACTOR, 'x-forwarded-for': '203.0.113.5' };
+      expect((await call(locked.key, 'GET', url, undefined, spoof, FAR)).status, path).toBe(403);
+    }
+  });
+
+  it('another ISP’s unlocked key still gets 404 for every record of this ISP', async () => {
+    const k = await key(bravo, ['staff']);
+    for (const path of [
+      `customers/${subA}`,
+      `customers/${subA}/password`,
+      `customers/${subA}/kyc`,
+      `customers/${subA}/payments`,
+      `nas/${nasA}/status`,
+      `resellers/${resellerA}`,
+    ])
+      expect(
+        (await call(k.key, 'GET', `/api/v1/integrations/${path}`, undefined, ACTOR, FAR)).status,
+        path,
+      ).toBe(404);
+  });
+
+  it('a new address is remembered, audited once, and alerted at most once an hour', async () => {
+    const k = await key(alpha, ['customer']);
+    const id = k.client._id;
+    const get = (ip: string, headers = {}) =>
+      call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, headers, ip);
+    expect((await get(FAR)).status).toBe(200);
+    expect((await get(FAR)).status).toBe(200);
+    h.app.get(IntegrationAuth).forget();
+    expect((await get(FAR)).status).toBe(200);
+    expect(await audits('integration.new_address', id)).toBe(1);
+    expect(await audits('integration.alert', id, { 'after.kind': 'new_address' })).toBe(1);
+    // Spoofed X-Forwarded-For from outside: the real peer address is what counts.
+    expect((await get(FAR2, { 'x-forwarded-for': '192.0.2.1' })).status).toBe(200);
+    expect(await audits('integration.new_address', id)).toBe(2);
+    expect(await audits('integration.alert', id)).toBe(1);
+    const doc = await integrationClients(h.db).findOne({ _id: id });
+    expect(doc!.seen!.map((s) => s.ip).sort()).toEqual([FAR, FAR2]);
+    expect(doc!.alerts!.new_address).toBeInstanceOf(Date);
+  });
+
+  it('keeps only the 50 most recently used addresses', async () => {
+    const k = await key(alpha, ['customer']);
+    for (let i = 1; i <= 52; i++)
+      await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, `198.18.0.${i}`);
+    const doc = await integrationClients(h.db).findOne({ _id: k.client._id });
+    expect(doc!.seen).toHaveLength(50);
+    expect(doc!.seen!.map((s) => s.ip)).not.toContain('198.18.0.1');
+  });
+
+  it('password/KYC calls: 30 a minute per key (429 + Retry-After), one bulk alert past 20 in 10 minutes', async () => {
+    const k = await key(alpha, ['staff']);
+    const id = k.client._id;
+    const path = `/api/v1/integrations/customers/${subA}/password`;
+    for (let i = 1; i <= 30; i++)
+      expect((await call(k.key, 'GET', path, undefined, ACTOR, FAR)).status, `call ${i}`).toBe(200);
+    const over = await call(k.key, 'GET', path, undefined, ACTOR, FAR);
+    expect(over.status).toBe(429);
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await call(k.key, 'GET', path, undefined, ACTOR, FAR)).status).toBe(429);
+    expect(await audits('integration.sensitive_limited', id)).toBe(1);
+    expect(await audits('integration.alert', id, { 'after.kind': 'bulk_sensitive' })).toBe(1);
+    // Other routes are not held by the sensitive limit.
+    expect(
+      (await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR)).status,
+    ).toBe(200);
+  });
+
+  it('KYC file opens count as sensitive calls of the key the link was issued to', async () => {
+    const sub = await seedSubscriber(h, alpha, 'kyc-limit-user');
+    await seedKyc(sub);
+    const k = await key(alpha, ['staff']);
+    const r = await call(k.key, 'GET', `/api/v1/integrations/customers/${sub}/kyc`, undefined, ACTOR, FAR);
+    const url = new URL(r.body.documents[0].url);
+    const open = () => call(null, 'GET', url.pathname + url.search, undefined, {}, FAR2);
+    const file = await open();
+    expect(file.status).toBe(200);
+    const view = await h.db
+      .collection<AuditLogDoc>('audit_logs')
+      .findOne({ action: 'kyc.view', 'actor.id': `${k.client._id.toHexString()}:agent-7` });
+    expect(view).toMatchObject({ entity: { id: sub.toHexString() }, ip: FAR2 });
+    expect(view!.actor.name).toBe('Anywhere app · Ravi (support)');
+    // 1 link issue + 1 open so far; 28 more opens reach the limit of 30.
+    for (let i = 0; i < 28; i++) expect((await open()).status).toBe(200);
+    const over = await open();
+    expect(over.status).toBe(429);
+    expect(over.headers['retry-after']).toBeDefined();
+  });
+
+  it('every call counts toward the per-key limit (600 a minute by default)', async () => {
+    const k = await key(alpha, ['customer']);
+    await h.db.collection('rate_limits').insertOne({
+      _id: `integration:all:${k.client._id.toHexString()}` as never,
+      count: 600,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const r = await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR);
+    expect(r.status).toBe(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('an expired key is refused (audited once a minute), and so are KYC links it was given', async () => {
+    const sub = await seedSubscriber(h, alpha, 'kyc-expiry-user');
+    await seedKyc(sub);
+    const k = await key(alpha, ['staff'], { expiresAt: new Date(Date.now() + 3600_000) });
+    const r = await call(k.key, 'GET', `/api/v1/integrations/customers/${sub}/kyc`, undefined, ACTOR, FAR);
+    expect(r.status).toBe(200);
+    const url = new URL(r.body.documents[0].url);
+    await integrationClients(h.db).updateOne(
+      { _id: k.client._id },
+      { $set: { expiresAt: new Date(Date.now() - 1000) } },
+    );
+    h.app.get(IntegrationAuth).forget();
+    const res = await call(k.key, 'GET', `/api/v1/integrations/customers/${sub}`, undefined, {}, FAR);
+    expect(res.status).toBe(401);
+    expect(res.body.error.message).toMatch(/expired/);
+    expect(
+      (await call(k.key, 'GET', `/api/v1/integrations/customers/${sub}`, undefined, {}, FAR)).status,
+    ).toBe(401);
+    expect(await audits('integration.key_expired', k.client._id)).toBe(1);
+    expect((await call(null, 'GET', url.pathname + url.search, undefined, {}, FAR2)).status).toBe(401);
   });
 });

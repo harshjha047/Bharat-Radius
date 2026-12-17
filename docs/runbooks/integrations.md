@@ -12,20 +12,30 @@ One key per app server and scope, made on the server command line (never from th
 # staff key: everything below; customer key: verify, profile, snapshot (no login failures), routers, outages
 cd ~/isp-platform/deploy/ubuntu/app
 sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
-  --tenant <isp-slug> --name Samadhan --scopes staff --ip 203.0.113.7/32 \
+  --tenant <isp-slug> --name Samadhan --scopes staff --expires 2027-06-30 \
   --webhook https://samadhan.example.in/hooks/bharatradius
 sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
   --tenant <isp-slug> --name "Samadhan app" --scopes customer --ip 203.0.113.7/32
 ```
 
 The key (`brk_<id>_<secret>`) and the webhook signing secret (`whsec_…`) are printed once; put them in the app's
-secret store. Only a SHA-256 of the key is kept. Calls from any address outside `--ip` get 403.
+secret store. Only a SHA-256 of the key is kept.
+
+- `--ip <cidr,…>` (optional) locks the key to those addresses on every route; calls from anywhere else get 403.
+  Without `--ip` the key works from any address, password and KYC included (see "Risk accepted" below), and the
+  command prints: *This key works from any address, including password reveal and KYC: keep it secret, rotate it
+  if exposed.* Prefer `--ip` whenever the app has a fixed address.
+- `--expires <date>` (optional, ISO date or date-time) refuses the key after that moment (401, audited
+  `integration.key_expired`, at most once a minute per key). Rotate or create a new key before it runs out.
+
+The client address is the TCP peer, or the `X-Forwarded-For` address only when the peer is in `TRUST_PROXY`
+(Caddy on the same host). A forwarded address from anywhere else is ignored.
 
 Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …`):
 
 | Task | Command |
 |---|---|
-| List | `integration-list [--tenant <slug>]` (id, scopes, IPs, webhook, last use) |
+| List | `integration-list [--tenant <slug>]` (id, scopes, IPs or `any address`, expiry, webhook, last use) |
 | New key (leak, staff change) | `integration-rotate --id <id>`; the old key stops within 30 s |
 | Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
 | Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
@@ -52,6 +62,33 @@ X-Actor-Name: <app user name>
 | `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
 | `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |
 | `GET events?after=<id>&types=a,b` | staff | Replay, oldest first, kept 7 days |
+
+## Limits, audit and alerts (every key)
+
+| What | Limit / record |
+|---|---|
+| All calls | `INTEGRATION_RATE_PER_MIN` (600) per key per minute; over it: 429 with `Retry-After` |
+| Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute; over it: 429 with `Retry-After`; the first refusal in a minute is audited `integration.sensitive_limited` |
+| Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
+| New address | Each key keeps the 50 addresses it was used from most recently (`seen`). A new one is audited `integration.new_address` and alerts (`IntegrationKeyNewAddress`, warning) |
+| Bulk | More than 20 sensitive calls by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical) |
+
+Each alert fires at most once per key per hour (`integration.alert` in the audit log). The API stamps the key; the
+workers export `isp_integration_alert_timestamp_seconds{client, kind}` and Prometheus raises the alert for an
+hour (Alertmanager → Telegram). A KYC file link counts against the key it was issued to and stops working when that
+key is disabled or expired; it is not IP-locked (the app user's browser opens it).
+
+On an alert: find the entries (`db.audit_logs.find({action: /^integration\./, "entity.id": "<key id>"})`), check
+the address with the app's owner; if it is not theirs, `integration-rotate --id <id>` at once (old key stops
+within 30 s), then look at what was revealed (`subscriber.password_reveal`, `kyc.view` with that key's actor id).
+
+## Risk accepted
+
+Owner decision: a key without `--ip` can reveal PPPoE passwords and open KYC documents from any address. Whoever
+holds a leaked staff key can do so until it is rotated, disabled or expires; it stays inside that key's ISP (tenant
+scoping is unchanged). Mitigations: one key per app, the audit trail above, the per-key limits (30 sensitive
+calls a minute), the new-address and bulk alerts, and optional expiry. The IP lock remains available and is still
+the stronger control.
 
 Phone sign-in proves nothing (no OTP until DLT): verify is limited per phone (10), app device (20) and end-user IP
 (30) per 15 minutes; every attempt is audited with the phone masked. When OTP goes live, end every phone-only
