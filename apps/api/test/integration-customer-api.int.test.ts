@@ -250,7 +250,7 @@ describe('reads', () => {
       items: [],
       nextCursor: null,
     });
-    expect((await call(staffKey, `${base}/${subEmpty}/invoices`)).body).toEqual({
+    expect((await call(staffKey, `${base}/${subEmpty}/payments-list`)).body).toEqual({
       items: [],
       nextCursor: null,
     });
