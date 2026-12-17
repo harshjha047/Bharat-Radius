@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
 import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
 import { addressKey, allowList, hasScope } from './integration-auth.js';
+import { hideTopology } from './integrations.js';
 import { KycLinks } from './kyc-links.js';
 
 const claims = {
@@ -109,5 +110,18 @@ describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
     expect(ipAllowEnforced('0')).toBe(false);
     expect(ipAllowEnforced('true')).toBe(true);
     expect(ipAllowEnforced('1')).toBe(true);
+  });
+});
+
+describe('hideTopology', () => {
+  const ctx = (scopes: ('customer' | 'staff')[]) =>
+    ({ integration: { scopes: new Set(scopes) } }) as unknown as Parameters<typeof hideTopology>[0];
+  const item = { id: '1', nasIp: '198.18.0.1', nasName: 'POP-A', mac: null };
+
+  it('drops nasIp and nasName for a customer-scope key, keeps them for staff', () => {
+    expect(hideTopology(ctx(['customer']), item)).toEqual({ id: '1', mac: null });
+    expect(hideTopology(ctx(['staff']), item)).toBe(item);
+    expect(hideTopology(ctx(['customer', 'staff']), item)).toBe(item);
+    expect(item).toHaveProperty('nasIp');
   });
 });

@@ -1367,6 +1367,14 @@ const macBind: Migration = {
   },
 };
 
+/** Integration per-customer lists: invoices newest first by subscriber (payments and recharges already have it). */
+const integrationCustomerApi: Migration = {
+  id: '028_integration_customer_api',
+  async up(db) {
+    await ensureIndexes(db, 'invoices', [{ key: { tenantId: 1, subscriberId: 1, _id: -1 } }]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1395,4 +1403,5 @@ export const MIGRATIONS: readonly Migration[] = [
   ipPools,
   macBind,
   integrationKeysAnyIp,
+  integrationCustomerApi,
 ];

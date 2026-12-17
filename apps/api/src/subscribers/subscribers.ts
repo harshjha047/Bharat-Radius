@@ -151,7 +151,7 @@ const updateBody = z
     resellerId: objectId.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   q: z.string().trim().min(1).max(64).optional(),
   status: z.enum(['active', 'suspended', 'disabled', 'expired']).optional(),
   planId: hexId.optional(),
@@ -310,7 +310,7 @@ function refOf(s: SubscriberDoc, refs: ResellerRefs) {
   return r ? { id: r._id.toHexString(), code: r.code, name: r.name } : null;
 }
 
-const coaLogView = z.object({
+export const coaLogView = z.object({
   type: z.enum(['coa', 'disconnect']),
   result: z.string(),
   reason: z.string(),
@@ -431,6 +431,17 @@ export class SubscribersService {
   }
 
   async list(ctx: AuthContext, q: z.output<typeof listQuery>) {
+    const docs = await this.listDocs(ctx, q);
+    const page = docs.slice(0, q.limit);
+    const [refs, nas] = await Promise.all([this.refs(ctx, page), this.lastNas(page)]);
+    return pageOf(docs, q.limit, (d) => ({
+      ...toView(d, refs),
+      nas: (d.username && nas.get(`${d.tenantId.toHexString()}:${d.username.toLowerCase()}`)) || null,
+    }));
+  }
+
+  /** One page of the GET /subscribers search (limit + 1 docs, newest first); also the integration search. */
+  async listDocs(ctx: AuthContext, q: z.output<typeof listQuery>) {
     const now = new Date();
     const f: Filter<SubscriberDoc> = { status: { $ne: 'deleted' } };
     // Active and Expired don't overlap: an active customer whose validity has run out is Expired.
@@ -464,15 +475,9 @@ export class SubscribersService {
       const term = q.q.toLowerCase().replace(/^\+?91(?=\d{10}$)/, '');
       f.search = { $regex: `^${escapeRegex(term)}` };
     }
-    const docs = await this.col(ctx)
+    return this.col(ctx)
       .find(f, { sort: { _id: -1 }, limit: q.limit + 1 })
       .toArray();
-    const page = docs.slice(0, q.limit);
-    const [refs, nas] = await Promise.all([this.refs(ctx, page), this.lastNas(page)]);
-    return pageOf(docs, q.limit, (d) => ({
-      ...toView(d, refs),
-      nas: (d.username && nas.get(`${d.tenantId.toHexString()}:${d.username.toLowerCase()}`)) || null,
-    }));
   }
 
   /** Latest router per subscriber, one batched query per ISP on the page. */

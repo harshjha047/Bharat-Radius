@@ -119,7 +119,7 @@ export function buildOpenApi(prefix: string, version: string) {
           type: 'http',
           scheme: 'bearer',
           description:
-            'Server key of an ISP app (brk_…), from its allowed IPs only. Routes that need a named user also take X-Actor-Id and X-Actor-Name.',
+            'Server key of an ISP app (brk_…), one key per ISP, callable from any address (IP allow-lists apply only when the server enforces them). Rate limited per key (429 with Retry-After). Routes that need a named user also take X-Actor-Id and X-Actor-Name.',
         },
       },
     },

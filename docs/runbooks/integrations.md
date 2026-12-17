@@ -70,6 +70,18 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/password` | staff + actor | PPPoE password; audited with the app user; do not store it |
 | `GET customers/:id/kyc` | staff + actor | Documents, each with a link valid `INTEGRATION_KYC_LINK_SECS` (300 s); issue and every open audited |
 | `GET customers/:id/payments` | staff | Invoices, payments, recharges |
+| `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile |
+| `GET customers/:id/sessions?from&to` | customer | Session history (default 90 days); `nasIp`/`nasName` only for staff keys |
+| `GET customers/:id/usage?from&to` | customer | Daily usage (IST days, default 31) and data-cap cycle |
+| `GET customers/:id/device` | customer | Device MAC last seen, and a newer login refused from another MAC |
+| `GET customers/:id/plans` | customer | Plans this customer can recharge with (price incl. GST); one page |
+| `GET customers/:id/incidents?status=` | customer | Outages that affected this customer |
+| `GET customers/:id/auth-log?from&to` | staff | Login attempts with the reject reason (default 90 days) |
+| `GET customers/:id/coa-log` | staff | Latest 50 CoA / disconnect results (`nextCursor` always null) |
+| `GET customers/:id/invoices?status&type&from&to` | staff | Invoices, newest first |
+| `GET customers/:id/invoices/:invoiceId`, `…/pdf` | staff | One invoice (or its PDF); 404 if it is not this customer's |
+| `GET customers/:id/payments-list?method&status&from&to` | staff | Payments, paged |
+| `GET customers/:id/recharges?channel&status&from&to` | staff | Recharges, paged |
 | `GET nas/:id/status` | customer | `up`, `likely_down`, `unknown` |
 | `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
 | `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |

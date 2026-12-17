@@ -70,7 +70,7 @@ const payBody = z
   })
   .refine((b) => !!b.planId !== !!b.invoiceId, 'give either planId (recharge) or invoiceId');
 
-const planView = z.object({
+export const planView = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable(),
@@ -234,7 +234,11 @@ export class PortalService {
   }
 
   async plans(ctx: AuthContext) {
-    const s = await this.self(ctx);
+    return this.plansFor(await this.self(ctx));
+  }
+
+  /** Plans this customer may recharge with (or is on), priced for them; also the integration route. */
+  async plansFor(s: SubscriberDoc) {
     const plans = await this.db
       .collection<PlanDoc>('plans')
       .find(

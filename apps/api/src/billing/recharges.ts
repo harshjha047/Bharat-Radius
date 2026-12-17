@@ -76,7 +76,7 @@ const createBody = z.object({
     .optional(),
 });
 const refundBody = z.object({ reason: z.string().trim().min(5).max(200) });
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   subscriberId: hexId.optional(),
   /** Recharges paid by this reseller's wallet. */
   siteResellerId: hexId.optional(),
@@ -92,7 +92,7 @@ const quoteQuery = z.object({
 });
 
 const ref = z.object({ id: z.string(), name: z.string() }).nullable();
-const rechargeView = z.object({
+export const rechargeView = z.object({
   id: z.string(),
   subscriber: z.object({
     id: z.string(),
