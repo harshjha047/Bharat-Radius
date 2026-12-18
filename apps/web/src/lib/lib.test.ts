@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resellerPatch, toBody, type SubscriberFormValues } from '@/components/subscriber-form';
-import { changedOnly, endOfDayIst, istDateInput } from './forms';
+import { changedOnly, endOfDayIst, istDateInput, planValidUntil } from './forms';
 import { safeNext } from './nav';
 import { actionLabel } from '@/components/audit-changes';
 import { normMac } from '@/components/device-mac';
@@ -64,6 +64,36 @@ describe('dates in IST', () => {
     expect(new Date(endOfDayIst('2026-11-30')).toISOString()).toBe('2026-11-30T18:29:59.000Z');
     expect(istDateInput('2026-11-30T18:29:59.000Z')).toBe('2026-11-30');
     expect(istDateInput('2026-11-30T18:30:00.000Z')).toBe('2026-12-01');
+  });
+});
+
+describe('plan default for Valid until (the recharge rule: today is day 1, end of day IST)', () => {
+  // 10 Mar 2026, 11:30 IST.
+  const now = new Date('2026-03-10T06:00:00Z');
+  it('1, 7, 30 and 365 days', () => {
+    expect(planValidUntil(1, now)).toBe('2026-03-10');
+    expect(planValidUntil(7, now)).toBe('2026-03-16');
+    expect(planValidUntil(30, now)).toBe('2026-04-08');
+    expect(planValidUntil(365, now)).toBe('2027-03-09');
+  });
+  it('month and year boundaries', () => {
+    expect(planValidUntil(2, new Date('2026-01-31T06:00:00Z'))).toBe('2026-02-01');
+    expect(planValidUntil(1, new Date('2026-12-31T06:00:00Z'))).toBe('2026-12-31');
+    expect(planValidUntil(2, new Date('2026-12-31T06:00:00Z'))).toBe('2027-01-01');
+  });
+  it('around IST midnight: 18:29 UTC is still today in India, 20:00 UTC is tomorrow', () => {
+    expect(planValidUntil(1, new Date('2026-03-10T18:29:00Z'))).toBe('2026-03-10');
+    expect(planValidUntil(1, new Date('2026-03-10T20:00:00Z'))).toBe('2026-03-11');
+    expect(planValidUntil(30, new Date('2026-03-10T20:00:00Z'))).toBe('2026-04-09');
+  });
+  it('leap year', () => {
+    expect(planValidUntil(2, new Date('2028-02-28T06:00:00Z'))).toBe('2028-02-29');
+    expect(planValidUntil(3, new Date('2028-02-28T06:00:00Z'))).toBe('2028-03-01');
+    expect(planValidUntil(366, new Date('2028-01-01T06:00:00Z'))).toBe('2028-12-31');
+  });
+  it('submitted, it is the instant a recharge would set (23:59:59 IST of that day)', () => {
+    // Server: endOfIstDay(now + (30 - 1) days) for 10 Mar 11:30 IST = 8 Apr 23:59:59 IST.
+    expect(new Date(endOfDayIst(planValidUntil(30, now))).toISOString()).toBe('2026-04-08T18:29:59.000Z');
   });
 });
 
