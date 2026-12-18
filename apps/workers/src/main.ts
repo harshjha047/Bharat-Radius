@@ -162,7 +162,7 @@ async function metrics(): Promise<string> {
     .toArray();
   const label = (v: string) => v.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n');
   lines.push(
-    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive.',
+    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive, bulk_search.',
     '# TYPE isp_integration_alert_timestamp_seconds gauge',
     ...keys.flatMap((k) =>
       Object.entries(k.alerts ?? {}).map(

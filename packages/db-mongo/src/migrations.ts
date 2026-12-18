@@ -1317,7 +1317,7 @@ const ipPools: Migration = {
 };
 
 /** integration_clients validator; `scopes` is the scope enum as of the migration that applies it. */
-const integrationClientsSchema = (scopes: readonly string[]) => ({
+const integrationClientsSchema = (scopes: readonly string[], extra: Record<string, unknown> = {}) => ({
   bsonType: 'object',
   required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
   properties: {
@@ -1345,8 +1345,23 @@ const integrationClientsSchema = (scopes: readonly string[]) => ({
     },
     status: { enum: ['active', 'disabled'] },
     ...standard,
+    ...extra,
   },
 });
+
+/** Per-key rate limit and the customer-search alert (migration 029 on). */
+const keyLimits = {
+  rateLimit: {
+    bsonType: 'object',
+    required: ['perSecond', 'burst'],
+    additionalProperties: false,
+    properties: {
+      perSecond: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+      burst: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+    },
+  },
+  alerts: { bsonType: 'object', properties: { new_address: date, bulk_sensitive: date, bulk_search: date } },
+};
 
 /** Integration keys: no IP lock needed (empty ipAllow = any address), optional expiry, seen addresses, alerts. */
 const integrationKeysAnyIp: Migration = {
@@ -1383,6 +1398,18 @@ const integrationCustomerApi: Migration = {
   },
 };
 
+/** Integration keys may carry their own rate limit (rateLimit); search has its own bulk alert. Validator only. */
+const integrationRateLimit: Migration = {
+  id: '029_integration_rate_limit',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops'], keyLimits),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1412,4 +1439,5 @@ export const MIGRATIONS: readonly Migration[] = [
   macBind,
   integrationKeysAnyIp,
   integrationCustomerApi,
+  integrationRateLimit,
 ];

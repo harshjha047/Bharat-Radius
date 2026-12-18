@@ -60,6 +60,7 @@ import {
   usageQuery,
   usageView,
 } from '../sessions/sessions.js';
+import { countRateLimited } from '../metrics.js';
 import { Files } from '../storage/storage.js';
 import {
   SubscribersService,
@@ -72,8 +73,10 @@ import { KycLinks } from './kyc-links.js';
 const WINDOW_SECS = 15 * 60;
 /** Verify attempts per window: per phone number, per app device, per end-user IP. */
 const VERIFY_LIMITS = { phone: 10, device: 20, ip: 30 } as const;
-/** Customer search per key per minute (also counts toward the bulk-access alert). */
+/** Customer search per key per minute (also counts toward the search alert). */
 export const SEARCH_PER_MIN = 30;
+/** Verify calls per key per second (in memory), on top of the per-phone/device/IP limits. */
+export const VERIFY_PER_SEC = 60;
 /** Each action (kick, mac-reset) per key per minute. */
 export const ACTION_PER_MIN = 30;
 const SNAPSHOT_TTL_MS = 30_000;
@@ -420,7 +423,10 @@ export class IntegrationsService {
 
   private async limit(key: string, max: number) {
     const r = await this.limiter.hit(`integration:verify:${key}`, WINDOW_SECS);
-    if (r.count > max) throw tooMany(r.retryAfterSecs);
+    if (r.count > max) {
+      countRateLimited('customer', 'verify');
+      throw tooMany(r.retryAfterSecs);
+    }
   }
 
   /** Phone-number sign-in for the customer app: same answer shape found or not, rate limited three ways. */
@@ -913,6 +919,7 @@ export class IntegrationsController {
   @HttpCode(200)
   @Endpoint({
     ...customer,
+    integration: { scope: 'customer', perSecond: VERIFY_PER_SEC },
     csrf: false,
     permission: 'subscribers.read',
     summary: 'Customer app sign-in by registered phone: the full profile, or null (low assurance)',

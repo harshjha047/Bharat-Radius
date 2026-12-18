@@ -12,8 +12,11 @@ import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
  */
 export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
-/** new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls. */
-export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive'] as const;
+/**
+ * new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls;
+ * bulk_search: many customer searches (counted apart from bulk_sensitive).
+ */
+export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive', 'bulk_search'] as const;
 export type IntegrationAlertKind = (typeof INTEGRATION_ALERT_KINDS)[number];
 
 export interface IntegrationClientDoc {
@@ -32,6 +35,8 @@ export interface IntegrationClientDoc {
   ipAllow: string[];
   /** After this the key is refused (optional). */
   expiresAt?: Date;
+  /** This key's own all-routes limit (token bucket); absent = INTEGRATION_KEY_RPS / INTEGRATION_KEY_BURST. */
+  rateLimit?: { perSecond: number; burst: number };
   /** Addresses the key was used from: the 50 most recently used. A new one is audited and alerted. */
   seen?: { ip: string; firstAt: Date; lastAt: Date }[];
   /** When each alert last fired for this key (at most once an hour each); the workers export them to Prometheus. */

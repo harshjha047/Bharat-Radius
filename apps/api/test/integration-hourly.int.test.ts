@@ -28,7 +28,13 @@ async function get(key: string | null, url: string, headers = {}) {
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'isp-int-'));
-  h = await startHarness({ FILES_DIR: dir, INTEGRATION_SENSITIVE_PER_MIN: '1000' });
+  h = await startHarness({
+    FILES_DIR: dir,
+    INTEGRATION_SENSITIVE_PER_MIN: '1000',
+    // 298 calls on one customer with one key: only the hourly sensitive limit is under test here.
+    INTEGRATION_CUSTOMER_BURST: '1000',
+    INTEGRATION_KEY_BURST: '1000',
+  });
   tenant = await seedTenant(h.db, 'hourly');
   sub = await seedSubscriber(h, tenant, 'hourly-user');
   const docId = new ObjectId();

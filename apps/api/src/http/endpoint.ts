@@ -31,10 +31,16 @@ export interface EndpointOptions {
   /**
    * auth: 'integration' only. scope: the key scope the route needs (`staff` keys also hold `customer`).
    * actor: the app must name its signed-in user (X-Actor-Id / X-Actor-Name) for the audit log.
-   * perMinute: this route's own limit per key per minute (429 + Retry-After), on top of the key-wide one.
-   * bulk: calls also count toward the key's bulk-access alert window (as password/KYC calls do).
+   * perMinute / perSecond: this route's own limit per key (429 + Retry-After), on top of the key-wide one.
+   * bulk: calls count toward the key's customer-search alert window (password/KYC calls have their own).
    */
-  integration?: { scope: IntegrationScope; actor?: boolean; perMinute?: number; bulk?: boolean };
+  integration?: {
+    scope: IntegrationScope;
+    actor?: boolean;
+    perMinute?: number;
+    perSecond?: number;
+    bulk?: boolean;
+  };
   /** Origin + CSRF checks for unsafe methods. Off only for server-to-server routes (webhooks). */
   csrf?: boolean;
   body?: ZodType;

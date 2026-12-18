@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
-import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
+import {
+  checkWebhookUrl,
+  ipAllowEnforced,
+  parseExpiry,
+  parseIpAllow,
+  parseRateLimit,
+  parseScopes,
+} from './clients.js';
 import { addressKey, allowList, hasScope } from './integration-auth.js';
 import { hideTopology } from './integrations.js';
 import { KycLinks } from './kyc-links.js';
@@ -77,6 +84,20 @@ describe('integration keys', () => {
     expect(parseExpiry('2027-06-30', now)).toEqual(new Date('2027-06-30T00:00:00Z'));
     expect(() => parseExpiry('2026-01-01', now)).toThrow('future');
     expect(() => parseExpiry('soon', now)).toThrow();
+  });
+
+  it('--rps and --burst: both or neither, whole numbers from 1', () => {
+    expect(parseRateLimit(undefined, undefined)).toBeUndefined();
+    expect(parseRateLimit('5000', '10000')).toEqual({ perSecond: 5000, burst: 10000 });
+    for (const [r, b] of [
+      ['5000', undefined],
+      [undefined, '1'],
+      ['0', '1'],
+      ['1.5', '2'],
+      ['-1', '2'],
+      ['1', 'x'],
+    ])
+      expect(() => parseRateLimit(r, b)).toThrow('--rps and --burst');
   });
 
   it('checks scopes and webhook URLs given on the command line', () => {

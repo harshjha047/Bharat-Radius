@@ -104,8 +104,15 @@ const schema = z
     FILES_S3_PREFIX: z.string().trim().default('isp-files'),
     /** How long a KYC file link handed to an integration (Samadhan) stays valid. */
     INTEGRATION_KYC_LINK_SECS: z.coerce.number().int().min(30).max(3600).default(300),
-    /** Calls per minute per integration key, all routes. */
-    INTEGRATION_RATE_PER_MIN: z.coerce.number().int().min(1).default(600),
+    /** Calls per second per integration key, all routes (in memory, per API replica); a key's rateLimit overrides. */
+    INTEGRATION_KEY_RPS: z.coerce.number().int().min(1).default(100),
+    /** Calls a key may make at once above its per-second rate (token bucket size). */
+    INTEGRATION_KEY_BURST: z.coerce.number().int().min(1).default(200),
+    /** Calls per second per customer per route (customer id in the path), all keys of the ISP together. */
+    INTEGRATION_CUSTOMER_RPS: z.coerce.number().int().min(1).default(10),
+    INTEGRATION_CUSTOMER_BURST: z.coerce.number().int().min(1).default(20),
+    /** Most buckets each in-memory limiter layer keeps (least recently used dropped first). */
+    INTEGRATION_LIMITER_MAX_ENTRIES: z.coerce.number().int().min(1000).default(100_000),
     /** Password reveals and KYC views/opens per minute per integration key. */
     INTEGRATION_SENSITIVE_PER_MIN: z.coerce.number().int().min(1).default(30),
     /** The same calls per hour per integration key. */

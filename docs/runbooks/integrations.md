@@ -36,6 +36,9 @@ secret store. Only a SHA-256 of the key is kept.
   To turn the lock back on, see "IP lock (off by default)" below.
 - `--expires <date>` (optional, ISO date or date-time) refuses the key after that moment (401, audited
   `integration.key_expired`, at most once a minute per key). Rotate or create a new key before it runs out.
+- `--rps <n> --burst <n>` (optional, both together) gives the key its own all-routes limit instead of
+  `INTEGRATION_KEY_RPS` / `INTEGRATION_KEY_BURST` (100/s, burst 200). A busy app server (Samadhan) gets more, e.g.
+  `--rps 5000 --burst 10000`; the owner sets that, per key.
 
 The client address is the TCP peer, or the `X-Forwarded-For` address only when the peer is in `TRUST_PROXY`
 (Caddy on the same host). A forwarded address from anywhere else is ignored.
@@ -47,6 +50,7 @@ Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …
 | List | `integration-list [--tenant <slug>]` (id, scopes, IPs (`(ignored)` while the lock is off) or `any address`, expiry, webhook, last use) |
 | New key (leak, staff change) | `integration-rotate --id <id>`; the old key stops within 30 s |
 | Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
+| Key's own rate limit | `integration-limits --id <id> --rps <n> --burst <n>`, or `--default` to go back to the env defaults; applies within 30 s |
 | Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
 
 Every command is written to the audit log (`integration.*`, actor `cli`).
@@ -76,7 +80,7 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/password` | staff + actor | PPPoE password; audited with the app user; do not store it |
 | `GET customers/:id/kyc` | staff + actor | Documents, each with a link valid `INTEGRATION_KYC_LINK_SECS` (300 s); issue and every open audited |
 | `GET customers/:id/payments` | staff | Short bundle: latest 24 invoices, 50 payments, 50 recharges in one response, no paging. For full history use the paged `invoices`, `payments-list` and `recharges` routes |
-| `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile. 30 a minute per key; each call counts toward the bulk alert; one access-log row per customer returned |
+| `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile. 30 a minute per key; each call counts toward the search alert; one access-log row per customer returned |
 | `GET customers/:id/sessions?from&to` | customer | Session history (default 90 days) |
 | `GET customers/:id/usage?from&to` | customer | Daily usage (IST days, default 31) and data-cap cycle |
 | `GET customers/:id/device` | customer | Device MAC last seen, and a newer login refused from another MAC |
@@ -101,13 +105,25 @@ Router topology is staff-only: for a key without `staff`, every response leaves 
 
 | What | Limit / record |
 |---|---|
-| All calls | `INTEGRATION_RATE_PER_MIN` (600) per key per minute; over it: 429 with `Retry-After` |
-| Customer search `GET customers` | 30 per key per minute (429 with `Retry-After`); every call also counts toward the bulk-access alert below |
+| All calls | Token bucket per key: `INTEGRATION_KEY_RPS` (100) a second, `INTEGRATION_KEY_BURST` (200) at once, or the key's own `--rps` / `--burst`; over it: 429 `TOO_MANY_ATTEMPTS` with `Retry-After` |
+| One customer (`customers/:id/…` routes) | `INTEGRATION_CUSTOMER_RPS` (10) a second, `INTEGRATION_CUSTOMER_BURST` (20) at once, per customer per route, all keys of the ISP together; over it: 429 `CUSTOMER_RATE_LIMITED` with `Retry-After`. Still over it 5 s in a row: refused for 30 s. The customer is the id in the path (never `X-Actor-Id`); it is counted before the lookup, so unknown ids (404) count too. Search, verify and events have no customer in the path and skip this |
+| Customer sign-in `POST customers/verify` | 60 a second per key, plus per phone (10), app device (20) and end-user IP (30) per 15 minutes |
+| Customer search `GET customers` | 30 per key per minute (429 with `Retry-After`); every call also counts toward the search alert below |
 | Actions `POST customers/:id/kick`, `POST customers/:id/mac-reset` | 30 per key per minute for each action (429 with `Retry-After`); `X-Actor-Id` and `X-Actor-Name` required (400 without) |
 | Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute and `INTEGRATION_SENSITIVE_PER_HOUR` (300) per key per hour; over either: 429 with `Retry-After`; the first refusal in each window is audited `integration.sensitive_limited` (`perMinute` / `perHour`) |
 | Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
 | New address | Each key keeps the 50 addresses it was used from most recently (`seen`); IPv6 counts by /64 (`2001:db8:1:2::/64`), so one host rotating inside its /64 is one address. A new one is audited `integration.new_address` (at most 10 entries per key per hour) and alerts (`IntegrationKeyNewAddress`, warning) |
-| Bulk | More than 20 sensitive calls (password, KYC, KYC file opens, customer search) by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical) |
+| Bulk | More than 20 sensitive calls (password, KYC, KYC file opens) by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical). Customer searches count apart: more than 20 in 10 minutes alerts `IntegrationKeyBulkSearch` (critical) |
+
+The all-calls, per-customer, per-route (search, actions) and verify-per-key limits are kept in the API process's
+memory: no database write per call. **They are per API replica**: with N API containers behind Caddy a client can
+make up to N times each of them. The sensitive limits, both bulk alerts, the verify per-phone/device/IP limits and
+the new-address and expired-key records stay in MongoDB (shared by every replica). Memory is bounded: each layer
+keeps at most `INTEGRATION_LIMITER_MAX_ENTRIES` (100 000) buckets and drops one idle for 5 minutes.
+
+Refusals are counted on the API's `/metrics` (not under `/api`, so not reachable through Caddy; scraped by the
+monitoring stack as `isp-api`): `isp_integration_rate_limited_total{scope, reason}` with reason `key`, `route`,
+`customer`, `cooldown`, `sensitive` or `verify`. No key id or customer is a label.
 
 Each alert fires at most once per key per hour (`integration.alert` in the audit log). The API stamps the key; the
 workers export `isp_integration_alert_timestamp_seconds{client, kind}` and Prometheus raises the alert for an

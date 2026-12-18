@@ -59,6 +59,19 @@ export function parseIpAllow(raw: string | undefined): string[] {
 }
 
 /** --expires: an ISO date or date-time in the future. */
+/** --rps and --burst: both or neither, whole numbers of at least 1. */
+export function parseRateLimit(
+  rps?: string,
+  burst?: string,
+): { perSecond: number; burst: number } | undefined {
+  if (rps === undefined && burst === undefined) return undefined;
+  const n = (x: string | undefined) => (x !== undefined && /^[1-9]\d{0,6}$/.test(x) ? Number(x) : NaN);
+  const r = { perSecond: n(rps), burst: n(burst) };
+  if (Number.isNaN(r.perSecond) || Number.isNaN(r.burst))
+    throw new Error('give --rps and --burst together, each a whole number from 1');
+  return r;
+}
+
 export function parseExpiry(raw: string, now = new Date()): Date {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime()))
@@ -88,6 +101,7 @@ export async function createIntegrationClient(
     scopes: IntegrationScope[];
     ipAllow: string[];
     expiresAt?: Date;
+    rateLimit?: { perSecond: number; burst: number };
     webhookUrl?: string;
   },
 ): Promise<{ client: IntegrationClientDoc; key: string; webhookSecret: string | null }> {
@@ -104,6 +118,7 @@ export async function createIntegrationClient(
     scopes: input.scopes,
     ipAllow: input.ipAllow,
     ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+    ...(input.rateLimit ? { rateLimit: input.rateLimit } : {}),
     ...(input.webhookUrl && webhookSecret
       ? {
           webhook: {
@@ -192,6 +207,21 @@ export async function setIntegrationStatus(db: Db, id: string, status: 'active' 
     { $set: { status, updatedAt: new Date(), updatedBy: 'cli' } },
   );
   await audit(db, c, status === 'active' ? 'integration.enable' : 'integration.disable', {});
+}
+
+/** The key's own rate limit; null = back to INTEGRATION_KEY_RPS / _BURST. Applies within 30 s (key cache). */
+export async function setIntegrationRateLimit(
+  db: Db,
+  id: string,
+  rateLimit: { perSecond: number; burst: number } | null,
+) {
+  const c = await load(db, id);
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    rateLimit ? { $set: { ...set, rateLimit } } : { $set: set, $unset: { rateLimit: '' } },
+  );
+  await audit(db, c, 'integration.rate_limit', { rateLimit });
 }
 
 export async function listIntegrationClients(db: Db, tenantId?: ObjectId) {

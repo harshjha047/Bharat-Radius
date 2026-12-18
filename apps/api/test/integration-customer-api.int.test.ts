@@ -47,7 +47,8 @@ async function call(key: string | null, path: string, headers = {}) {
 }
 
 beforeAll(async () => {
-  h = await startHarness();
+  // Many calls on one customer; the per-customer layer has its own tests (integration-limiter.int.test.ts).
+  h = await startHarness({ INTEGRATION_CUSTOMER_BURST: '1000' });
   pgAdmin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
   alpha = await seedTenant(h.db, `icapia${run}`);
   bravo = await seedTenant(h.db, `icapib${run}`);
@@ -325,12 +326,9 @@ describe('reads', () => {
       name: 'Busy app',
       scopes: ['customer'],
       ipAllow: [],
+      rateLimit: { perSecond: 1, burst: 1 },
     });
-    await h.db.collection('rate_limits').insertOne({
-      _id: `integration:all:${k.client._id.toHexString()}` as never,
-      count: 600,
-      expiresAt: new Date(Date.now() + 60_000),
-    });
+    expect((await call(k.key, `${base}/${subA}/sessions`)).status).toBe(200);
     const r = await call(k.key, `${base}/${subA}/sessions`);
     expect(r.status).toBe(429);
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
@@ -400,8 +398,14 @@ describe('review fixes', () => {
       r.body.items.map((x: { subscriberId: string }) => x.subscriberId).sort(),
     );
     expect(rows[0]!.route).toBe('GET /api/v1/integrations/customers');
-    const bulk = await h.db.collection('rate_limits').findOne({ _id: `integration:bulk:${actor}` as never });
+    // Searches have their own bulk window (PR 156): the password/KYC one is untouched.
+    const bulk = await h.db
+      .collection('rate_limits')
+      .findOne({ _id: `integration:bulk-search:${actor}` as never });
     expect(bulk?.count).toBe(1);
+    expect(
+      await h.db.collection('rate_limits').findOne({ _id: `integration:bulk:${actor}` as never }),
+    ).toBeNull();
   });
 
   it('search: 30 a minute per key (429 + Retry-After); other routes of the key keep working', async () => {
@@ -411,8 +415,15 @@ describe('review fixes', () => {
       scopes: ['staff'],
       ipAllow: [],
     });
-    for (let i = 0; i < 30; i++) expect((await call(k.key, `${base}?q=nobody`)).status).toBe(200);
-    const over = await call(k.key, `${base}?q=nobody`);
+    // Token bucket of 30 refilling at 0.5/s: 30 at once, a few more only if the loop itself took seconds.
+    let ok = 0;
+    let over = await call(k.key, `${base}?q=nobody`);
+    while (over.status === 200 && ok < 40) {
+      ok++;
+      over = await call(k.key, `${base}?q=nobody`);
+    }
+    expect(ok).toBeGreaterThanOrEqual(30);
+    expect(ok).toBeLessThan(40);
     expect(over.status).toBe(429);
     expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
     expect((await call(k.key, `${base}/${subA}`)).status).toBe(200);
@@ -420,7 +431,7 @@ describe('review fixes', () => {
     const alert = await h.db.collection<AuditLogDoc>('audit_logs').countDocuments({
       action: 'integration.alert',
       'entity.id': k.client._id.toHexString(),
-      'after.kind': 'bulk_sensitive',
+      'after.kind': 'bulk_search',
     });
     expect(alert).toBe(1);
   });

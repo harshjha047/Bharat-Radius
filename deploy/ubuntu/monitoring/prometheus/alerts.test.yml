@@ -78,6 +78,8 @@ tests:
         values: '0x70'
       - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="bulk_sensitive"}'
         values: '0x70'
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="bulk_search"}'
+        values: '0x70'
     alert_rule_test:
       - eval_time: 5m
         alertname: IntegrationKeyNewAddress
@@ -92,6 +94,13 @@ tests:
           - exp_labels: { severity: critical, job: workers, client_id: c1, client: App, kind: bulk_sensitive }
             exp_annotations:
               summary: 'App key "App" made more than 20 password/KYC calls in 10 minutes'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 5m
+        alertname: IntegrationKeyBulkSearch
+        exp_alerts:
+          - exp_labels: { severity: critical, job: workers, client_id: c1, client: App, kind: bulk_search }
+            exp_annotations:
+              summary: 'App key "App" made more than 20 customer searches in 10 minutes'
               runbook: docs/runbooks/integrations.md
       - eval_time: 61m
         alertname: IntegrationKeyNewAddress

@@ -30,9 +30,11 @@ import {
   createIntegrationClient,
   listIntegrationClients,
   parseExpiry,
+  parseRateLimit,
   parseIpAllow,
   parseScopes,
   rotateIntegrationKey,
+  setIntegrationRateLimit,
   setIntegrationStatus,
   setIntegrationWebhook,
 } from './integrations/clients.js';
@@ -59,11 +61,12 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
   integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops>[,...] [--ip <cidr,...>] [--expires <date>]
-                      [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
+                      [--rps <n> --burst <n>] [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
   integration-rotate  --id <id>          new key; the old one stops working within 30 s
+  integration-limits  --id <id> (--rps <n> --burst <n> | --default)   the key's own limit, applied within 30 s
   integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
   integration-disable --id <id>   |   integration-enable --id <id>`;
 
@@ -93,7 +96,9 @@ function need(v: Record<string, string | undefined>, ...keys: string[]): void {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
-  const flags = new Set(rest.filter((a) => ['--reset-2fa', '--remove', '--bench', '--apply'].includes(a)));
+  const flags = new Set(
+    rest.filter((a) => ['--reset-2fa', '--remove', '--bench', '--apply', '--default'].includes(a)),
+  );
   const resetMfa = flags.has('--reset-2fa');
   const { values: v, positionals } = parseArgs({
     args: rest.filter((a) => !flags.has(a)),
@@ -122,6 +127,8 @@ async function main() {
         'ip',
         'expires',
         'webhook',
+        'rps',
+        'burst',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -372,6 +379,7 @@ async function main() {
           scopes: parseScopes(v.scopes!),
           ipAllow: parseIpAllow(v.ip),
           ...(v.expires ? { expiresAt: parseExpiry(v.expires) } : {}),
+          ...(v.rps || v.burst ? { rateLimit: parseRateLimit(v.rps, v.burst)! } : {}),
           ...(v.webhook ? { webhookUrl: v.webhook } : {}),
         });
         console.log(`integration ${r.client._id.toHexString()} for ${t.name}: ${r.client.scopes.join(', ')}`);
@@ -395,6 +403,7 @@ async function main() {
                 ? `${c.ipAllow.join(',')}${ipAllowEnforced() ? '' : ' (ignored)'}`
                 : 'any address',
               c.expiresAt ? `expires ${c.expiresAt.toISOString()}` : 'no expiry',
+              c.rateLimit ? `${c.rateLimit.perSecond}/s burst ${c.rateLimit.burst}` : 'default limit',
               c.webhook?.url ?? '-',
               c.lastUsedAt?.toISOString() ?? 'never used',
             ].join('\t'),
@@ -404,6 +413,15 @@ async function main() {
       need(v, 'id');
       if (cmd === 'integration-rotate') {
         console.log(`new key (shown once): ${await rotateIntegrationKey(db, v.id!)}`);
+        return;
+      }
+      if (cmd === 'integration-limits') {
+        const r = flags.has('--default') ? null : parseRateLimit(v.rps, v.burst);
+        if (r === undefined) throw new Error('give --rps <n> --burst <n>, or --default');
+        await setIntegrationRateLimit(db, v.id!, r);
+        console.log(
+          r ? `limit ${r.perSecond}/s, burst ${r.burst} (within 30 s)` : 'default limit (within 30 s)',
+        );
         return;
       }
       if (cmd === 'integration-webhook') {

@@ -36192,7 +36192,8 @@
         ],
         "x-permission": "subscribers.read",
         "x-integration": {
-          "scope": "customer"
+          "scope": "customer",
+          "perSecond": 60
         },
         "requestBody": {
           "required": true,

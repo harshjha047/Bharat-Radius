@@ -5,6 +5,7 @@ import type { MongoHandle } from '@isp/db-mongo';
 import { CONFIG, type Config } from '../config.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
 import { createHealth, type CheckFn } from '../health.js';
+import { renderMetrics } from '../metrics.js';
 
 @Controller()
 export class HealthController {
@@ -44,5 +45,12 @@ export class HealthController {
   @Header('cache-control', 'no-store')
   livez() {
     return 'ok';
+  }
+
+  @Get('metrics')
+  @Header('cache-control', 'no-store')
+  @Header('content-type', 'text/plain; version=0.0.4')
+  metrics() {
+    return renderMetrics();
   }
 }
