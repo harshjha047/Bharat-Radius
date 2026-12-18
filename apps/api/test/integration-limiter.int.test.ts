@@ -51,11 +51,12 @@ describe('integration limiter', () => {
   it('per customer and route: unknown ids answer 404 but still count, then 429 CUSTOMER_RATE_LIMITED', async () => {
     const k = await mk();
     const ghost = new ObjectId().toHexString();
-    const codes: number[] = [];
-    for (let i = 0; i < 20; i++) codes.push((await call(k.key, `${base}/${ghost}/sessions`)).status);
-    expect(new Set(codes)).toEqual(new Set([404]));
-    const r = await call(k.key, `${base}/${ghost}/sessions`);
-    expect(r.status).toBe(429);
+    // At once, so the 10/s refill cannot keep up however slow the machine is: the burst (20) answers 404, the rest 429.
+    const all = await Promise.all(Array.from({ length: 30 }, () => call(k.key, `${base}/${ghost}/sessions`)));
+    const codes = all.map((x) => x.status);
+    expect(codes.filter((c) => c === 404).length).toBeGreaterThanOrEqual(20);
+    expect(new Set(codes)).toEqual(new Set([404, 429]));
+    const r = all.find((x) => x.status === 429)!;
     expect(r.body.error.code).toBe('CUSTOMER_RATE_LIMITED');
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
     // Another route of the same customer, and another customer, still pass.

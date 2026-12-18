@@ -30,8 +30,6 @@ export const ACTOR_ID_HEADER = 'x-actor-id';
 export const ACTOR_NAME_HEADER = 'x-actor-name';
 /** Reseller app API: the reseller whose branch the call acts in (headers only, owner decision D1). */
 export const RESELLER_ID_HEADER = 'x-reseller-id';
-/** Reseller app API: calls per second per reseller (X-Reseller-Id) per route, in memory. */
-export const RESELLER_PER_SEC = 20;
 /** A staff key on the reseller routes without X-Reseller-Id: reads across the ISP, nothing else. */
 export const STAFF_ISP_READS: readonly Permission[] = [
   'subscribers.read',
@@ -48,7 +46,16 @@ export const STAFF_ISP_READS: readonly Permission[] = [
  * only let them reuse the staff services (subscriber reads, password reveal, KYC, sessions) unchanged.
  */
 const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
-  customer: ['subscribers.read', 'sessions.read', 'nas.read'],
+  // invoices/payments/recharges.read, payments.link: one customer's billing (D6), without staff-wide billing.read.
+  customer: [
+    'subscribers.read',
+    'sessions.read',
+    'nas.read',
+    'invoices.read',
+    'payments.read',
+    'recharges.read',
+    'payments.link',
+  ],
   staff: [
     'subscribers.read',
     'sessions.read',
@@ -57,6 +64,10 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
     'kyc.view',
     'billing.read',
     'resellers.read',
+    'invoices.read',
+    'payments.read',
+    'recharges.read',
+    'payments.link',
   ],
   // Only the action routes (kick, mac-reset) ask for these; ops holds no read permission.
   ops: ['subscribers.kick', 'subscribers.write'],
@@ -422,7 +433,7 @@ export class IntegrationAuth {
 
   /**
    * X-Reseller-Id of a reseller route: 24-hex or 400; required for reseller keys, and for every write (staff too).
-   * Counted per reseller per route (RESELLER_PER_SEC) before any lookup. undefined: a staff key reading ISP-wide.
+   * Counted per reseller per route (INTEGRATION_RESELLER_RPS) before any lookup. undefined: a staff key reading ISP-wide.
    */
   private resellerHeader(
     doc: IntegrationClientDoc,
@@ -439,8 +450,8 @@ export class IntegrationAuth {
     }
     const route = `${req.method} ${req.routeOptions.url ?? req.url}`;
     const r = this.buckets.reseller.take(`${doc.tenantId.toHexString()}:${raw.toLowerCase()}:${route}`, {
-      perSecond: RESELLER_PER_SEC,
-      burst: RESELLER_PER_SEC,
+      perSecond: this.config.INTEGRATION_RESELLER_RPS,
+      burst: this.config.INTEGRATION_RESELLER_RPS,
     });
     if (!r.ok) throw this.limited(o.scope, 'reseller', r.retryAfterSecs);
     return new ObjectId(raw);

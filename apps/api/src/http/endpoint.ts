@@ -44,6 +44,8 @@ export interface EndpointOptions {
     bulk?: boolean;
     reseller?: 'read' | 'write';
     sensitive?: boolean;
+    /** Idempotency-Key required; the answer is kept and replayed (IdempotencyInterceptor). */
+    idempotent?: boolean;
   };
   /** Origin + CSRF checks for unsafe methods. Off only for server-to-server routes (webhooks). */
   csrf?: boolean;

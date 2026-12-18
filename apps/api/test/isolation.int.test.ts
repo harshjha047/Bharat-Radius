@@ -154,6 +154,8 @@ const NOT_RECORD_ROUTES = new Set([
   // Ops key actions: another ISP's key gets 404 and changes nothing, in integration-ops.int.test.ts.
   '/api/v1/integrations/customers/:id/kick',
   '/api/v1/integrations/customers/:id/mac-reset',
+  // Customer app payment link: another ISP's key gets 404 in integration-money.int.test.ts.
+  '/api/v1/integrations/customers/:id/payment-link',
   // Reseller app routes (server key + X-Reseller-Id): another ISP's key and reseller get 404 on each, and branch
   // isolation is tested, in integration-reseller.int.test.ts.
   '/api/v1/integrations/reseller/customers/:id',
@@ -425,8 +427,13 @@ beforeAll(async () => {
 afterAll(() => h?.close());
 
 describe('tenant isolation', () => {
+  // Reseller app routes (server key + X-Reseller-Id, incl. the mirrored panel handlers): another ISP's key gets
+  // 404 on every :id route in integration-reseller.int.test.ts, branch isolation is tested there too.
   const routes = listRoutes(API_PREFIX).filter(
-    (r) => r.path.includes('/:') && !NOT_RECORD_ROUTES.has(r.path),
+    (r) =>
+      r.path.includes('/:') &&
+      !NOT_RECORD_ROUTES.has(r.path) &&
+      !r.path.startsWith('/api/v1/integrations/reseller/'),
   );
 
   it('every :id route has a fixture', () => {

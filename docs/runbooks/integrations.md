@@ -82,7 +82,7 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/snapshot` | customer | Online, last session, router health, open outage; last 5 refused logins for staff keys. Cached 30 s |
 | `GET customers/:id/password` | staff + actor | PPPoE password; audited with the app user; do not store it |
 | `GET customers/:id/kyc` | staff + actor | Documents, each with a link valid `INTEGRATION_KYC_LINK_SECS` (300 s); issue and every open audited |
-| `GET customers/:id/payments` | staff | Short bundle: latest 24 invoices, 50 payments, 50 recharges in one response, no paging. For full history use the paged `invoices`, `payments-list` and `recharges` routes |
+| `GET customers/:id/payments` | customer | Short bundle: latest 24 invoices, 50 payments, 50 recharges in one response, no paging. For full history use the paged `invoices`, `payments-list` and `recharges` routes |
 | `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile. 30 a minute per key; each call counts toward the search alert; one access-log row per customer returned |
 | `GET customers/:id/sessions?from&to` | customer | Session history (default 90 days) |
 | `GET customers/:id/usage?from&to` | customer | Daily usage (IST days, default 31) and data-cap cycle |
@@ -91,10 +91,15 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/incidents?status=` | customer | Outages that affected this customer |
 | `GET customers/:id/auth-log?from&to` | staff | Login attempts with the reject reason (default 90 days) |
 | `GET customers/:id/coa-log` | staff | Latest 50 CoA / disconnect results (`nextCursor` always null) |
-| `GET customers/:id/invoices?status&type&from&to` | staff | Invoices, newest first |
-| `GET customers/:id/invoices/:invoiceId`, `…/pdf` | staff | One invoice (or its PDF); 404 if it is not this customer's |
-| `GET customers/:id/payments-list?method&status&from&to` | staff | Payments, paged (the full list; `customers/:id/payments` is the short bundle) |
-| `GET customers/:id/recharges?channel&status&from&to` | staff | Recharges, paged |
+| `GET customers/:id/invoices?status&type&from&to` | customer | Invoices, newest first |
+| `GET customers/:id/invoices/:invoiceId`, `…/pdf` | customer | One invoice (or its PDF); 404 if it is not this customer's |
+| `GET customers/:id/payments-list?method&status&from&to` | customer | Payments, paged (the full list; `customers/:id/payments` is the short bundle) |
+| `GET customers/:id/recharges?channel&status&from&to` | customer | Recharges, paged |
+| `POST customers/:id/payment-link` `{planId?, invoiceId?}` | customer + `Idempotency-Key` | "Pay now": the ISP's gateway link (Razorpay / Cashfree, as the portal and pay page) for the current plan, another plan or an invoice; one customer only; the link stops working 7 days after it is made (`linkExpiresAt`); an open link from the last 30 minutes is reused. Audited `payment.link` |
+
+Customer billing (`invoices`, `payments`, `payments-list`, `recharges`, `payment-link`) uses permissions only app keys
+hold (`invoices.read`, `payments.read`, `recharges.read`, `payments.link`; never on a panel role), not the staff-wide
+`billing.read`. Staff keys keep them too.
 | `GET nas/:id/status` | customer | `up`, `likely_down`, `unknown` |
 | `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
 | `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |
@@ -121,14 +126,22 @@ above it. **Trust is the header** (owner decision D1): whoever holds the key can
 is the boundary, so keep it on the app server, rotate it if exposed.
 
 - A suspended reseller, or one below a suspended reseller: 403 `RESELLER_SUSPENDED` on every route, reads included.
-- 20 calls a second per reseller per route (`X-Reseller-Id`), in memory per API replica; over it 429.
+- `INTEGRATION_RESELLER_RPS` (20) calls a second per reseller per route (`X-Reseller-Id`, burst the same), in
+  memory per API replica; over it 429.
 - Sensitive reads (PPPoE password, KYC list, router secret) count toward the key's sensitive limits and bulk alert,
   and each writes an access-log row with the app user, the reseller (`reseller.id`, `reseller.code`) and the
   customer or router. Revealed values are never written to the audit or access log.
 - Router secrets: on by default; `integration-setting --tenant <slug> --reseller-nas-secret off` turns them off for
   that ISP at once (read on every call, no restart), `on` turns them back on. Off: 403 on `nas/:id/secret`.
-- KYC: the reseller API lists documents and uploads them; it cannot open document files (the panel's file view
-  needs `kyc.view`, which resellers do not hold).
+- KYC files: resellers do not hold `kyc.view`, so the panel's file view is not theirs. Owner exception:
+  `GET customers/:id/kyc/documents/:docId/file` opens one document of a customer in the reseller's branch (sibling or
+  another ISP: 404), audited `kyc.view`, access-logged with the reseller, counted as sensitive. On by default;
+  `integration-setting --tenant <slug> --reseller-kyc-files off` turns it off at once (403), `on` back on.
+- Money POSTs (transfer, recharge, cash entry, refund, credit note, payment link, top-up request and its decision)
+  need an `Idempotency-Key` (8–100 of `A-Z a-z 0-9 . _ : -`). The answer is kept 48 h: the same key with the same
+  request gets it again (header `Idempotent-Replayed: true`, nothing moves twice); the same key with a different
+  request is 422 `IDEMPOTENCY_KEY_REUSED`; a second call while the first still runs is 409 (retry). Errors are not
+  kept. The wallet and recharge services keep their own per-key idempotency underneath.
 
 | Method and path | Permission | Panel route it wraps |
 |---|---|---|
@@ -156,6 +169,22 @@ is the boundary, so keep it on the app server, rotate it if exposed.
 | `GET resellers/:id/branding` | `resellers.read` | `GET /resellers/:id/branding` |
 | `PUT resellers/:id/branding` | `branding.manage` | `PUT /resellers/:id/branding` |
 | `GET reports/:name`, `…/download` | `reports.view` | `GET /reports/:name`, `…/download` |
+| `GET customers/:id/kyc/documents/:docId/file` | `subscribers.read` + setting | none (exception above) |
+
+Every other panel route a reseller can call answers under the same path here (`subscribers/…` becomes
+`customers/…`): the panel's own handler, schemas, audit and access log, with the rights and branch of
+`X-Reseller-Id` (`integrations/reseller-mirror.ts`; a unit test fails when a new panel route is left uncovered).
+That is: customer usage, device, auth-log, CoA log, CAF, consent, portal reset, live speed, expiring and summary;
+session summary, traffic, activity and lookup; billing summary and notifications; invoices (list, one, PDF, credit
+note); payments (list, one, cash entry, link); recharges (list, quote, one, create, refund); wallets (list, mine,
+one, ledger, report, settings, transfer, rates); top-up requests (list, ask, approve, reject, cancel); plans (one,
+create, edit, Excel import and template: level 1 only); resellers (activity, suspend, activate, move, delete, logo);
+panel users of the branch (list, one, add, edit) and roles; GSTR-1 and insights reports; routers (delete, history,
+RADIUS target, API login, live info, interfaces, online, ping, traffic, live speed, IP pools, setup, remove script,
+status, verify, auto-add); RADIUS log, summary, why, tail, router problems and address check.
+
+Left out on purpose: tickets (Samadhan owns them); panel users' sign-in password, two-factor reset and unlock
+(sign-in credentials).
 
 Stop a key at once: `integration-disable --id <id>`; it is refused within 30 s (the API caches a key for 30 s).
 
@@ -227,8 +256,18 @@ then given up; the app catches up with `GET events?after=<last id it processed>`
 | `nas.down` + `incident.opened` | Router silent with customers online | `{incidentId, nas, startedAt, affectedSubscriberIds, …}` |
 | `nas.up` + `incident.resolved` | Router talking again | same, with `resolvedAt` |
 | `auth.reject_burst` | ≥ `INTEGRATION_REJECT_BURST` (5) refused logins in `INTEGRATION_REJECT_WINDOW_SECS` (10 min) | `{subscriberId, count, reasons, lastAt}` |
+| `customer.expiring` | A prepaid expiry comes within each of `INTEGRATION_EXPIRING_DAYS` (7, 3, 1) days; a new or renewed customer already inside gets the nearest. Once per customer per expiry per threshold | `{subscriberId, expiresAt, withinDays, planId}` |
+| `wallet.low_balance` | A reseller wallet (not level 1) falls to its low-balance level; again only after it went back above | `{walletId, resellerId, balancePaise, thresholdPaise}` |
+| `wallet.frozen` | Reconciliation froze a reseller wallet (once per freeze) | `{walletId, resellerId}` |
+| `topup_request.created` | A reseller asked its parent for money | `{topupRequestId, walletId, resellerId, amountPaise, status}` |
+| `topup_request.decided` | Approved, rejected or cancelled | same |
+| `reseller.suspended` | A reseller was suspended | `{resellerId, at}` |
 
-Events are produced by `isp-workers` sweeps (every 10 s; routers and login failures every 60 s), only for ISPs
+A key's webhook gets every type unless limited: `integration-webhook --id <id> --types wallet.low_balance,wallet.frozen`
+(or `--types all`). The replay feed `GET events?types=…` always has every type.
+
+Events are produced by `isp-workers` sweeps (every 10 s; routers and login failures every 60 s; wallets, top-ups and
+suspensions every 30 s; expiring customers every 10 minutes), only for ISPs
 with an active key. A fact never becomes two events (unique `key`), so restarts and replicas are safe.
 
 ## Outage detection (RADIUS silence)

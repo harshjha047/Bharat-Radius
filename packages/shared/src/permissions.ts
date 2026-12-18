@@ -37,7 +37,18 @@ export const PERMISSIONS = [
   'tenant.settings',
 ] as const;
 
-export type Permission = (typeof PERMISSIONS)[number];
+/**
+ * Permissions only ISP app keys hold (never on a panel role; isPermission and role editing use PERMISSIONS): the
+ * customer app reads one customer's billing without the staff-wide billing.read.
+ */
+export const INTEGRATION_ONLY_PERMISSIONS = [
+  'invoices.read',
+  'payments.read',
+  'recharges.read',
+  'payments.link',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number] | (typeof INTEGRATION_ONLY_PERMISSIONS)[number];
 
 const PERMISSION_SET: ReadonlySet<string> = new Set(PERMISSIONS);
 export const isPermission = (p: string): p is Permission => PERMISSION_SET.has(p);

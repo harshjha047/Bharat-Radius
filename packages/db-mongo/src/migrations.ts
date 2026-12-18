@@ -1422,6 +1422,63 @@ const integrationResellerScope: Migration = {
   },
 };
 
+/**
+ * Reseller app API money routes and new events: idempotency records (TTL), top-up sweeps by time, the webhook
+ * event-type filter (validator). No existing document changes.
+ */
+const integrationMoneyEvents: Migration = {
+  id: '031_integration_money_events',
+  async up(db) {
+    await ensureIndexes(db, 'integration_idempotency', [{ key: { expiresAt: 1 }, expireAfterSeconds: 0 }]);
+    await ensureIndexes(db, 'topup_requests', [
+      { key: { tenantId: 1, createdAt: 1 } },
+      { key: { tenantId: 1, decidedAt: 1 }, partialFilterExpression: { decidedAt: { $exists: true } } },
+    ]);
+    await ensureIndexes(db, 'integration_wallet_state', [{ key: { tenantId: 1 } }]);
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], {
+        ...keyLimits,
+        webhook: {
+          bsonType: 'object',
+          required: ['url', 'secret'],
+          properties: {
+            url: str,
+            secret: encrypted,
+            cursor: oid,
+            // The event types as of this migration (a later type needs a later migration).
+            types: {
+              bsonType: 'array',
+              items: {
+                enum: [
+                  'subscriber.updated',
+                  'subscriber.status_changed',
+                  'subscriber.phone_changed',
+                  'subscriber.deleted',
+                  'payment.captured',
+                  'recharge.completed',
+                  'nas.down',
+                  'nas.up',
+                  'incident.opened',
+                  'incident.resolved',
+                  'auth.reject_burst',
+                  'customer.expiring',
+                  'wallet.low_balance',
+                  'wallet.frozen',
+                  'topup_request.created',
+                  'topup_request.decided',
+                  'reseller.suspended',
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1453,4 +1510,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationCustomerApi,
   integrationRateLimit,
   integrationResellerScope,
+  integrationMoneyEvents,
 ];

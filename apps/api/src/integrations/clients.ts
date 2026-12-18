@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { ObjectId, type Db } from 'mongodb';
 import {
+  INTEGRATION_EVENT_TYPES,
   INTEGRATION_SCOPES,
   hashIntegrationSecret,
   integrationClients,
   type AuditLogDoc,
   type IntegrationClientDoc,
+  type IntegrationEventType,
   type IntegrationScope,
   type TenantDoc,
 } from '@isp/db-mongo';
@@ -166,6 +168,28 @@ export async function rotateIntegrationKey(db: Db, id: string): Promise<string> 
   return k.key;
 }
 
+/** --types for a webhook: event types (comma-separated) or `all`; null = all. */
+export function parseEventTypes(raw: string): IntegrationEventType[] | null {
+  if (raw.trim() === 'all') return null;
+  const t = [...new Set(raw.split(',').map((x) => x.trim()))];
+  for (const x of t)
+    if (!(INTEGRATION_EVENT_TYPES as readonly string[]).includes(x))
+      throw new Error(`event type must be one of: ${INTEGRATION_EVENT_TYPES.join(', ')} (or all)`);
+  return t as IntegrationEventType[];
+}
+
+/** Which event types the key's webhook gets (null = all). The replay feed always has all. Audited. */
+export async function setWebhookTypes(db: Db, id: string, types: IntegrationEventType[] | null) {
+  const c = await load(db, id);
+  if (!c.webhook) throw new Error('this key has no webhook');
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    types ? { $set: { ...set, 'webhook.types': types } } : { $set: set, $unset: { 'webhook.types': '' } },
+  );
+  await audit(db, c, 'integration.webhook_types', { types });
+}
+
 export async function setIntegrationWebhook(
   db: Db,
   crypto: FieldCrypto,
@@ -225,14 +249,21 @@ export async function setIntegrationRateLimit(
   await audit(db, c, 'integration.rate_limit', { rateLimit });
 }
 
-/** Router secrets in the reseller app API (default on). Read per call, so it applies at once. Audited. */
-export async function setResellerNasSecret(db: Db, tenantId: ObjectId, on: boolean) {
+/**
+ * Reseller app API switches (default on): router secrets, KYC files. Read per call, so they apply at once. Audited.
+ */
+export async function setIntegrationSetting(
+  db: Db,
+  tenantId: ObjectId,
+  name: 'resellerNasSecret' | 'resellerKycFiles',
+  on: boolean,
+) {
   const now = new Date();
   await db
     .collection<TenantDoc>('tenants')
     .updateOne(
       { _id: tenantId },
-      { $set: { 'integration.resellerNasSecret': on, updatedAt: now, updatedBy: 'cli' } },
+      { $set: { [`integration.${name}`]: on, updatedAt: now, updatedBy: 'cli' } },
     );
   await db.collection<AuditLogDoc>('audit_logs').insertOne({
     _id: new ObjectId(),
@@ -240,7 +271,7 @@ export async function setResellerNasSecret(db: Db, tenantId: ObjectId, on: boole
     actor: ACTOR,
     action: 'integration.setting',
     entity: { type: 'tenant', id: tenantId.toHexString() },
-    after: { resellerNasSecret: on },
+    after: { [name]: on },
     createdAt: now,
   });
 }

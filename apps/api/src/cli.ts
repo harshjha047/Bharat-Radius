@@ -29,15 +29,17 @@ import {
   ipAllowEnforced,
   createIntegrationClient,
   listIntegrationClients,
+  parseEventTypes,
   parseExpiry,
   parseRateLimit,
   parseIpAllow,
   parseScopes,
   rotateIntegrationKey,
   setIntegrationRateLimit,
-  setResellerNasSecret,
+  setIntegrationSetting,
   setIntegrationStatus,
   setIntegrationWebhook,
+  setWebhookTypes,
 } from './integrations/clients.js';
 
 const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the environment)
@@ -68,8 +70,10 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   integration-list    [--tenant <slug>]
   integration-rotate  --id <id>          new key; the old one stops working within 30 s
   integration-limits  --id <id> (--rps <n> --burst <n> | --default)   the key's own limit, applied within 30 s
-  integration-setting --tenant <slug> --reseller-nas-secret <on|off>   router secrets in the reseller app API (at once)
+  integration-setting --tenant <slug> [--reseller-nas-secret <on|off>] [--reseller-kyc-files <on|off>]
+                      reseller app API: router secrets, KYC files (applies at once)
   integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
+  integration-webhook --id <id> --types <type,...|all>   event types sent to the webhook (default all)
   integration-disable --id <id>   |   integration-enable --id <id>`;
 
 async function readPassword(): Promise<string> {
@@ -132,6 +136,8 @@ async function main() {
         'rps',
         'burst',
         'reseller-nas-secret',
+        'reseller-kyc-files',
+        'types',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -393,12 +399,20 @@ async function main() {
         return;
       }
       if (cmd === 'integration-setting') {
-        need(v, 'tenant', 'reseller-nas-secret');
-        const on = v['reseller-nas-secret'];
-        if (on !== 'on' && on !== 'off') throw new Error('--reseller-nas-secret must be on or off');
+        need(v, 'tenant');
+        const pairs = [
+          ['reseller-nas-secret', 'resellerNasSecret', 'router secrets'],
+          ['reseller-kyc-files', 'resellerKycFiles', 'KYC files'],
+        ] as const;
+        const given = pairs.filter(([flag]) => v[flag] !== undefined);
+        if (!given.length) throw new Error('give --reseller-nas-secret and/or --reseller-kyc-files <on|off>');
         const t = await tenantBySlug(v.tenant!);
-        await setResellerNasSecret(db, t._id, on === 'on');
-        console.log(`router secrets in the reseller app API: ${on} for ${t.name}`);
+        for (const [flag, name, what] of given) {
+          const on = v[flag];
+          if (on !== 'on' && on !== 'off') throw new Error(`--${flag} must be on or off`);
+          await setIntegrationSetting(db, t._id, name, on === 'on');
+          console.log(`${what} in the reseller app API: ${on} for ${t.name}`);
+        }
         return;
       }
       if (cmd === 'integration-list') {
@@ -437,6 +451,12 @@ async function main() {
         return;
       }
       if (cmd === 'integration-webhook') {
+        if (v.types !== undefined && !v.webhook && !flags.has('--remove')) {
+          const types = parseEventTypes(v.types);
+          await setWebhookTypes(db, v.id!, types);
+          console.log(`webhook events: ${types ? types.join(', ') : 'all'}`);
+          return;
+        }
         if (!v.webhook && !flags.has('--remove')) throw new Error('give --webhook <url> or --remove');
         const secret = await setIntegrationWebhook(db, crypto(), v.id!, v.webhook ?? null);
         console.log(secret ? `webhook signing secret (shown once): ${secret}` : 'webhook removed');

@@ -113,6 +113,8 @@ const schema = z
     INTEGRATION_CUSTOMER_BURST: z.coerce.number().int().min(1).default(20),
     /** Most buckets each in-memory limiter layer keeps (least recently used dropped first). */
     INTEGRATION_LIMITER_MAX_ENTRIES: z.coerce.number().int().min(1000).default(100_000),
+    /** Reseller app API: calls per second per reseller (X-Reseller-Id) per route (burst = rate), in memory. */
+    INTEGRATION_RESELLER_RPS: z.coerce.number().int().min(1).default(20),
     /** Password reveals and KYC views/opens per minute per integration key. */
     INTEGRATION_SENSITIVE_PER_MIN: z.coerce.number().int().min(1).default(30),
     /** The same calls per hour per integration key. */

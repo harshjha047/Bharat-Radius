@@ -189,8 +189,18 @@ afterAll(async () => {
   await h?.close();
 });
 
-const CUSTOMER_ROUTES = ['sessions', 'usage', 'device', 'plans', 'incidents'];
-const STAFF_ROUTES = ['auth-log', 'coa-log', 'invoices', 'payments-list', 'recharges'];
+// PR 156 Phase C (D6): invoices, payments and recharges are customer routes now (one customer's billing).
+const CUSTOMER_ROUTES = [
+  'sessions',
+  'usage',
+  'device',
+  'plans',
+  'incidents',
+  'invoices',
+  'payments-list',
+  'recharges',
+];
+const STAFF_ROUTES = ['auth-log', 'coa-log'];
 
 describe('auth and scope', () => {
   it('no key 401, disabled key 401', async () => {
@@ -210,12 +220,9 @@ describe('auth and scope', () => {
   it('a customer key gets 403 on every staff route, 200 on every customer route', async () => {
     for (const r of STAFF_ROUTES)
       expect((await call(customerKey, `${base}/${subA}/${r}`)).status, r).toBe(403);
-    for (const p of [
-      base,
-      `${base}/${subA}/invoices/${invoiceA}`,
-      `${base}/${subA}/invoices/${invoiceA}/pdf`,
-    ])
-      expect((await call(customerKey, p)).status, p).toBe(403);
+    expect((await call(customerKey, base)).status).toBe(403);
+    for (const p of [`${base}/${subA}/invoices/${invoiceA}`, `${base}/${subA}/invoices/${invoiceA}/pdf`])
+      expect((await call(customerKey, p)).status, p).toBe(200);
     for (const r of CUSTOMER_ROUTES)
       expect((await call(customerKey, `${base}/${subA}/${r}`)).status, r).toBe(200);
   });

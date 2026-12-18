@@ -49,6 +49,8 @@ export interface IntegrationClientDoc {
     secret: EncryptedField;
     /** Last event already queued for delivery. */
     cursor?: ObjectId;
+    /** Event types sent to this webhook; absent = all (the replay feed always has all). */
+    types?: IntegrationEventType[];
   };
   status: 'active' | 'disabled';
   lastUsedAt?: Date;
@@ -70,6 +72,12 @@ export const INTEGRATION_EVENT_TYPES = [
   'incident.opened',
   'incident.resolved',
   'auth.reject_burst',
+  'customer.expiring',
+  'wallet.low_balance',
+  'wallet.frozen',
+  'topup_request.created',
+  'topup_request.decided',
+  'reseller.suspended',
 ] as const;
 export type IntegrationEventType = (typeof INTEGRATION_EVENT_TYPES)[number];
 
@@ -80,7 +88,11 @@ export interface IntegrationEventDoc {
   type: IntegrationEventType;
   /** Idempotency key: the same fact never becomes two events. */
   key: string;
-  subject: { type: 'subscriber' | 'payment' | 'recharge' | 'nas' | 'incident'; id: string };
+  subject: {
+    type:
+      'subscriber' | 'payment' | 'recharge' | 'nas' | 'incident' | 'wallet' | 'topup_request' | 'reseller';
+    id: string;
+  };
   /** Payload; never secrets (PPPoE password, KYC links). */
   data: Record<string, unknown>;
   createdAt: Date;
@@ -145,6 +157,35 @@ export interface IntegrationSubscriberStateDoc {
 }
 
 export const integrationClients = (db: Db) => db.collection<IntegrationClientDoc>('integration_clients');
+
+/** One money/link POST of an app key, by Idempotency-Key (TTL 48 h): replayed, or 422 for a different request. */
+export interface IntegrationIdempotencyDoc {
+  /** SHA-256 of key id, route and Idempotency-Key. */
+  _id: string;
+  clientId: ObjectId;
+  route: string;
+  /** SHA-256 of the request (params, query, body, reseller, actor). */
+  hash: string;
+  state: 'pending' | 'done';
+  body?: unknown;
+  createdAt: Date;
+  expiresAt: Date;
+}
+export const integrationIdempotency = (db: Db) =>
+  db.collection<IntegrationIdempotencyDoc>('integration_idempotency');
+
+export const integrationWalletState = (db: Db) =>
+  db.collection<IntegrationWalletStateDoc>('integration_wallet_state');
+
+/** Last seen wallet state, so wallet.low_balance / wallet.frozen fire once per crossing. */
+export interface IntegrationWalletStateDoc {
+  /** wallets._id */
+  _id: ObjectId;
+  tenantId: ObjectId;
+  low: boolean;
+  frozen: boolean;
+  updatedAt: Date;
+}
 export const integrationEvents = (db: Db) => db.collection<IntegrationEventDoc>('integration_events');
 export const webhookDeliveries = (db: Db) => db.collection<WebhookDeliveryDoc>('webhook_deliveries');
 export const incidents = (db: Db) => db.collection<IncidentDoc>('incidents');

@@ -11,7 +11,9 @@ import {
   integrationClients,
   integrationEvents,
   integrationSubscriberState,
+  integrationWalletState,
   isExpired,
+  isUnlimited,
   nasHealth,
   profileDigest,
   publishEvent,
@@ -23,8 +25,11 @@ import {
   type NasDeviceDoc,
   type NasHealthDoc,
   type PaymentDoc,
+  type AuditLogDoc,
   type RechargeDoc,
   type SubscriberDoc,
+  type TopupRequestDoc,
+  type WalletDoc,
 } from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 
@@ -34,8 +39,12 @@ export interface IntegrationOptions {
   /** Refused logins of one customer within rejectWindowSecs that raise auth.reject_burst. */
   rejectBurst: number;
   rejectWindowSecs: number;
+  /** customer.expiring fires as a prepaid expiry comes within each of these many days (e.g. 7, 3, 1). */
+  expiringDays: readonly number[];
   fetch?: typeof fetch;
 }
+
+const DAY_MS = 86_400_000;
 
 /** Re-read this much before the last sweep: transactions commit after their updatedAt stamp. */
 const OVERLAP_MS = 60_000;
@@ -535,6 +544,195 @@ export class IntegrationJobs {
     return { bursts: rows.length, events };
   }
 
+  /**
+   * customer.expiring: a prepaid customer's expiry has come within one of opts.expiringDays (7, 3, 1). Each
+   * threshold is found when it is crossed (window since the last sweep), so a customer gets one event per expiry
+   * per threshold (key), a renewal (new expiry) starts again, and nothing is rescanned every run.
+   */
+  async expiring(now = new Date()): Promise<Record<string, number>> {
+    const tenants = await integratedTenants(this.db);
+    if (!tenants.length) return { tenants: 0 };
+    const from = await this.window('expiring', now);
+    const days = [...this.opts.expiringDays].sort((a, b) => a - b);
+    const subs = this.db.collection<SubscriberDoc>('subscribers');
+    const base = { tenantId: { $in: tenants }, status: 'active' as const, billingType: 'prepaid' as const };
+    const projection = { _id: 1, tenantId: 1, expiresAt: 1, planId: 1 };
+    let events = 0;
+    const publish = async (
+      s: Pick<SubscriberDoc, '_id' | 'tenantId' | 'expiresAt' | 'planId'>,
+      d: number,
+    ) => {
+      const at = s.expiresAt!.toISOString();
+      if (
+        await publishEvent(this.db, {
+          tenantId: s.tenantId,
+          type: 'customer.expiring',
+          key: `customer.expiring:${s._id.toHexString()}:${at}:${d}`,
+          subject: { type: 'subscriber', id: s._id.toHexString() },
+          data: {
+            subscriberId: s._id.toHexString(),
+            expiresAt: at,
+            withinDays: d,
+            planId: s.planId?.toHexString() ?? null,
+          },
+        })
+      )
+        events++;
+    };
+    // Thresholds crossed since the last sweep.
+    for (const d of days) {
+      const lo = Math.max(now.getTime(), from.getTime() + d * DAY_MS);
+      const crossed = subs.find(
+        { ...base, expiresAt: { $gt: new Date(lo), $lte: new Date(now.getTime() + d * DAY_MS) } },
+        { projection },
+      );
+      for await (const s of crossed) await publish(s, d);
+    }
+    // New or renewed customers whose expiry is already inside a threshold: the nearest one.
+    const changed = subs.find(
+      {
+        ...base,
+        updatedAt: { $gt: from },
+        expiresAt: { $gt: now, $lte: new Date(now.getTime() + days.at(-1)! * DAY_MS) },
+      },
+      { projection },
+    );
+    for await (const s of changed) {
+      const left = s.expiresAt!.getTime() - now.getTime();
+      await publish(
+        s,
+        days.find((d) => left <= d * DAY_MS)!,
+      );
+    }
+    await this.advance('expiring', now);
+    return { events };
+  }
+
+  /**
+   * Reseller wallets, top-up requests and suspensions: wallet.low_balance / wallet.frozen once per crossing (a
+   * state flip only one sweeper wins), topup_request.created / .decided, reseller.suspended (from its audit entry).
+   */
+  async branch(now = new Date()): Promise<Record<string, number>> {
+    const tenants = await integratedTenants(this.db);
+    if (!tenants.length) return { tenants: 0 };
+    let events = 0;
+    const wallets = await this.db
+      .collection<WalletDoc>('wallets')
+      .find(
+        { tenantId: { $in: tenants }, ownerType: 'reseller' },
+        {
+          projection: {
+            tenantId: 1,
+            ownerId: 1,
+            walletType: 1,
+            balancePaise: 1,
+            lowBalanceThresholdPaise: 1,
+            isActive: 1,
+            frozen: 1,
+          },
+        },
+      )
+      .toArray();
+    const state = integrationWalletState(this.db);
+    for (const w of wallets) {
+      const low = w.isActive && !isUnlimited(w) && w.balancePaise <= w.lowBalanceThresholdPaise;
+      for (const [field, on, type] of [
+        ['low', low, 'wallet.low_balance'],
+        ['frozen', w.frozen, 'wallet.frozen'],
+      ] as const) {
+        // Flip the remembered state; only the sweep that flips it to true publishes.
+        const r = await state
+          .updateOne(
+            { _id: w._id, [field]: { $ne: on } },
+            { $set: { [field]: on, tenantId: w.tenantId, updatedAt: now } },
+            { upsert: true },
+          )
+          .catch((err: unknown) => {
+            if ((err as { code?: number }).code === 11000) return { modifiedCount: 0, upsertedCount: 0 };
+            throw err;
+          });
+        if (!on || !(r.modifiedCount || r.upsertedCount)) continue;
+        if (
+          await publishEvent(this.db, {
+            tenantId: w.tenantId,
+            type,
+            key: `${type}:${w._id.toHexString()}:${now.toISOString()}`,
+            subject: { type: 'wallet', id: w._id.toHexString() },
+            data: {
+              walletId: w._id.toHexString(),
+              resellerId: w.ownerId.toHexString(),
+              ...(type === 'wallet.low_balance'
+                ? { balancePaise: w.balancePaise, thresholdPaise: w.lowBalanceThresholdPaise }
+                : {}),
+            },
+          })
+        )
+          events++;
+      }
+    }
+
+    const from = await this.window('branch', now);
+    const topups = this.db.collection<TopupRequestDoc>('topup_requests');
+    const [created, decided] = await Promise.all([
+      topups.find({ tenantId: { $in: tenants }, createdAt: { $gt: from } }, { limit: SWEEP_LIMIT }).toArray(),
+      topups.find({ tenantId: { $in: tenants }, decidedAt: { $gt: from } }, { limit: SWEEP_LIMIT }).toArray(),
+    ]);
+    const topupData = (t: TopupRequestDoc) => ({
+      topupRequestId: t._id.toHexString(),
+      walletId: t.walletId.toHexString(),
+      resellerId: t.resellerId.toHexString(),
+      amountPaise: t.amountPaise,
+      status: t.status,
+    });
+    for (const [list, type] of [
+      [created, 'topup_request.created'],
+      [decided, 'topup_request.decided'],
+    ] as const)
+      for (const t of list)
+        if (
+          await publishEvent(this.db, {
+            tenantId: t.tenantId,
+            type,
+            key: `${type}:${t._id.toHexString()}`,
+            subject: { type: 'topup_request', id: t._id.toHexString() },
+            data: topupData(t),
+          })
+        )
+          events++;
+
+    const suspended = await this.db
+      .collection<AuditLogDoc>('audit_logs')
+      .find(
+        {
+          tenantId: { $in: tenants },
+          action: 'reseller.suspend',
+          _id: { $gt: ObjectId.createFromTime(from.getTime() / 1000) },
+        },
+        { limit: SWEEP_LIMIT, projection: { tenantId: 1, entity: 1, createdAt: 1 } },
+      )
+      .toArray();
+    for (const a of suspended)
+      if (
+        a.tenantId &&
+        a.entity.id &&
+        (await publishEvent(this.db, {
+          tenantId: a.tenantId,
+          type: 'reseller.suspended',
+          key: `reseller.suspended:${a._id.toHexString()}`,
+          subject: { type: 'reseller', id: a.entity.id },
+          data: { resellerId: a.entity.id, at: a.createdAt.toISOString() },
+        }))
+      )
+        events++;
+    await this.advance('branch', now);
+    return {
+      wallets: wallets.length,
+      topups: created.length + decided.length,
+      suspended: suspended.length,
+      events,
+    };
+  }
+
   /** Queues new events per webhook, then sends what is due (signed, retried with backoff for 24 h). */
   async webhooks(now = new Date()): Promise<Record<string, number>> {
     const clients = await integrationClients(this.db)
@@ -545,28 +743,32 @@ export class IntegrationJobs {
       const evs = await integrationEvents(this.db)
         .find(
           { tenantId: c.tenantId, ...(c.webhook!.cursor ? { _id: { $gt: c.webhook!.cursor } } : {}) },
-          { sort: { _id: 1 }, limit: FANOUT_LIMIT, projection: { _id: 1 } },
+          { sort: { _id: 1 }, limit: FANOUT_LIMIT, projection: { _id: 1, type: 1 } },
         )
         .toArray();
       if (!evs.length) continue;
+      // The key's type filter (absent = all); the cursor still moves past the skipped ones.
+      const want = c.webhook!.types?.length ? new Set(c.webhook!.types) : null;
+      const send = want ? evs.filter((e) => want.has(e.type)) : evs;
       try {
-        await webhookDeliveries(this.db).insertMany(
-          evs.map((e) => ({
-            _id: new ObjectId(),
-            tenantId: c.tenantId,
-            clientId: c._id,
-            eventId: e._id,
-            status: 'pending' as const,
-            attempts: 0,
-            nextAttemptAt: now,
-            createdAt: now,
-          })),
-          { ordered: false },
-        );
+        if (send.length)
+          await webhookDeliveries(this.db).insertMany(
+            send.map((e) => ({
+              _id: new ObjectId(),
+              tenantId: c.tenantId,
+              clientId: c._id,
+              eventId: e._id,
+              status: 'pending' as const,
+              attempts: 0,
+              nextAttemptAt: now,
+              createdAt: now,
+            })),
+            { ordered: false },
+          );
       } catch (err) {
         if ((err as { code?: number }).code !== 11000) throw err;
       }
-      queued += evs.length;
+      queued += send.length;
       await integrationClients(this.db).updateOne(
         { _id: c._id },
         { $set: { 'webhook.cursor': evs.at(-1)!._id } },

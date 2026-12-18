@@ -123,11 +123,14 @@ describe('integration keys', () => {
     for (const path of [
       `/api/v1/integrations/customers/${subA}/password`,
       `/api/v1/integrations/customers/${subA}/kyc`,
-      `/api/v1/integrations/customers/${subA}/payments`,
       `/api/v1/integrations/resellers/${resellerA}`,
       '/api/v1/integrations/events',
     ])
       expect((await call(customerKey, 'GET', path, undefined, ACTOR)).status, path).toBe(403);
+    // PR 156 Phase C (D6): one customer's billing is the customer app's.
+    expect((await call(customerKey, 'GET', `/api/v1/integrations/customers/${subA}/payments`)).status).toBe(
+      200,
+    );
     const snap = await call(customerKey, 'GET', `/api/v1/integrations/customers/${subA}/snapshot`);
     expect(snap.status).toBe(200);
     expect(snap.body.rejects).toEqual([]);

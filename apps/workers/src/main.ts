@@ -43,6 +43,12 @@ const config = z
     /** auth.reject_burst: this many refused logins of one customer within the window. */
     INTEGRATION_REJECT_BURST: z.coerce.number().int().min(2).max(100).default(5),
     INTEGRATION_REJECT_WINDOW_SECS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** customer.expiring thresholds in days, comma-separated. */
+    INTEGRATION_EXPIRING_DAYS: z
+      .string()
+      .default('7,3,1')
+      .transform((s) => [...new Set(s.split(',').map((x) => Number(x.trim())))])
+      .pipe(z.array(z.number().int().min(1).max(60)).min(1)),
     APP_VERSION: z.string().default('dev'),
   })
   .parse(process.env);
@@ -78,6 +84,7 @@ const integrations = new IntegrationJobs(pool, db, fieldCrypto, log, {
   silenceSecs: config.INTEGRATION_NAS_SILENCE_SECS,
   rejectBurst: config.INTEGRATION_REJECT_BURST,
   rejectWindowSecs: config.INTEGRATION_REJECT_WINDOW_SECS,
+  expiringDays: config.INTEGRATION_EXPIRING_DAYS,
 });
 const scheduler = new Scheduler(
   db,
@@ -103,6 +110,8 @@ const scheduler = new Scheduler(
     { name: 'integration-subscribers', periodMs: 10_000, run: () => integrations.subscribers() },
     { name: 'integration-money', periodMs: 10_000, run: () => integrations.money() },
     { name: 'integration-nas', periodMs: 60_000, run: () => integrations.nas() },
+    { name: 'integration-expiring', periodMs: 600_000, run: () => integrations.expiring() },
+    { name: 'integration-branch', periodMs: 30_000, run: () => integrations.branch() },
     { name: 'integration-rejects', periodMs: 60_000, run: () => integrations.rejects() },
     { name: 'integration-webhooks', periodMs: 10_000, run: () => integrations.webhooks() },
     {

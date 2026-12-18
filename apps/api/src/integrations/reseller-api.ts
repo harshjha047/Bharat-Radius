@@ -17,11 +17,12 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import type { MongoHandle, TenantDoc } from '@isp/db-mongo';
-import type { AuthContext } from '../auth/context.js';
+import { AuditService } from '../audit/audit.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { KycService, docView, fileNameOf, kycView, uploadQuery } from '../documents/kyc.js';
-import { forbidden } from '../errors.js';
+import { forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
-import { idParams, okResponse, page } from '../http/schemas.js';
+import { idParams, objectId, okResponse, page } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import {
   NasService,
@@ -88,7 +89,16 @@ export class ResellerApiController {
     @Inject(BrandingService) private readonly branding: BrandingService,
     @Inject(ReportsService) private readonly reports: ReportsService,
     @Inject(SubscriberExcel) private readonly excel: SubscriberExcel,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
+
+  /** The ISP's app settings, read on every call: the owner switches them without a redeploy (integration-setting). */
+  private async setting(ctx: AuthContext): Promise<NonNullable<TenantDoc['integration']>> {
+    const t = await this.mongo.db
+      .collection<TenantDoc>('tenants')
+      .findOne({ _id: ctx.tenantId! }, { projection: { integration: 1 } });
+    return t?.integration ?? {};
+  }
 
   // ---- customers ----
 
@@ -308,6 +318,51 @@ export class ResellerApiController {
     return this.kyc.view(ctx, await this.kyc.subscriber(ctx, p.id));
   }
 
+  /**
+   * Explicit exception (owner decision, Phase C): resellers do not hold kyc.view, so the panel's file route is not
+   * theirs; this one opens a file of a customer in the reseller's branch only, behind the per-ISP setting
+   * integration.resellerKycFiles (CLI integration-setting --reseller-kyc-files). Audited kyc.view like the panel.
+   */
+  @Get('customers/:id/kyc/documents/:docId/file')
+  @Endpoint({
+    ...sensitiveRead,
+    access: 'subscriber',
+    summary: 'Open one KYC document of a customer in the branch (off when the ISP turns it off); sensitive',
+    tags,
+    permission: 'subscribers.read',
+    params: z.object({ id: objectId, docId: objectId }),
+  })
+  async kycFile(
+    @Ctx() ctx: AuthContext,
+    @Param() p: { id: ObjectId; docId: ObjectId },
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    if ((await this.setting(ctx)).resellerKycFiles === false)
+      throw forbidden('KYC files are not available to apps for this ISP');
+    const s = await this.kyc.subscriber(ctx, p.id);
+    const { d, data } = await this.kyc.file(ctx, p.docId);
+    if (!d.subscriberId.equals(s._id)) throw notFound('Document');
+    await this.audit.record({
+      tenantId: d.tenantId,
+      actor: actorOf(ctx),
+      action: 'kyc.view',
+      entity: { type: 'subscriber', id: d.subscriberId.toHexString() },
+      after: { documentId: d._id.toHexString(), kind: d.kind },
+      req,
+    });
+    void reply
+      .header('content-type', d.mimeType)
+      .header('content-disposition', `inline; filename="${d.kind}-${d._id.toHexString()}"`)
+      .header('cache-control', 'private, no-store')
+      .header('x-content-type-options', 'nosniff')
+      .header(
+        'content-security-policy',
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      )
+      .send(data);
+  }
+
   /** Body: the file itself (image/jpeg, image/png, image/webp or application/pdf), up to 5 MB. */
   @Post('customers/:id/kyc/documents')
   @Endpoint({
@@ -414,11 +469,7 @@ export class ResellerApiController {
     response: nasSecretView,
   })
   async nasSecret(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    // Read on every call: the owner can switch it off without a redeploy (CLI integration-setting).
-    const t = await this.mongo.db
-      .collection<TenantDoc>('tenants')
-      .findOne({ _id: ctx.tenantId! }, { projection: { integration: 1 } });
-    if (t?.integration?.resellerNasSecret === false)
+    if ((await this.setting(ctx)).resellerNasSecret === false)
       throw forbidden('Router secrets are not available to apps for this ISP');
     return this.nas.revealSecret(ctx, p.id);
   }

@@ -5,7 +5,7 @@ import { RESELLER_PERMISSIONS } from '@isp/shared';
 import {
   createIntegrationClient,
   setIntegrationStatus,
-  setResellerNasSecret,
+  setIntegrationSetting,
 } from '../src/integrations/clients.js';
 import { API_PREFIX } from '../src/app.js';
 import { listRoutes } from '../src/http/openapi.js';
@@ -184,7 +184,10 @@ describe('tenant isolation', () => {
     expect(paths.length).toBeGreaterThanOrEqual(8);
     for (const p of paths) {
       const kind = p.slice(base.length + 1).split('/')[0]!;
-      const url = p.replace(':id', record[kind]!);
+      // This ISP's real record where the test has one; any other kind (mirrored panel routes): an unknown id.
+      const url = p
+        .replace(':id', record[kind] ?? String(new ObjectId()))
+        .replace(':docId', String(new ObjectId()));
       expect((await call(bravoReseller, 'GET', url, H(bravoR))).status, url).toBe(404);
     }
     for (const a of ['kick', 'mac-reset', 'activate'])
@@ -339,11 +342,11 @@ describe('sensitive reads (D5)', () => {
     const audits = await h.db.collection('audit_logs').find({ action: 'nas.secret_reveal' }).toArray();
     expect(audits.length).toBeGreaterThan(0);
     expect(JSON.stringify(await h.db.collection('audit_logs').find({}).toArray())).not.toContain(SECRET);
-    await setResellerNasSecret(h.db, alpha, false);
+    await setIntegrationSetting(h.db, alpha, 'resellerNasSecret', false);
     const off = await call(resellerKey.key, 'GET', `${base}/nas/${nasR1}/secret`, H(R.r1));
     expect(off.status).toBe(403);
     expect(off.body).not.toHaveProperty('radiusSecret');
-    await setResellerNasSecret(h.db, alpha, true);
+    await setIntegrationSetting(h.db, alpha, 'resellerNasSecret', true);
     expect((await call(resellerKey.key, 'GET', `${base}/nas/${nasR1}/secret`, H(R.r1))).status).toBe(200);
   });
 });

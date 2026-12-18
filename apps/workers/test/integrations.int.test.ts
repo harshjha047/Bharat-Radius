@@ -123,6 +123,7 @@ beforeAll(async () => {
     silenceSecs: 720,
     rejectBurst: 5,
     rejectWindowSecs: 600,
+    expiringDays: [7, 3, 1],
   });
 });
 
