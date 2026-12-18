@@ -208,7 +208,8 @@ export async function createApp(
     rawBody: true,
   });
   await app.register(fastifyCookie);
-  app.setGlobalPrefix(API_PREFIX, { exclude: ['healthz', 'api/healthz', 'livez'] });
+  // metrics stays outside /api: Caddy proxies only /api/*, so the counters are not public.
+  app.setGlobalPrefix(API_PREFIX, { exclude: ['healthz', 'api/healthz', 'livez', 'metrics'] });
   app.enableShutdownHooks();
 
   const f = app.getHttpAdapter().getInstance();

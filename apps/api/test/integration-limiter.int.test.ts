@@ -41,6 +41,8 @@ afterAll(async () => {
 describe('integration limiter', () => {
   it('customer reads write no rate-limit counter', async () => {
     const k = await mk();
+    // The first call from a new address records it (new-address audit cap): once per address, not per call.
+    expect((await call(k.key, `${base}/${subA}`)).status).toBe(200);
     const before = await h.db.collection('rate_limits').countDocuments({});
     for (let i = 0; i < 10; i++) expect((await call(k.key, `${base}/${subA}`)).status).toBe(200);
     expect(await h.db.collection('rate_limits').countDocuments({})).toBe(before);
@@ -79,9 +81,8 @@ describe('integration limiter', () => {
     expect(res.body).toMatch(/isp_integration_rate_limited_total\{scope="customer",reason="key"\} [1-9]/);
     expect(res.body).not.toMatch(/[0-9a-f]{24}/);
     // Not under /api: the proxy only forwards /api/*.
-    expect(
-      (await h.app.inject({ method: 'GET', url: '/api/metrics', headers: { host: HOST } })).statusCode,
-    ).toBe(404);
+    for (const url of ['/api/metrics', '/api/v1/metrics'])
+      expect((await h.app.inject({ method: 'GET', url, headers: { host: HOST } })).statusCode).toBe(404);
   });
 });
 

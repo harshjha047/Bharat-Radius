@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectId } from 'mongodb';
 import { hashIntegrationSecret, type IntegrationClientDoc, type MongoHandle } from '@isp/db-mongo';
 import type { FastifyRequest } from 'fastify';
@@ -97,6 +97,14 @@ async function refused(p: Promise<unknown>): Promise<AppError> {
 }
 
 describe('integration limiter (in memory)', () => {
+  // Frozen clock: no refill between calls, so counts are exact however slow the machine is.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('no database write on the hot path: key, route and customer limits touch no counter', async () => {
     const doc = keyDoc();
     const { auth, col, limiter } = setup([doc]);
