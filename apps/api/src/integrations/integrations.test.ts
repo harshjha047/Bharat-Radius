@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
-import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
+import {
+  checkWebhookUrl,
+  ipAllowEnforced,
+  parseExpiry,
+  parseIpAllow,
+  parseRateLimit,
+  parseScopes,
+} from './clients.js';
 import { addressKey, allowList, hasScope } from './integration-auth.js';
 import { hideTopology } from './integrations.js';
 import { KycLinks } from './kyc-links.js';
@@ -43,6 +50,15 @@ describe('integration keys', () => {
     expect(hasScope(new Set(['staff', 'ops']), 'customer')).toBe(true);
   });
 
+  it('reseller: reached by reseller and staff keys; a reseller key reaches nothing else; separate from ops', () => {
+    expect(hasScope(new Set(['reseller']), 'reseller')).toBe(true);
+    expect(hasScope(new Set(['staff']), 'reseller')).toBe(true);
+    for (const need of ['customer', 'staff', 'ops'] as const)
+      expect(hasScope(new Set(['reseller']), need)).toBe(false);
+    expect(hasScope(new Set(['customer']), 'reseller')).toBe(false);
+    expect(hasScope(new Set(['ops']), 'reseller')).toBe(false);
+  });
+
   it('IP allow-lists take CIDRs and bare addresses (v4, v6) and refuse junk', () => {
     const b = allowList(['203.0.113.0/24', '198.51.100.7', '2001:db8::/48']);
     expect(b.check('203.0.113.200', 'ipv4')).toBe(true);
@@ -77,6 +93,20 @@ describe('integration keys', () => {
     expect(parseExpiry('2027-06-30', now)).toEqual(new Date('2027-06-30T00:00:00Z'));
     expect(() => parseExpiry('2026-01-01', now)).toThrow('future');
     expect(() => parseExpiry('soon', now)).toThrow();
+  });
+
+  it('--rps and --burst: both or neither, whole numbers from 1', () => {
+    expect(parseRateLimit(undefined, undefined)).toBeUndefined();
+    expect(parseRateLimit('5000', '10000')).toEqual({ perSecond: 5000, burst: 10000 });
+    for (const [r, b] of [
+      ['5000', undefined],
+      [undefined, '1'],
+      ['0', '1'],
+      ['1.5', '2'],
+      ['-1', '2'],
+      ['1', 'x'],
+    ])
+      expect(() => parseRateLimit(r, b)).toThrow('--rps and --burst');
   });
 
   it('checks scopes and webhook URLs given on the command line', () => {
@@ -125,7 +155,7 @@ describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
 });
 
 describe('hideTopology', () => {
-  const ctx = (scopes: ('customer' | 'staff')[]) =>
+  const ctx = (scopes: ('customer' | 'staff' | 'reseller')[]) =>
     ({ integration: { scopes: new Set(scopes) } }) as unknown as Parameters<typeof hideTopology>[0];
   const item = { id: '1', nasIp: '198.18.0.1', nasName: 'POP-A', mac: null };
 
@@ -133,6 +163,7 @@ describe('hideTopology', () => {
     expect(hideTopology(ctx(['customer']), item)).toEqual({ id: '1', mac: null });
     expect(hideTopology(ctx(['staff']), item)).toBe(item);
     expect(hideTopology(ctx(['customer', 'staff']), item)).toBe(item);
+    expect(hideTopology(ctx(['reseller']), item)).toBe(item);
     expect(item).toHaveProperty('nasIp');
   });
 

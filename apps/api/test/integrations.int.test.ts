@@ -52,7 +52,13 @@ async function call(
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'isp-int-'));
   // This file covers the opt-in lock (INTEGRATION_IP_ALLOW_ENFORCED=true); integration-ip-off covers the default.
-  h = await startHarness({ FILES_DIR: dir, INTEGRATION_IP_ALLOW_ENFORCED: 'true' });
+  // These tests call one customer dozens of times (address tracking, sensitive limits); the per-customer layer
+  // has its own tests (integration-limiter.int.test.ts).
+  h = await startHarness({
+    FILES_DIR: dir,
+    INTEGRATION_IP_ALLOW_ENFORCED: 'true',
+    INTEGRATION_CUSTOMER_BURST: '1000',
+  });
   alpha = await seedTenant(h.db, 'alpha');
   bravo = await seedTenant(h.db, 'bravo');
   subA = await seedSubscriber(h, alpha, 'alpha-user');
@@ -117,11 +123,14 @@ describe('integration keys', () => {
     for (const path of [
       `/api/v1/integrations/customers/${subA}/password`,
       `/api/v1/integrations/customers/${subA}/kyc`,
-      `/api/v1/integrations/customers/${subA}/payments`,
       `/api/v1/integrations/resellers/${resellerA}`,
       '/api/v1/integrations/events',
     ])
       expect((await call(customerKey, 'GET', path, undefined, ACTOR)).status, path).toBe(403);
+    // PR 156 Phase C (D6): one customer's billing is the customer app's.
+    expect((await call(customerKey, 'GET', `/api/v1/integrations/customers/${subA}/payments`)).status).toBe(
+      200,
+    );
     const snap = await call(customerKey, 'GET', `/api/v1/integrations/customers/${subA}/snapshot`);
     expect(snap.status).toBe(200);
     expect(snap.body.rejects).toEqual([]);
@@ -324,7 +333,7 @@ describe('keys without an IP lock (owner decision: any address, mitigated by aud
   const key = async (
     tenantId: ObjectId,
     scopes: ('staff' | 'customer')[],
-    more: { ipAllow?: string[]; expiresAt?: Date } = {},
+    more: { ipAllow?: string[]; expiresAt?: Date; rateLimit?: { perSecond: number; burst: number } } = {},
   ) =>
     createIntegrationClient(h.db, h.crypto, { tenantId, name: 'Anywhere app', scopes, ipAllow: [], ...more });
   const seedKyc = async (subscriberId: ObjectId) => {
@@ -513,13 +522,11 @@ describe('keys without an IP lock (owner decision: any address, mitigated by aud
     expect(over.headers['retry-after']).toBeDefined();
   });
 
-  it('every call counts toward the per-key limit (600 a minute by default)', async () => {
-    const k = await key(alpha, ['customer']);
-    await h.db.collection('rate_limits').insertOne({
-      _id: `integration:all:${k.client._id.toHexString()}` as never,
-      count: 600,
-      expiresAt: new Date(Date.now() + 60_000),
-    });
+  it("every call counts toward the per-key limit (the key's rateLimit, in memory)", async () => {
+    const k = await key(alpha, ['customer'], { rateLimit: { perSecond: 1, burst: 1 } });
+    expect(
+      (await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR)).status,
+    ).toBe(200);
     const r = await call(k.key, 'GET', `/api/v1/integrations/customers/${subA}`, undefined, {}, FAR);
     expect(r.status).toBe(429);
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);

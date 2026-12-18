@@ -78,6 +78,12 @@ tests:
         values: '0x70'
       - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="bulk_sensitive"}'
         values: '0x70'
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",kind="bulk_search"}'
+        values: '0x70'
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",scope="reseller",kind="high_impact",calls="31",window="10m"}'
+        values: '0x70'
+      - series: 'isp_integration_alert_timestamp_seconds{job="workers",client_id="c1",client="App",scope="reseller",kind="money_cap",total="Rs 5,00,000",cap="Rs 5,00,000",window="60m"}'
+        values: '0x70'
     alert_rule_test:
       - eval_time: 5m
         alertname: IntegrationKeyNewAddress
@@ -92,6 +98,39 @@ tests:
           - exp_labels: { severity: critical, job: workers, client_id: c1, client: App, kind: bulk_sensitive }
             exp_annotations:
               summary: 'App key "App" made more than 20 password/KYC calls in 10 minutes'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 5m
+        alertname: IntegrationKeyHighImpact
+        exp_alerts:
+          - exp_labels:
+              { severity: critical, job: workers, client_id: c1, client: App, scope: reseller, kind: high_impact, calls: '31', window: 10m }
+            exp_annotations:
+              summary: 'App key "App" (reseller) made 31 high-impact calls (money, users, resellers, router setup, secrets) in 10m'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 5m
+        alertname: IntegrationKeyMoneyCap
+        exp_alerts:
+          - exp_labels:
+              {
+                severity: critical,
+                job: workers,
+                client_id: c1,
+                client: App,
+                scope: reseller,
+                kind: money_cap,
+                total: 'Rs 5,00,000',
+                cap: 'Rs 5,00,000',
+                window: 60m,
+              }
+            exp_annotations:
+              summary: 'App key "App" (reseller) reached its money cap: Rs 5,00,000 of Rs 5,00,000 in 60m; further money calls are refused'
+              runbook: docs/runbooks/integrations.md
+      - eval_time: 5m
+        alertname: IntegrationKeyBulkSearch
+        exp_alerts:
+          - exp_labels: { severity: critical, job: workers, client_id: c1, client: App, kind: bulk_search }
+            exp_annotations:
+              summary: 'App key "App" made more than 20 customer searches in 10 minutes'
               runbook: docs/runbooks/integrations.md
       - eval_time: 61m
         alertname: IntegrationKeyNewAddress

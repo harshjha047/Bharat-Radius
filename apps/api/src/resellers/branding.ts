@@ -37,12 +37,12 @@ export const brandingView = z.object({
 });
 export type BrandingView = z.output<typeof brandingView>;
 
-const ownView = z.object({
+export const ownView = z.object({
   name: z.string().nullable(),
   logoUrl: z.string().nullable(),
   effective: brandingView,
 });
-const nameBody = z.object({ name: z.string().trim().max(60).nullable() });
+export const nameBody = z.object({ name: z.string().trim().max(60).nullable() });
 
 const logoUrl = (r: Pick<ResellerDoc, '_id' | 'branding'>) =>
   r.branding?.logo

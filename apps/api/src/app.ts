@@ -23,7 +23,11 @@ import { ErrorFilter } from './http/error.filter.js';
 import { buildOpenApi } from './http/openapi.js';
 import { ValidationInterceptor } from './http/validation.interceptor.js';
 import { InfraModule } from './infra/infra.module.js';
+import { IdempotencyInterceptor } from './integrations/idempotency.js';
 import { IntegrationAuth } from './integrations/integration-auth.js';
+import { MoneyCapInterceptor } from './integrations/money-cap.js';
+import { ResellerApiController } from './integrations/reseller-api.js';
+import { ResellerMirrorController } from './integrations/reseller-mirror.js';
 import { createLogger, NestPinoLogger } from './logger.js';
 import { NasController, NasService } from './network/nas.js';
 import { PLANS_IMPORT_PATH, PlanExcel, PlanExcelController } from './network/plans-excel.js';
@@ -131,6 +135,8 @@ class AppModule {
         PortalTicketsController,
         ReportsController,
         IntegrationsController,
+        ResellerApiController,
+        ResellerMirrorController,
       ],
       providers: [
         Tokens,
@@ -176,6 +182,10 @@ class AppModule {
         IntegrationAuth,
         IntegrationsService,
         { provide: APP_GUARD, useClass: AuthGuard },
+        // First: an idempotent replay skips validation, audit and the handler.
+        { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+        // Inside idempotency (a replay is not counted again), outside the handler: the money cap per app key.
+        { provide: APP_INTERCEPTOR, useClass: MoneyCapInterceptor },
         { provide: APP_INTERCEPTOR, useClass: ValidationInterceptor },
         { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
         { provide: APP_INTERCEPTOR, useClass: AccessLogInterceptor },
@@ -208,7 +218,8 @@ export async function createApp(
     rawBody: true,
   });
   await app.register(fastifyCookie);
-  app.setGlobalPrefix(API_PREFIX, { exclude: ['healthz', 'api/healthz', 'livez'] });
+  // metrics stays outside /api: Caddy proxies only /api/*, so the counters are not public.
+  app.setGlobalPrefix(API_PREFIX, { exclude: ['healthz', 'api/healthz', 'livez', 'metrics'] });
   app.enableShutdownHooks();
 
   const f = app.getHttpAdapter().getInstance();

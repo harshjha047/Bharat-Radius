@@ -12,7 +12,7 @@ import {
   type WalletDoc,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams, page, pageOf, pageQuery } from '../http/schemas.js';
@@ -66,6 +66,16 @@ const requestView = z.object({
 const listView = page(requestView).extend({ pending: z.number() });
 
 type View = z.output<typeof requestView>;
+
+/**
+ * One app key can name the child (asking) and then the parent (deciding) in X-Reseller-Id: the same app user must
+ * not decide a request it asked for. Panel sign-ins are unchanged (a parent's users decide; the requester is a
+ * child's user).
+ */
+function selfDecided(ctx: AuthContext, d: TopupRequestDoc) {
+  if (ctx.integration && d.createdBy === actorOf(ctx).id)
+    throw forbidden('You asked for this top-up; another user must approve or reject it');
+}
 
 @Injectable()
 export class TopupRequestsService {
@@ -180,7 +190,8 @@ export class TopupRequestsService {
       );
     }
     const now = new Date();
-    const actor = ctx.userId.toHexString();
+    // An app call records its app user (`<key id>:<actor id>`), so that user cannot then decide it (selfDecided).
+    const actor = ctx.integration ? actorOf(ctx).id : ctx.userId.toHexString();
     const doc: TopupRequestDoc = {
       _id: new ObjectId(),
       tenantId,
@@ -206,6 +217,7 @@ export class TopupRequestsService {
   async approve(ctx: AuthContext, id: ObjectId, b: z.output<typeof approveBody>) {
     const { d, mine } = await this.load(ctx, id);
     if (!d.parentWalletId.equals(mine._id)) throw forbidden('Only the wallet asked can approve this request');
+    selfDecided(ctx, d);
     if (d.status !== 'pending') throw new AppError(409, 'CONFLICT', `This request is already ${d.status}`);
     const actor = ctx.userId.toHexString();
     const amount = b.amountPaise ?? d.amountPaise;
@@ -249,6 +261,7 @@ export class TopupRequestsService {
   async reject(ctx: AuthContext, id: ObjectId, b: z.output<typeof rejectBody>) {
     const { d, mine } = await this.load(ctx, id);
     if (!d.parentWalletId.equals(mine._id)) throw forbidden('Only the wallet asked can reject this request');
+    selfDecided(ctx, d);
     return this.close(ctx, d, 'rejected', b.note);
   }
 

@@ -1317,7 +1317,7 @@ const ipPools: Migration = {
 };
 
 /** integration_clients validator; `scopes` is the scope enum as of the migration that applies it. */
-const integrationClientsSchema = (scopes: readonly string[]) => ({
+const integrationClientsSchema = (scopes: readonly string[], extra: Record<string, unknown> = {}) => ({
   bsonType: 'object',
   required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
   properties: {
@@ -1345,8 +1345,23 @@ const integrationClientsSchema = (scopes: readonly string[]) => ({
     },
     status: { enum: ['active', 'disabled'] },
     ...standard,
+    ...extra,
   },
 });
+
+/** Per-key rate limit and the customer-search alert (migration 029 on). */
+const keyLimits = {
+  rateLimit: {
+    bsonType: 'object',
+    required: ['perSecond', 'burst'],
+    additionalProperties: false,
+    properties: {
+      perSecond: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+      burst: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+    },
+  },
+  alerts: { bsonType: 'object', properties: { new_address: date, bulk_sensitive: date, bulk_search: date } },
+};
 
 /** Integration keys: no IP lock needed (empty ipAllow = any address), optional expiry, seen addresses, alerts. */
 const integrationKeysAnyIp: Migration = {
@@ -1383,6 +1398,120 @@ const integrationCustomerApi: Migration = {
   },
 };
 
+/** Integration keys may carry their own rate limit (rateLimit); search has its own bulk alert. Validator only. */
+const integrationRateLimit: Migration = {
+  id: '029_integration_rate_limit',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops'], keyLimits),
+    );
+  },
+};
+
+/** Integration keys may hold the `reseller` scope (reseller app API). Only the scope enum changes. */
+const integrationResellerScope: Migration = {
+  id: '030_integration_reseller_scope',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], keyLimits),
+    );
+  },
+};
+
+/** integration_clients.webhook as of migration 031 (event-type filter). */
+const webhookV031 = {
+  bsonType: 'object',
+  required: ['url', 'secret'],
+  properties: {
+    url: str,
+    secret: encrypted,
+    cursor: oid,
+    // The event types as of this migration (a later type needs a later migration).
+    types: {
+      bsonType: 'array',
+      items: {
+        enum: [
+          'subscriber.updated',
+          'subscriber.status_changed',
+          'subscriber.phone_changed',
+          'subscriber.deleted',
+          'payment.captured',
+          'recharge.completed',
+          'nas.down',
+          'nas.up',
+          'incident.opened',
+          'incident.resolved',
+          'auth.reject_burst',
+          'customer.expiring',
+          'wallet.low_balance',
+          'wallet.frozen',
+          'topup_request.created',
+          'topup_request.decided',
+          'reseller.suspended',
+        ],
+      },
+    },
+  },
+};
+
+/**
+ * Reseller app API money routes and new events: idempotency records (TTL), top-up sweeps by time, the webhook
+ * event-type filter (validator). No existing document changes.
+ */
+const integrationMoneyEvents: Migration = {
+  id: '031_integration_money_events',
+  async up(db) {
+    await ensureIndexes(db, 'integration_idempotency', [{ key: { expiresAt: 1 }, expireAfterSeconds: 0 }]);
+    await ensureIndexes(db, 'topup_requests', [
+      { key: { tenantId: 1, createdAt: 1 } },
+      { key: { tenantId: 1, decidedAt: 1 }, partialFilterExpression: { decidedAt: { $exists: true } } },
+    ]);
+    await ensureIndexes(db, 'integration_wallet_state', [{ key: { tenantId: 1 } }]);
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], {
+        ...keyLimits,
+        webhook: webhookV031,
+      }),
+    );
+  },
+};
+
+/**
+ * App-key money controls: a per-key money cap per hour, the high_impact and money_cap alerts and what they counted
+ * (alert text). Validator only; no document changes.
+ */
+const integrationMoneyControls: Migration = {
+  id: '032_integration_money_controls',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], {
+        ...keyLimits,
+        webhook: webhookV031,
+        moneyCapPaisePerHour: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+        alerts: {
+          bsonType: 'object',
+          properties: {
+            new_address: date,
+            bulk_sensitive: date,
+            bulk_search: date,
+            high_impact: date,
+            money_cap: date,
+          },
+        },
+        alertDetail: { bsonType: 'object' },
+      }),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1412,4 +1541,8 @@ export const MIGRATIONS: readonly Migration[] = [
   macBind,
   integrationKeysAnyIp,
   integrationCustomerApi,
+  integrationRateLimit,
+  integrationResellerScope,
+  integrationMoneyEvents,
+  integrationMoneyControls,
 ];

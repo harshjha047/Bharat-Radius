@@ -8,6 +8,8 @@ export interface IntegrationCaller {
   client: string;
   scopes: ReadonlySet<IntegrationScope>;
   actor?: { id: string; name: string };
+  /** Money the key may move per hour (paise): its own cap or the default. */
+  moneyCapPaise: number;
 }
 
 export interface AuthContext {

@@ -50,7 +50,7 @@ const MAX_DOCS = 30;
 export const KYC_UPLOAD_PATH =
   /^\/api\/v1\/(subscribers\/[0-9a-f]{24}\/kyc\/documents|portal\/kyc\/documents)$/;
 
-const uploadQuery = z.object({
+export const uploadQuery = z.object({
   kind: z.enum(KYC_KINDS),
   /** Document number; stored masked (last 4 visible). Aadhaar: give only what you have, it is masked anyway. */
   number: z
@@ -68,7 +68,7 @@ const verifyBody = z.object({
 });
 const removeBody = z.object({ reason: z.string().trim().min(3).max(200) });
 
-const docView = z.object({
+export const docView = z.object({
   id: z.string(),
   kind: z.enum(KYC_KINDS),
   mimeType: z.string(),
@@ -78,7 +78,7 @@ const docView = z.object({
   uploadedVia: z.enum(['staff', 'reseller', 'portal', 'import']),
   createdAt: z.string(),
 });
-const kycView = z.object({
+export const kycView = z.object({
   status: z.enum(['pending', 'verified', 'rejected']),
   cafNo: z.string().nullable(),
   aadhaarLast4: z.string().nullable(),
@@ -529,7 +529,7 @@ export function renderCaf(c: CafData): Promise<Buffer> {
   });
 }
 
-const fileNameOf = (req: FastifyRequest) => {
+export const fileNameOf = (req: FastifyRequest) => {
   const raw = req.headers['x-file-name'];
   if (typeof raw !== 'string') return undefined;
   try {

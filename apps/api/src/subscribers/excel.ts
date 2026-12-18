@@ -139,7 +139,7 @@ export const COLUMNS: readonly Column[] = [
 ];
 const COLUMN_BY_PATH = new Map(COLUMNS.map((c) => [c.path, c.key]));
 
-const istDay = (d: Date) =>
+export const istDay = (d: Date) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -208,7 +208,7 @@ const importQuery = z.object({
     .default('false')
     .transform((v) => v === 'true'),
 });
-const exportQuery = z.object({
+export const exportQuery = z.object({
   status: z.enum(['active', 'suspended', 'disabled']).optional(),
   planId: hexId.optional(),
 });
@@ -772,7 +772,7 @@ export class SubscriberExcel {
 }
 
 /** Headers only once the file exists, so a 404/400 on the way is still sent as JSON. */
-const attach = (reply: FastifyReply, name: string) =>
+export const attach = (reply: FastifyReply, name: string) =>
   void reply
     .header('content-type', XLSX_MIME)
     .header('content-disposition', `attachment; filename="${name}"`);

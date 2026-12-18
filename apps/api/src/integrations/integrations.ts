@@ -42,7 +42,12 @@ import {
   invoiceView,
   listQuery as invoiceListQuery,
 } from '../billing/invoices.js';
-import { PaymentsService, listQuery as paymentListQuery, paymentView } from '../billing/payments.js';
+import {
+  PAYMENT_LINK_TTL_MS,
+  PaymentsService,
+  listQuery as paymentListQuery,
+  paymentView,
+} from '../billing/payments.js';
 import { RechargesService, listQuery as rechargeListQuery, rechargeView } from '../billing/recharges.js';
 import { CONFIG, type Config } from '../config.js';
 import { KycService } from '../documents/kyc.js';
@@ -60,6 +65,7 @@ import {
   usageQuery,
   usageView,
 } from '../sessions/sessions.js';
+import { countRateLimited } from '../metrics.js';
 import { Files } from '../storage/storage.js';
 import {
   SubscribersService,
@@ -72,8 +78,10 @@ import { KycLinks } from './kyc-links.js';
 const WINDOW_SECS = 15 * 60;
 /** Verify attempts per window: per phone number, per app device, per end-user IP. */
 const VERIFY_LIMITS = { phone: 10, device: 20, ip: 30 } as const;
-/** Customer search per key per minute (also counts toward the bulk-access alert). */
+/** Customer search per key per minute (also counts toward the search alert). */
 export const SEARCH_PER_MIN = 30;
+/** Verify calls per key per second (in memory), on top of the per-phone/device/IP limits. */
+export const VERIFY_PER_SEC = 60;
 /** Each action (kick, mac-reset) per key per minute. */
 export const ACTION_PER_MIN = 30;
 const SNAPSHOT_TTL_MS = 30_000;
@@ -130,6 +138,10 @@ const profileView = z.object({
   updatedAt: iso,
 });
 
+const paymentLinkBody = z
+  .object({ planId: objectId.optional(), invoiceId: objectId.optional() })
+  .refine((b) => !(b.planId && b.invoiceId), 'send planId or invoiceId, not both');
+const paymentLinkView = paymentView.extend({ linkExpiresAt: z.string() });
 const verifyBody = z.object({
   phone,
   /** The app install asking (rate limit per device). */
@@ -347,7 +359,8 @@ function stripTopology(v: unknown, router: boolean): unknown {
  * place to change it.
  */
 export function hideTopology<T>(ctx: AuthContext, value: T, router = false): T {
-  if (hasScope(ctx.integration!.scopes, 'staff')) return value;
+  const scopes = ctx.integration!.scopes;
+  if (hasScope(scopes, 'staff') || scopes.has('reseller')) return value;
   return stripTopology(value, router) as T;
 }
 
@@ -420,7 +433,10 @@ export class IntegrationsService {
 
   private async limit(key: string, max: number) {
     const r = await this.limiter.hit(`integration:verify:${key}`, WINDOW_SECS);
-    if (r.count > max) throw tooMany(r.retryAfterSecs);
+    if (r.count > max) {
+      countRateLimited('customer', 'verify');
+      throw tooMany(r.retryAfterSecs);
+    }
   }
 
   /** Phone-number sign-in for the customer app: same answer shape found or not, rate limited three ways. */
@@ -730,6 +746,23 @@ export class IntegrationsService {
   }
 
   /** The internal route's latest 50, in the list envelope (no older page: nextCursor is always null). */
+  /**
+   * Customer app "Pay now": the existing gateway payment link (PortalService.payFor, as the portal and pay page
+   * use): the current plan by default, or a plan / invoice; an open link from the last 30 minutes is reused. The link
+   * is for this one customer and stops working PAYMENT_LINK_TTL_MS after it was made.
+   */
+  async paymentLink(ctx: AuthContext, id: ObjectId, b: z.output<typeof paymentLinkBody>) {
+    const s = await this.subscriber(ctx, id);
+    const planId = b.invoiceId ? undefined : (b.planId ?? s.planId);
+    if (!b.invoiceId && (s.billingType !== 'prepaid' || !planId))
+      throw new AppError(409, 'CONFLICT', 'Nothing to pay online: send planId or invoiceId');
+    const p = await this.portal.payFor(s, { planId, invoiceId: b.invoiceId });
+    return {
+      ...p,
+      linkExpiresAt: new Date(new Date(p.createdAt).getTime() + PAYMENT_LINK_TTL_MS).toISOString(),
+    };
+  }
+
   async coaLog(ctx: AuthContext, id: ObjectId) {
     await this.subscriber(ctx, id);
     return { items: await this.subs.coaLog(ctx, id), nextCursor: null };
@@ -913,6 +946,7 @@ export class IntegrationsController {
   @HttpCode(200)
   @Endpoint({
     ...customer,
+    integration: { scope: 'customer', perSecond: VERIFY_PER_SEC },
     csrf: false,
     permission: 'subscribers.read',
     summary: 'Customer app sign-in by registered phone: the full profile, or null (low assurance)',
@@ -985,9 +1019,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/payments')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'payments.read',
     summary: 'Invoices, payments and recharges (newest first)',
     tags,
     params: idParams,
@@ -1123,9 +1157,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/invoices')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'invoices.read',
     summary: 'This customer’s invoices, newest first',
     tags,
     params: idParams,
@@ -1138,9 +1172,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/invoices/:invoiceId')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'invoices.read',
     summary: 'One invoice of this customer: lines, tax split, seller/buyer, credit note',
     tags,
     params: invoiceParams,
@@ -1152,9 +1186,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/invoices/:invoiceId/pdf')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'invoices.read',
     summary: 'One invoice of this customer as PDF (application/pdf)',
     tags,
     params: invoiceParams,
@@ -1174,9 +1208,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/payments-list')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'payments.read',
     summary: 'This customer’s payments, newest first (paged; customers/:id/payments is the short bundle)',
     tags,
     params: idParams,
@@ -1189,9 +1223,9 @@ export class IntegrationsController {
 
   @Get('customers/:id/recharges')
   @Endpoint({
-    ...staff,
+    ...customer,
     access: 'subscriber',
-    permission: 'billing.read',
+    permission: 'recharges.read',
     summary: 'This customer’s recharges, newest first',
     tags,
     params: idParams,
@@ -1200,6 +1234,26 @@ export class IntegrationsController {
   })
   rechargeList(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof rechargesQuery>) {
     return this.s.rechargeList(ctx, p.id, q);
+  }
+
+  @Post('customers/:id/payment-link')
+  @HttpCode(200)
+  @Endpoint({
+    auth: 'integration',
+    csrf: false,
+    integration: { scope: 'customer', idempotent: true },
+    access: 'subscriber',
+    permission: 'payments.link',
+    audit: 'payment.link',
+    summary:
+      'Payment link for this customer (current plan, a plan or an invoice); Idempotency-Key required; expires in 7 days',
+    tags,
+    params: idParams,
+    body: paymentLinkBody,
+    response: paymentLinkView,
+  })
+  paymentLink(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof paymentLinkBody>) {
+    return this.s.paymentLink(ctx, p.id, b);
   }
 
   @Post('customers/:id/kick')

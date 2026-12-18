@@ -43,6 +43,12 @@ const config = z
     /** auth.reject_burst: this many refused logins of one customer within the window. */
     INTEGRATION_REJECT_BURST: z.coerce.number().int().min(2).max(100).default(5),
     INTEGRATION_REJECT_WINDOW_SECS: z.coerce.number().int().min(60).max(3600).default(600),
+    /** customer.expiring thresholds in days, comma-separated. */
+    INTEGRATION_EXPIRING_DAYS: z
+      .string()
+      .default('7,3,1')
+      .transform((s) => [...new Set(s.split(',').map((x) => Number(x.trim())))])
+      .pipe(z.array(z.number().int().min(1).max(60)).min(1)),
     APP_VERSION: z.string().default('dev'),
   })
   .parse(process.env);
@@ -78,6 +84,7 @@ const integrations = new IntegrationJobs(pool, db, fieldCrypto, log, {
   silenceSecs: config.INTEGRATION_NAS_SILENCE_SECS,
   rejectBurst: config.INTEGRATION_REJECT_BURST,
   rejectWindowSecs: config.INTEGRATION_REJECT_WINDOW_SECS,
+  expiringDays: config.INTEGRATION_EXPIRING_DAYS,
 });
 const scheduler = new Scheduler(
   db,
@@ -103,6 +110,8 @@ const scheduler = new Scheduler(
     { name: 'integration-subscribers', periodMs: 10_000, run: () => integrations.subscribers() },
     { name: 'integration-money', periodMs: 10_000, run: () => integrations.money() },
     { name: 'integration-nas', periodMs: 60_000, run: () => integrations.nas() },
+    { name: 'integration-expiring', periodMs: 600_000, run: () => integrations.expiring() },
+    { name: 'integration-branch', periodMs: 30_000, run: () => integrations.branch() },
     { name: 'integration-rejects', periodMs: 60_000, run: () => integrations.rejects() },
     { name: 'integration-webhooks', periodMs: 10_000, run: () => integrations.webhooks() },
     {
@@ -113,6 +122,18 @@ const scheduler = new Scheduler(
   ],
   log,
 );
+
+const rupees = (paise: number) => `Rs ${Math.round(paise / 100).toLocaleString('en-IN')}`;
+/** What an alert counted, as labels for its text: calls and window, or money and cap. Never a customer. */
+function alertLabels(d: Record<string, number> | undefined): string {
+  if (!d) return '';
+  const l: string[] = [];
+  if (d.calls !== undefined) l.push(`calls="${d.calls}"`);
+  if (d.windowSecs !== undefined) l.push(`window="${Math.round(d.windowSecs / 60)}m"`);
+  if (d.totalPaise !== undefined) l.push(`total="${rupees(d.totalPaise)}"`);
+  if (d.capPaise !== undefined) l.push(`cap="${rupees(d.capPaise)}"`);
+  return l.length ? `,${l.join(',')}` : '';
+}
 
 async function metrics(): Promise<string> {
   const outbox = db.collection<OutboxDoc>('outbox');
@@ -158,16 +179,16 @@ async function metrics(): Promise<string> {
     `isp_sms_failed_24h ${smsFailed}`,
   );
   const keys = await integrationClients(db)
-    .find({ alerts: { $exists: true } }, { projection: { name: 1, alerts: 1 } })
+    .find({ alerts: { $exists: true } }, { projection: { name: 1, scopes: 1, alerts: 1, alertDetail: 1 } })
     .toArray();
   const label = (v: string) => v.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n');
   lines.push(
-    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive.',
+    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive, bulk_search, high_impact, money_cap.',
     '# TYPE isp_integration_alert_timestamp_seconds gauge',
     ...keys.flatMap((k) =>
       Object.entries(k.alerts ?? {}).map(
         ([kind, at]) =>
-          `isp_integration_alert_timestamp_seconds{client_id="${k._id.toHexString()}",client="${label(k.name)}",kind="${kind}"} ${at.getTime() / 1000}`,
+          `isp_integration_alert_timestamp_seconds{client_id="${k._id.toHexString()}",client="${label(k.name)}",scope="${k.scopes.join('+')}",kind="${kind}"${alertLabels(k.alertDetail?.[kind as keyof typeof k.alertDetail])}} ${at.getTime() / 1000}`,
       ),
     ),
   );

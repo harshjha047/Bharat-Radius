@@ -8,12 +8,24 @@ import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
  * ISP; its key is shown once and stored as a SHA-256 hash (the key is 256 random bits, so no salt or KDF is needed).
  * `customer` keys serve the customer app (verify, profile, live status); `staff` keys also reach staff-only data
  * (login failures, PPPoE password, KYC files, payments, resellers, events). `ops` keys may act on a customer
- * (disconnect, MAC reset) and nothing else: ops grants no read, and no other scope grants ops.
+ * (disconnect, MAC reset) and nothing else: ops grants no read, and no other scope grants ops. `reseller` keys reach
+ * only the reseller routes (integrations/reseller/...), acting inside the branch named by X-Reseller-Id; `staff` keys
+ * reach those routes too. `reseller` and `ops` stay separate.
  */
-export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops'] as const;
+export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops', 'reseller'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
-/** new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls. */
-export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive'] as const;
+/**
+ * new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls;
+ * bulk_search: many customer searches (counted apart from bulk_sensitive); high_impact: many money, user, reseller,
+ * router or secret actions; money_cap: the key's money per hour ran out.
+ */
+export const INTEGRATION_ALERT_KINDS = [
+  'new_address',
+  'bulk_sensitive',
+  'bulk_search',
+  'high_impact',
+  'money_cap',
+] as const;
 export type IntegrationAlertKind = (typeof INTEGRATION_ALERT_KINDS)[number];
 
 export interface IntegrationClientDoc {
@@ -32,16 +44,24 @@ export interface IntegrationClientDoc {
   ipAllow: string[];
   /** After this the key is refused (optional). */
   expiresAt?: Date;
+  /** This key's own all-routes limit (token bucket); absent = INTEGRATION_KEY_RPS / INTEGRATION_KEY_BURST. */
+  rateLimit?: { perSecond: number; burst: number };
+  /** Money this key may move per hour (paise); absent = INTEGRATION_MONEY_CAP_PAISE_PER_HOUR. */
+  moneyCapPaisePerHour?: number;
   /** Addresses the key was used from: the 50 most recently used. A new one is audited and alerted. */
   seen?: { ip: string; firstAt: Date; lastAt: Date }[];
   /** When each alert last fired for this key (at most once an hour each); the workers export them to Prometheus. */
   alerts?: Partial<Record<IntegrationAlertKind, Date>>;
+  /** What the last alert of each kind counted (shown in the alert text): calls or paise, and the window. */
+  alertDetail?: Partial<Record<IntegrationAlertKind, Record<string, number>>>;
   webhook?: {
     url: string;
     /** HMAC-SHA256 signing secret (AAD `integration.webhook:<clientId>`). */
     secret: EncryptedField;
     /** Last event already queued for delivery. */
     cursor?: ObjectId;
+    /** Event types sent to this webhook; absent = all (the replay feed always has all). */
+    types?: IntegrationEventType[];
   };
   status: 'active' | 'disabled';
   lastUsedAt?: Date;
@@ -63,6 +83,12 @@ export const INTEGRATION_EVENT_TYPES = [
   'incident.opened',
   'incident.resolved',
   'auth.reject_burst',
+  'customer.expiring',
+  'wallet.low_balance',
+  'wallet.frozen',
+  'topup_request.created',
+  'topup_request.decided',
+  'reseller.suspended',
 ] as const;
 export type IntegrationEventType = (typeof INTEGRATION_EVENT_TYPES)[number];
 
@@ -73,7 +99,11 @@ export interface IntegrationEventDoc {
   type: IntegrationEventType;
   /** Idempotency key: the same fact never becomes two events. */
   key: string;
-  subject: { type: 'subscriber' | 'payment' | 'recharge' | 'nas' | 'incident'; id: string };
+  subject: {
+    type:
+      'subscriber' | 'payment' | 'recharge' | 'nas' | 'incident' | 'wallet' | 'topup_request' | 'reseller';
+    id: string;
+  };
   /** Payload; never secrets (PPPoE password, KYC links). */
   data: Record<string, unknown>;
   createdAt: Date;
@@ -138,6 +168,35 @@ export interface IntegrationSubscriberStateDoc {
 }
 
 export const integrationClients = (db: Db) => db.collection<IntegrationClientDoc>('integration_clients');
+
+/** One money/link POST of an app key, by Idempotency-Key (TTL 48 h): replayed, or 422 for a different request. */
+export interface IntegrationIdempotencyDoc {
+  /** SHA-256 of key id, route and Idempotency-Key. */
+  _id: string;
+  clientId: ObjectId;
+  route: string;
+  /** SHA-256 of the request (params, query, body, reseller, actor). */
+  hash: string;
+  state: 'pending' | 'done';
+  body?: unknown;
+  createdAt: Date;
+  expiresAt: Date;
+}
+export const integrationIdempotency = (db: Db) =>
+  db.collection<IntegrationIdempotencyDoc>('integration_idempotency');
+
+export const integrationWalletState = (db: Db) =>
+  db.collection<IntegrationWalletStateDoc>('integration_wallet_state');
+
+/** Last seen wallet state, so wallet.low_balance / wallet.frozen fire once per crossing. */
+export interface IntegrationWalletStateDoc {
+  /** wallets._id */
+  _id: ObjectId;
+  tenantId: ObjectId;
+  low: boolean;
+  frozen: boolean;
+  updatedAt: Date;
+}
 export const integrationEvents = (db: Db) => db.collection<IntegrationEventDoc>('integration_events');
 export const webhookDeliveries = (db: Db) => db.collection<WebhookDeliveryDoc>('webhook_deliveries');
 export const incidents = (db: Db) => db.collection<IncidentDoc>('incidents');

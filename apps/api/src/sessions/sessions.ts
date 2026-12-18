@@ -77,7 +77,7 @@ const keysetCursor = z
   .string()
   .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z_\d+$/, 'invalid cursor')
   .optional();
-const liveQuery = tenantQuery.extend({
+export const liveQuery = tenantQuery.extend({
   q: z.string().trim().min(1).max(64).optional(),
   nasIp: z
     .string()
@@ -115,7 +115,7 @@ export const sessionView = z.object({
   /** Open but not heard from in 3 interim periods: RADIUS no longer counts it (router crash, lost Stop). */
   stale: z.boolean(),
 });
-const sessionsPage = z.object({ items: z.array(sessionView), nextCursor: z.string().nullable() });
+export const sessionsPage = z.object({ items: z.array(sessionView), nextCursor: z.string().nullable() });
 export const authView = z.object({
   at: z.string(),
   accepted: z.boolean(),

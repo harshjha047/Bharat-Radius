@@ -80,7 +80,7 @@ const permissionList = z
   .array(z.enum(RESELLER_PERMISSIONS as unknown as [Permission, ...Permission[]]))
   .max(RESELLER_PERMISSIONS.length * 2)
   .transform((ps) => RESELLER_PERMISSIONS.filter((p) => ps.includes(p)));
-const createBody = z
+export const createBody = z
   .object({
     parentId: objectId.nullable().optional(),
     name: fields.name,
@@ -115,7 +115,7 @@ const createBody = z
         message: 'Give a mobile or an email for the owner to sign in with',
       });
   });
-const updateBody = z
+export const updateBody = z
   .object({
     name: fields.name.optional(),
     ownerName: fields.ownerName.optional(),
@@ -133,7 +133,7 @@ const updateBody = z
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
 const moveBody = z.object({ parentId: objectId.nullable() });
 const suspendBody = z.object({ reason: z.string().trim().min(1).max(60).optional() });
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   /** A reseller id for its direct children, `none` for the top level. Omit for every reseller in view. */
   parentId: z.union([hexId, z.literal('none')]).optional(),
   status: z.enum(['active', 'suspended']).optional(),
@@ -141,7 +141,7 @@ const listQuery = pageQuery.extend({
 });
 
 const ref = z.object({ id: z.string(), code: z.string(), name: z.string() });
-const resellerView = z.object({
+export const resellerView = z.object({
   id: z.string(),
   code: z.string(),
   name: z.string(),
@@ -162,7 +162,7 @@ const resellerView = z.object({
   counts: z.object({ subResellers: z.number(), directCustomers: z.number(), totalCustomers: z.number() }),
   updatedAt: z.string(),
 });
-const detailView = resellerView.extend({
+export const detailView = resellerView.extend({
   /** Resellers above this one that the caller may see, top first. */
   path: z.array(ref),
   walletId: z.string().nullable(),
@@ -173,7 +173,7 @@ const detailView = resellerView.extend({
   /** False when it simply inherits everything its parent has. */
   permissionsSet: z.boolean(),
 });
-const createdView = detailView.extend({ owner: userView.nullable() });
+export const createdView = detailView.extend({ owner: userView.nullable() });
 /** One thing a sign-in of the reseller's branch did (from the audit log; no before/after values). */
 const activityView = z.object({
   id: z.string(),

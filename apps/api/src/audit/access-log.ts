@@ -26,17 +26,20 @@ interface AccessLogDoc {
   tenantId: ObjectId | null;
   actor: { id: string; type: string; name: string };
   entity: { type: string; id: string | null };
+  /** Reseller app API: the reseller (X-Reseller-Id) the app user acted for. */
+  reseller?: { id: string; code: string };
   route: string;
   ip: string;
   at: Date;
 }
 
-/** Customer ids in a `{items: [{subscriberId}]}` list response. */
+/** Customer ids in a `{items: [{subscriberId}]}` (or the panel's `{items: [{id}]}`) list response. */
 function listedIds(res: unknown): string[] {
   const items = (res as { items?: unknown } | null)?.items;
   if (!Array.isArray(items)) return [];
   return items.flatMap((x) => {
-    const v = (x as { subscriberId?: unknown } | null)?.subscriberId;
+    const o = x as { subscriberId?: unknown; id?: unknown } | null;
+    const v = o?.subscriberId ?? o?.id;
     return typeof v === 'string' ? [v] : [];
   });
 }
@@ -68,6 +71,9 @@ export class AccessLogInterceptor implements NestInterceptor {
           tenantId: ctx.tenantId ?? null,
           actor: actorOf(ctx),
           entity: { type: opts.access!, id: e },
+          ...(ctx.integration && ctx.viewAs
+            ? { reseller: { id: ctx.viewAs.resellerId.toHexString(), code: ctx.viewAs.code } }
+            : {}),
           route: `${req.method} ${req.routeOptions.url ?? req.url}`,
           ip: req.ip,
           at,

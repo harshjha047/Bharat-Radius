@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { Inject, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
+import { ObjectId } from 'mongodb';
 import {
   hashIntegrationSecret,
   integrationClients,
@@ -10,25 +11,51 @@ import {
   type IntegrationClientDoc,
   type IntegrationScope,
   type MongoHandle,
+  type ResellerDoc,
 } from '@isp/db-mongo';
-import type { Permission } from '@isp/shared';
+import { RESELLER_PERMISSIONS, type Permission } from '@isp/shared';
 import { AuditService } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { RateLimiter } from '../auth/rate-limit.js';
+import { SessionUsers } from '../auth/session-users.js';
+import { branchContext } from '../auth/view-as.js';
 import { CONFIG, type Config } from '../config.js';
 import { AppError, forbidden, tooMany, unauthenticated } from '../errors.js';
 import type { EndpointOptions } from '../http/endpoint.js';
 import { MONGO } from '../infra/infra.module.js';
+import { countRateLimited } from '../metrics.js';
+import { TokenBuckets, type Cooldown, type Rate, type Take } from './token-bucket.js';
 
 export const ACTOR_ID_HEADER = 'x-actor-id';
 export const ACTOR_NAME_HEADER = 'x-actor-name';
+/** Reseller app API: the reseller whose branch the call acts in (headers only, owner decision D1). */
+export const RESELLER_ID_HEADER = 'x-reseller-id';
+/** A staff key on the reseller routes without X-Reseller-Id: reads across the ISP, nothing else. */
+export const STAFF_ISP_READS: readonly Permission[] = [
+  'subscribers.read',
+  'subscribers.password.reveal',
+  'sessions.read',
+  'nas.read',
+  'plans.read',
+  'resellers.read',
+  'reports.view',
+];
 
 /**
  * What a key may do inside its ISP. The integration routes check scope and actor themselves; these permissions
  * only let them reuse the staff services (subscriber reads, password reveal, KYC, sessions) unchanged.
  */
 const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
-  customer: ['subscribers.read', 'sessions.read', 'nas.read'],
+  // invoices/payments/recharges.read, payments.link: one customer's billing (D6), without staff-wide billing.read.
+  customer: [
+    'subscribers.read',
+    'sessions.read',
+    'nas.read',
+    'invoices.read',
+    'payments.read',
+    'recharges.read',
+    'payments.link',
+  ],
   staff: [
     'subscribers.read',
     'sessions.read',
@@ -37,15 +64,21 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
     'kyc.view',
     'billing.read',
     'resellers.read',
+    'invoices.read',
+    'payments.read',
+    'recharges.read',
+    'payments.link',
   ],
   // Only the action routes (kick, mac-reset) ask for these; ops holds no read permission.
   ops: ['subscribers.kick', 'subscribers.write'],
+  // Nothing on the customer/staff routes; the reseller routes derive rights per X-Reseller-Id (resellerContext).
+  reseller: [],
 };
 
-/** Routes guarded by these are "sensitive": their own per-key limit and the bulk alert (plus KYC file opens). */
+/** Routes guarded by these are "sensitive": their own per-key limit and bulk alert (plus KYC file opens). */
 export const SENSITIVE: ReadonlySet<Permission> = new Set(['subscribers.password.reveal', 'kyc.view']);
 export const SEEN_MAX = 50;
-/** More than this many sensitive calls by one key in BULK_WINDOW_SECS raises the bulk alert. */
+/** More than this many sensitive calls (or, counted apart, searches) by one key in BULK_WINDOW_SECS: alert. */
 export const BULK_MAX = 20;
 const BULK_WINDOW_SECS = 600;
 const ALERT_EVERY_MS = 3600_000;
@@ -55,6 +88,17 @@ export const NEW_ADDRESS_AUDITS_PER_HOUR = 10;
 const CACHE_TTL_MS = 30_000;
 const TOUCH_EVERY_MS = 60_000;
 const ACTOR_ID = /^[\w.@:-]{1,64}$/;
+/** A customer over its per-route limit for 5 s in a row is refused for 30 s (a single spike only gets a 429). */
+export const CUSTOMER_COOLDOWN: Cooldown = { afterMs: 5000, forMs: 30_000, gapMs: 1000 };
+/** Longer than any bucket's refill and the cooldown, so dropping an idle bucket never loosens a limit. */
+const LIMITER_IDLE_MS = 300_000;
+/** The customer is the :id of a customers/:id route only (never X-Actor-Id). */
+const CUSTOMER_ROUTE = /\/customers\/:id(\/|$)/;
+const OBJECT_ID = /^[0-9a-f]{24}$/i;
+/** High-impact calls are counted per key in this window (alert past INTEGRATION_HIGH_IMPACT_MAX). */
+export const HIGH_IMPACT_WINDOW_SECS = 600;
+/** The money cap's window. */
+export const MONEY_WINDOW_SECS = 3600;
 
 interface Cached {
   at: number;
@@ -63,9 +107,12 @@ interface Cached {
   allow: BlockList | null;
 }
 
-/** `staff` includes `customer`; `ops` is separate both ways (it neither implies nor is implied by another scope). */
+/**
+ * `staff` includes `customer` and reaches the reseller routes; `ops` and `reseller` are separate from each other and
+ * imply nothing else (a reseller key cannot call the customer/staff routes, an ops key reads nothing).
+ */
 export const hasScope = (scopes: ReadonlySet<IntegrationScope>, need: IntegrationScope) =>
-  scopes.has(need) || (need === 'customer' && scopes.has('staff'));
+  scopes.has(need) || ((need === 'customer' || need === 'reseller') && scopes.has('staff'));
 
 /** CIDR list ("203.0.113.7/32", "2001:db8::/48", or a bare address) → BlockList; throws on a bad entry. */
 export function allowList(cidrs: readonly string[]): BlockList {
@@ -118,13 +165,29 @@ const header = (req: FastifyRequest, name: string) => {
 @Injectable()
 export class IntegrationAuth {
   private readonly cache = new Map<string, Cached>();
+  /** In-memory layers (no database write per call), separate so one layer's churn cannot evict another's. */
+  readonly buckets: {
+    key: TokenBuckets;
+    route: TokenBuckets;
+    customer: TokenBuckets;
+    reseller: TokenBuckets;
+  };
 
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(AuditService) private readonly audit: AuditService,
-  ) {}
+    @Inject(SessionUsers) private readonly sessions: SessionUsers,
+  ) {
+    const o = { maxEntries: config.INTEGRATION_LIMITER_MAX_ENTRIES, idleMs: LIMITER_IDLE_MS };
+    this.buckets = {
+      key: new TokenBuckets(o),
+      route: new TokenBuckets(o),
+      customer: new TokenBuckets(o),
+      reseller: new TokenBuckets(o),
+    };
+  }
 
   private get col() {
     return integrationClients(this.mongo.db);
@@ -168,10 +231,12 @@ export class IntegrationAuth {
     doc: IntegrationClientDoc,
     kind: IntegrationAlertKind,
     req: FastifyRequest,
-    after = {},
+    after: Record<string, unknown> = {},
   ) {
     const now = new Date();
     const field = `alerts.${kind}`;
+    // The numbers the alert text shows (calls or paise, window); never a customer or an address.
+    const detail = Object.fromEntries(Object.entries(after).filter(([, v]) => typeof v === 'number'));
     const r = await this.col.updateOne(
       {
         _id: doc._id,
@@ -180,7 +245,7 @@ export class IntegrationAuth {
           { [field]: { $lt: new Date(now.getTime() - ALERT_EVERY_MS) } },
         ],
       },
-      { $set: { [field]: now } },
+      { $set: { [field]: now, ...(Object.keys(detail).length ? { [`alertDetail.${kind}`]: detail } : {}) } },
     );
     if (!r.modifiedCount) return;
     req.log.warn({ integration: doc._id.toHexString(), kind }, 'integration key alert');
@@ -191,7 +256,12 @@ export class IntegrationAuth {
    * Expiry and per-key limits for one call made with this key: every bearer call, and every KYC file opened from
    * a link the key was given (`sensitive`). Throws 401 (expired) or 429 (with Retry-After).
    */
-  async admit(doc: IntegrationClientDoc, req: FastifyRequest, sensitive: boolean): Promise<void> {
+  async admit(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    sensitive: boolean,
+    scope: IntegrationScope = 'staff',
+  ): Promise<void> {
     const id = doc._id.toHexString();
     if (doc.expiresAt && doc.expiresAt.getTime() <= Date.now()) {
       // One audit entry a minute per key, so a leaked expired key cannot flood the log.
@@ -199,43 +269,77 @@ export class IntegrationAuth {
         await this.note(doc, req, 'integration.key_expired', { expiresAt: doc.expiresAt.toISOString() });
       throw unauthenticated('Integration key has expired');
     }
-    const all = await this.limiter.hit(`integration:all:${id}`, 60);
-    if (all.count > this.config.INTEGRATION_RATE_PER_MIN) throw tooMany(all.retryAfterSecs);
+    const rate: Rate = doc.rateLimit ?? {
+      perSecond: this.config.INTEGRATION_KEY_RPS,
+      burst: this.config.INTEGRATION_KEY_BURST,
+    };
+    this.pass(this.buckets.key.take(id, rate), scope, 'key');
     if (!sensitive) return;
-    await this.countBulk(doc, req);
+    // Password reveals and KYC views stay on the shared counters: few calls, and they must hold across replicas.
+    await this.countBulk(doc, req, 'bulk_sensitive', 'bulk');
     const maxH = this.config.INTEGRATION_SENSITIVE_PER_HOUR;
     const hour = await this.limiter.hit(`integration:sensitive-hour:${id}`, 3600);
     if (hour.count > maxH) {
       if (hour.count === maxH + 1)
         await this.note(doc, req, 'integration.sensitive_limited', { perHour: maxH });
-      throw tooMany(hour.retryAfterSecs);
+      throw this.limited(scope, 'sensitive', hour.retryAfterSecs);
     }
     const max = this.config.INTEGRATION_SENSITIVE_PER_MIN;
     const s = await this.limiter.hit(`integration:sensitive:${id}`, 60);
     if (s.count > max) {
       if (s.count === max + 1) await this.note(doc, req, 'integration.sensitive_limited', { perMinute: max });
-      throw tooMany(s.retryAfterSecs);
+      throw this.limited(scope, 'sensitive', s.retryAfterSecs);
     }
   }
 
-  /** One call in the key's bulk-access window; past BULK_MAX the alert (once an hour). */
-  private async countBulk(doc: IntegrationClientDoc, req: FastifyRequest) {
-    const bulk = await this.limiter.hit(`integration:bulk:${doc._id.toHexString()}`, BULK_WINDOW_SECS);
-    if (bulk.count > BULK_MAX)
-      await this.alert(doc, 'bulk_sensitive', req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+  private limited(scope: string, reason: string, retryAfterSecs: number, customer = false) {
+    countRateLimited(scope, reason);
+    return tooMany(retryAfterSecs, customer ? 'CUSTOMER_RATE_LIMITED' : 'TOO_MANY_ATTEMPTS');
   }
 
-  /** A route's own per-key limit (Endpoint integration.perMinute) and bulk-window counting (integration.bulk). */
+  private pass(t: Take, scope: string, reason: string) {
+    if (!t.ok) throw this.limited(scope, reason, t.retryAfterSecs);
+  }
+
+  /** One call in the key's bulk window (sensitive calls and searches apart); past BULK_MAX the alert, hourly. */
+  private async countBulk(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    kind: 'bulk_sensitive' | 'bulk_search',
+    counter: string,
+  ) {
+    const bulk = await this.limiter.hit(`integration:${counter}:${doc._id.toHexString()}`, BULK_WINDOW_SECS);
+    if (bulk.count > BULK_MAX)
+      await this.alert(doc, kind, req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+  }
+
+  /**
+   * A route's own per-key limit (integration.perMinute / perSecond), search counting (integration.bulk), and the
+   * per-customer limit on customers/:id routes. All before the handler, so a 404 (unknown id) still counts.
+   */
   private async routeLimits(
     doc: IntegrationClientDoc,
     req: FastifyRequest,
     o: NonNullable<EndpointOptions['integration']>,
   ) {
-    if (o.bulk) await this.countBulk(doc, req);
-    if (!o.perMinute) return;
-    const route = `${req.method} ${req.routeOptions.url ?? req.url}`;
-    const r = await this.limiter.hit(`integration:route:${route}:${doc._id.toHexString()}`, 60);
-    if (r.count > o.perMinute) throw tooMany(r.retryAfterSecs);
+    if (o.bulk) await this.countBulk(doc, req, 'bulk_search', 'bulk-search');
+    const url = req.routeOptions.url ?? req.url;
+    const route = `${req.method} ${url}`;
+    const own: Rate | null = o.perSecond
+      ? { perSecond: o.perSecond, burst: o.perSecond }
+      : o.perMinute
+        ? { perSecond: o.perMinute / 60, burst: o.perMinute }
+        : null;
+    if (own) this.pass(this.buckets.route.take(`${route}:${doc._id.toHexString()}`, own), o.scope, 'route');
+    const id = (req.params as { id?: unknown } | undefined)?.id;
+    if (!CUSTOMER_ROUTE.test(url) || typeof id !== 'string' || !OBJECT_ID.test(id)) return;
+    // Keyed by the key's ISP too, so another ISP's calls (404 there) cannot use up this customer's budget.
+    const c = this.buckets.customer.take(
+      `${doc.tenantId.toHexString()}:${id.toLowerCase()}:${route}`,
+      { perSecond: this.config.INTEGRATION_CUSTOMER_RPS, burst: this.config.INTEGRATION_CUSTOMER_BURST },
+      CUSTOMER_COOLDOWN,
+    );
+    if (!c.ok) throw this.limited(o.scope, c.cooldown ? 'cooldown' : 'customer', c.retryAfterSecs, true);
   }
 
   /**
@@ -304,11 +408,18 @@ export class IntegrationAuth {
       throw new AppError(400, 'VALIDATION_FAILED', 'Name the signed-in user: X-Actor-Id and X-Actor-Name');
     const actor = actorId && actorName ? { id: actorId, name: actorName } : undefined;
 
-    await this.admit(c.doc, req, opts.permission !== undefined && SENSITIVE.has(opts.permission));
+    const sensitive =
+      opts.integration?.sensitive === true ||
+      (opts.permission !== undefined && SENSITIVE.has(opts.permission));
+    await this.admit(c.doc, req, sensitive, need);
     if (opts.integration) await this.routeLimits(c.doc, req, opts.integration);
+    if (opts.integration?.highImpact) await this.countHighImpact(c.doc, req);
+    const reseller = opts.integration?.reseller
+      ? this.resellerHeader(c.doc, req, opts.integration)
+      : undefined;
     await this.seen(c, ip, req);
 
-    return {
+    const base: AuthContext = {
       userId: c.doc._id,
       tenantId: c.doc.tenantId,
       type: 'staff',
@@ -322,7 +433,109 @@ export class IntegrationAuth {
         client: c.doc.name,
         scopes,
         ...(actor ? { actor } : {}),
+        moneyCapPaise: c.doc.moneyCapPaisePerHour ?? this.config.INTEGRATION_MONEY_CAP_PAISE_PER_HOUR,
       },
     };
+    return opts.integration?.reseller ? this.resellerContext(base, reseller) : base;
+  }
+
+  /** Every high-impact call (money, users, resellers, router setup, secrets) counts; past the max, an alert. */
+  private async countHighImpact(doc: IntegrationClientDoc, req: FastifyRequest) {
+    const r = await this.limiter.hit(
+      `integration:high-impact:${doc._id.toHexString()}`,
+      HIGH_IMPACT_WINDOW_SECS,
+    );
+    if (r.count > this.config.INTEGRATION_HIGH_IMPACT_MAX)
+      await this.alert(doc, 'high_impact', req, { calls: r.count, windowSecs: HIGH_IMPACT_WINDOW_SECS });
+  }
+
+  /**
+   * Before a money call: once the key moved its cap this hour, 429 MONEY_CAP_EXCEEDED (the first refusal of the
+   * hour audited integration.money_capped; the money_cap alert at most hourly).
+   */
+  async moneyBefore(ctx: AuthContext, req: FastifyRequest, scope: string): Promise<void> {
+    const id = ctx.integration!.clientId.toHexString();
+    const cap = ctx.integration!.moneyCapPaise;
+    const used = await this.limiter.peek(`integration:money:${id}`);
+    if (used.count < cap) return;
+    const doc = await this.col.findOne({ _id: ctx.integration!.clientId });
+    if (doc) {
+      if ((await this.limiter.hit(`integration:money-capped:${id}`, MONEY_WINDOW_SECS)).count === 1)
+        await this.note(doc, req, 'integration.money_capped', { totalPaise: used.count, capPaise: cap });
+      await this.alert(doc, 'money_cap', req, {
+        totalPaise: used.count,
+        capPaise: cap,
+        windowSecs: MONEY_WINDOW_SECS,
+      });
+    }
+    countRateLimited(scope, 'money_cap');
+    throw new AppError(
+      429,
+      'MONEY_CAP_EXCEEDED',
+      'This app key has moved as much money as it may this hour',
+      { retryAfterSecs: used.retryAfterSecs, capPaise: cap },
+      { 'retry-after': String(used.retryAfterSecs) },
+    );
+  }
+
+  /** After a money call succeeded: its amount (from the service's result) counts toward the hour. */
+  async moneyAfter(ctx: AuthContext, amountPaise: number): Promise<void> {
+    if (amountPaise > 0)
+      await this.limiter.hit(
+        `integration:money:${ctx.integration!.clientId.toHexString()}`,
+        MONEY_WINDOW_SECS,
+        amountPaise,
+      );
+  }
+
+  /**
+   * X-Reseller-Id of a reseller route: 24-hex or 400; required for reseller keys, and for every write (staff too).
+   * Counted per reseller per route (INTEGRATION_RESELLER_RPS) before any lookup. undefined: a staff key reading ISP-wide.
+   */
+  private resellerHeader(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    o: NonNullable<EndpointOptions['integration']>,
+  ): ObjectId | undefined {
+    const raw = header(req, RESELLER_ID_HEADER);
+    if (raw !== undefined && !OBJECT_ID.test(raw))
+      throw new AppError(400, 'VALIDATION_FAILED', 'Bad X-Reseller-Id');
+    if (raw === undefined) {
+      if (!doc.scopes.includes('staff') || o.reseller === 'write')
+        throw new AppError(400, 'VALIDATION_FAILED', 'Name the reseller: X-Reseller-Id');
+      return undefined;
+    }
+    const route = `${req.method} ${req.routeOptions.url ?? req.url}`;
+    const r = this.buckets.reseller.take(`${doc.tenantId.toHexString()}:${raw.toLowerCase()}:${route}`, {
+      perSecond: this.config.INTEGRATION_RESELLER_RPS,
+      burst: this.config.INTEGRATION_RESELLER_RPS,
+    });
+    if (!r.ok) throw this.limited(o.scope, 'reseller', r.retryAfterSecs);
+    return new ObjectId(raw);
+  }
+
+  /**
+   * The reseller routes' context. With X-Reseller-Id: the panel's view-as derivation (reseller rights ∩ what the
+   * reseller's chain allows; scope = its branch), refused when it or any reseller above it is not active (D4).
+   * Without (staff key, reads only): ISP-wide reads.
+   */
+  private async resellerContext(base: AuthContext, id: ObjectId | undefined): Promise<AuthContext> {
+    if (!id) return { ...base, permissions: new Set(STAFF_ISP_READS) };
+    const { ctx, reseller } = await branchContext(
+      this.mongo.db,
+      this.sessions,
+      { ...base, permissions: new Set(RESELLER_PERMISSIONS) },
+      id,
+    );
+    const blocked = await this.mongo.db.collection<ResellerDoc>('resellers').findOne(
+      {
+        _id: { $in: [reseller._id, ...reseller.ancestors] },
+        tenantId: base.tenantId!,
+        status: { $ne: 'active' },
+      },
+      { projection: { _id: 1 } },
+    );
+    if (blocked) throw new AppError(403, 'RESELLER_SUSPENDED', 'This reseller or one above it is suspended');
+    return ctx;
   }
 }

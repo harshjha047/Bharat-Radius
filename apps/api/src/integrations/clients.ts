@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { ObjectId, type Db } from 'mongodb';
 import {
+  INTEGRATION_EVENT_TYPES,
   INTEGRATION_SCOPES,
   hashIntegrationSecret,
   integrationClients,
   type AuditLogDoc,
   type IntegrationClientDoc,
+  type IntegrationEventType,
   type IntegrationScope,
+  type TenantDoc,
 } from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 import { allowList } from './integration-auth.js';
@@ -59,6 +62,19 @@ export function parseIpAllow(raw: string | undefined): string[] {
 }
 
 /** --expires: an ISO date or date-time in the future. */
+/** --rps and --burst: both or neither, whole numbers of at least 1. */
+export function parseRateLimit(
+  rps?: string,
+  burst?: string,
+): { perSecond: number; burst: number } | undefined {
+  if (rps === undefined && burst === undefined) return undefined;
+  const n = (x: string | undefined) => (x !== undefined && /^[1-9]\d{0,6}$/.test(x) ? Number(x) : NaN);
+  const r = { perSecond: n(rps), burst: n(burst) };
+  if (Number.isNaN(r.perSecond) || Number.isNaN(r.burst))
+    throw new Error('give --rps and --burst together, each a whole number from 1');
+  return r;
+}
+
 export function parseExpiry(raw: string, now = new Date()): Date {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime()))
@@ -88,6 +104,7 @@ export async function createIntegrationClient(
     scopes: IntegrationScope[];
     ipAllow: string[];
     expiresAt?: Date;
+    rateLimit?: { perSecond: number; burst: number };
     webhookUrl?: string;
   },
 ): Promise<{ client: IntegrationClientDoc; key: string; webhookSecret: string | null }> {
@@ -104,6 +121,7 @@ export async function createIntegrationClient(
     scopes: input.scopes,
     ipAllow: input.ipAllow,
     ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
+    ...(input.rateLimit ? { rateLimit: input.rateLimit } : {}),
     ...(input.webhookUrl && webhookSecret
       ? {
           webhook: {
@@ -150,6 +168,28 @@ export async function rotateIntegrationKey(db: Db, id: string): Promise<string> 
   return k.key;
 }
 
+/** --types for a webhook: event types (comma-separated) or `all`; null = all. */
+export function parseEventTypes(raw: string): IntegrationEventType[] | null {
+  if (raw.trim() === 'all') return null;
+  const t = [...new Set(raw.split(',').map((x) => x.trim()))];
+  for (const x of t)
+    if (!(INTEGRATION_EVENT_TYPES as readonly string[]).includes(x))
+      throw new Error(`event type must be one of: ${INTEGRATION_EVENT_TYPES.join(', ')} (or all)`);
+  return t as IntegrationEventType[];
+}
+
+/** Which event types the key's webhook gets (null = all). The replay feed always has all. Audited. */
+export async function setWebhookTypes(db: Db, id: string, types: IntegrationEventType[] | null) {
+  const c = await load(db, id);
+  if (!c.webhook) throw new Error('this key has no webhook');
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    types ? { $set: { ...set, 'webhook.types': types } } : { $set: set, $unset: { 'webhook.types': '' } },
+  );
+  await audit(db, c, 'integration.webhook_types', { types });
+}
+
 export async function setIntegrationWebhook(
   db: Db,
   crypto: FieldCrypto,
@@ -192,6 +232,69 @@ export async function setIntegrationStatus(db: Db, id: string, status: 'active' 
     { $set: { status, updatedAt: new Date(), updatedBy: 'cli' } },
   );
   await audit(db, c, status === 'active' ? 'integration.enable' : 'integration.disable', {});
+}
+
+/** --money-cap-paise: a whole number of paise from 1, or `default` (null). */
+export function parseMoneyCap(raw: string): number | null {
+  if (raw.trim() === 'default') return null;
+  if (!/^[1-9]\d{0,12}$/.test(raw.trim()))
+    throw new Error('--money-cap-paise must be whole paise from 1, or default');
+  return Number(raw.trim());
+}
+
+/** The key's money per hour (paise); null = INTEGRATION_MONEY_CAP_PAISE_PER_HOUR. Applies within 30 s. Audited. */
+export async function setMoneyCap(db: Db, id: string, paise: number | null) {
+  const c = await load(db, id);
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    paise
+      ? { $set: { ...set, moneyCapPaisePerHour: paise } }
+      : { $set: set, $unset: { moneyCapPaisePerHour: '' } },
+  );
+  await audit(db, c, 'integration.money_cap', { moneyCapPaisePerHour: paise });
+}
+
+/** The key's own rate limit; null = back to INTEGRATION_KEY_RPS / _BURST. Applies within 30 s (key cache). */
+export async function setIntegrationRateLimit(
+  db: Db,
+  id: string,
+  rateLimit: { perSecond: number; burst: number } | null,
+) {
+  const c = await load(db, id);
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    rateLimit ? { $set: { ...set, rateLimit } } : { $set: set, $unset: { rateLimit: '' } },
+  );
+  await audit(db, c, 'integration.rate_limit', { rateLimit });
+}
+
+/**
+ * Reseller app API switches (default on): router secrets, KYC files. Read per call, so they apply at once. Audited.
+ */
+export async function setIntegrationSetting(
+  db: Db,
+  tenantId: ObjectId,
+  name: 'resellerNasSecret' | 'resellerKycFiles',
+  on: boolean,
+) {
+  const now = new Date();
+  await db
+    .collection<TenantDoc>('tenants')
+    .updateOne(
+      { _id: tenantId },
+      { $set: { [`integration.${name}`]: on, updatedAt: now, updatedBy: 'cli' } },
+    );
+  await db.collection<AuditLogDoc>('audit_logs').insertOne({
+    _id: new ObjectId(),
+    tenantId,
+    actor: ACTOR,
+    action: 'integration.setting',
+    entity: { type: 'tenant', id: tenantId.toHexString() },
+    after: { [name]: on },
+    createdAt: now,
+  });
 }
 
 export async function listIntegrationClients(db: Db, tenantId?: ObjectId) {

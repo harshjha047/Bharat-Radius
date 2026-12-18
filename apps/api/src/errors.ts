@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'MFA_ENROLLMENT_REQUIRED'
   | 'ACCOUNT_DISABLED'
   | 'TOO_MANY_ATTEMPTS'
+  | 'CUSTOMER_RATE_LIMITED'
   | 'CSRF_FAILED'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
@@ -17,6 +18,9 @@ export type ErrorCode =
   | 'WALLET_FROZEN'
   | 'WALLET_INACTIVE'
   | 'BRANCH_SUSPENDED'
+  | 'RESELLER_SUSPENDED'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'MONEY_CAP_EXCEEDED'
   | 'GATEWAY_ERROR'
   | 'LINK_EXPIRED'
   | 'MAINTENANCE'
@@ -44,11 +48,16 @@ export const conflict = (message: string, details?: Record<string, unknown>) =>
   new AppError(409, 'CONFLICT', message, details);
 export const unauthenticated = (message = 'Sign in required') =>
   new AppError(401, 'UNAUTHENTICATED', message);
-export const tooMany = (retryAfterSecs: number) =>
+export const tooMany = (
+  retryAfterSecs: number,
+  code: 'TOO_MANY_ATTEMPTS' | 'CUSTOMER_RATE_LIMITED' = 'TOO_MANY_ATTEMPTS',
+) =>
   new AppError(
     429,
-    'TOO_MANY_ATTEMPTS',
-    'Too many attempts. Try again later.',
+    code,
+    code === 'CUSTOMER_RATE_LIMITED'
+      ? 'Too many calls for this customer. Try again later.'
+      : 'Too many attempts. Try again later.',
     { retryAfterSecs },
     {
       'retry-after': String(retryAfterSecs),

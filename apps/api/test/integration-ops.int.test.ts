@@ -136,13 +136,14 @@ describe('actions', () => {
       scopes: ['ops'],
       ipAllow: [],
     });
-    const id = k.client._id.toHexString();
-    await h.db.collection('rate_limits').insertOne({
-      _id: `integration:route:POST /api/v1/integrations/customers/:id/kick:${id}` as never,
-      count: 30,
-      expiresAt: new Date(Date.now() + 60_000),
-    });
-    const over = await call(k.key, 'POST', `${base}/${subA}/kick`, ACTOR);
+    // In memory (PR 156): 30 kicks on unknown customers (404, counted before the lookup), then 429.
+    let n = 0;
+    let over = await call(k.key, 'POST', `${base}/${new ObjectId().toHexString()}/kick`, ACTOR);
+    while (over.status === 404 && n < 40) {
+      n++;
+      over = await call(k.key, 'POST', `${base}/${new ObjectId().toHexString()}/kick`, ACTOR);
+    }
+    expect(n).toBeGreaterThanOrEqual(30);
     expect(over.status).toBe(429);
     expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
     expect((await call(k.key, 'POST', `${base}/${subA}/mac-reset`, ACTOR)).status).toBe(200);

@@ -29,12 +29,19 @@ import {
   ipAllowEnforced,
   createIntegrationClient,
   listIntegrationClients,
+  parseEventTypes,
   parseExpiry,
+  parseMoneyCap,
+  parseRateLimit,
   parseIpAllow,
   parseScopes,
   rotateIntegrationKey,
+  setIntegrationRateLimit,
+  setMoneyCap,
+  setIntegrationSetting,
   setIntegrationStatus,
   setIntegrationWebhook,
+  setWebhookTypes,
 } from './integrations/clients.js';
 
 const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the environment)
@@ -58,13 +65,18 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
-  integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops>[,...] [--ip <cidr,...>] [--expires <date>]
-                      [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
+  integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops|reseller>[,...] [--ip <cidr,...>] [--expires <date>]
+                      [--rps <n> --burst <n>] [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
   integration-rotate  --id <id>          new key; the old one stops working within 30 s
+  integration-limits  --id <id> [--rps <n> --burst <n> | --default] [--money-cap-paise <n|default>]
+                      the key's own call limit and money per hour, applied within 30 s
+  integration-setting --tenant <slug> [--reseller-nas-secret <on|off>] [--reseller-kyc-files <on|off>]
+                      reseller app API: router secrets, KYC files (applies at once)
   integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
+  integration-webhook --id <id> --types <type,...|all>   event types sent to the webhook (default all)
   integration-disable --id <id>   |   integration-enable --id <id>`;
 
 async function readPassword(): Promise<string> {
@@ -93,7 +105,9 @@ function need(v: Record<string, string | undefined>, ...keys: string[]): void {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
-  const flags = new Set(rest.filter((a) => ['--reset-2fa', '--remove', '--bench', '--apply'].includes(a)));
+  const flags = new Set(
+    rest.filter((a) => ['--reset-2fa', '--remove', '--bench', '--apply', '--default'].includes(a)),
+  );
   const resetMfa = flags.has('--reset-2fa');
   const { values: v, positionals } = parseArgs({
     args: rest.filter((a) => !flags.has(a)),
@@ -122,6 +136,12 @@ async function main() {
         'ip',
         'expires',
         'webhook',
+        'rps',
+        'burst',
+        'reseller-nas-secret',
+        'reseller-kyc-files',
+        'money-cap-paise',
+        'types',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -372,6 +392,7 @@ async function main() {
           scopes: parseScopes(v.scopes!),
           ipAllow: parseIpAllow(v.ip),
           ...(v.expires ? { expiresAt: parseExpiry(v.expires) } : {}),
+          ...(v.rps || v.burst ? { rateLimit: parseRateLimit(v.rps, v.burst)! } : {}),
           ...(v.webhook ? { webhookUrl: v.webhook } : {}),
         });
         console.log(`integration ${r.client._id.toHexString()} for ${t.name}: ${r.client.scopes.join(', ')}`);
@@ -379,6 +400,23 @@ async function main() {
         console.log(ANY_ADDRESS_WARNING);
         console.log(`key (shown once, store it in the app's secret store): ${r.key}`);
         if (r.webhookSecret) console.log(`webhook signing secret (shown once): ${r.webhookSecret}`);
+        return;
+      }
+      if (cmd === 'integration-setting') {
+        need(v, 'tenant');
+        const pairs = [
+          ['reseller-nas-secret', 'resellerNasSecret', 'router secrets'],
+          ['reseller-kyc-files', 'resellerKycFiles', 'KYC files'],
+        ] as const;
+        const given = pairs.filter(([flag]) => v[flag] !== undefined);
+        if (!given.length) throw new Error('give --reseller-nas-secret and/or --reseller-kyc-files <on|off>');
+        const t = await tenantBySlug(v.tenant!);
+        for (const [flag, name, what] of given) {
+          const on = v[flag];
+          if (on !== 'on' && on !== 'off') throw new Error(`--${flag} must be on or off`);
+          await setIntegrationSetting(db, t._id, name, on === 'on');
+          console.log(`${what} in the reseller app API: ${on} for ${t.name}`);
+        }
         return;
       }
       if (cmd === 'integration-list') {
@@ -395,6 +433,8 @@ async function main() {
                 ? `${c.ipAllow.join(',')}${ipAllowEnforced() ? '' : ' (ignored)'}`
                 : 'any address',
               c.expiresAt ? `expires ${c.expiresAt.toISOString()}` : 'no expiry',
+              c.rateLimit ? `${c.rateLimit.perSecond}/s burst ${c.rateLimit.burst}` : 'default limit',
+              c.moneyCapPaisePerHour ? `money ${c.moneyCapPaisePerHour} paise/h` : 'default money cap',
               c.webhook?.url ?? '-',
               c.lastUsedAt?.toISOString() ?? 'never used',
             ].join('\t'),
@@ -406,7 +446,35 @@ async function main() {
         console.log(`new key (shown once): ${await rotateIntegrationKey(db, v.id!)}`);
         return;
       }
+      if (cmd === 'integration-limits') {
+        const cap = v['money-cap-paise'];
+        const rate = flags.has('--default') ? null : parseRateLimit(v.rps, v.burst);
+        if (rate === undefined && cap === undefined)
+          throw new Error('give --rps <n> --burst <n>, --default, and/or --money-cap-paise <n|default>');
+        if (rate !== undefined) {
+          await setIntegrationRateLimit(db, v.id!, rate);
+          console.log(
+            rate
+              ? `limit ${rate.perSecond}/s, burst ${rate.burst} (within 30 s)`
+              : 'default limit (within 30 s)',
+          );
+        }
+        if (cap !== undefined) {
+          const paise = parseMoneyCap(cap);
+          await setMoneyCap(db, v.id!, paise);
+          console.log(
+            paise ? `money cap ${paise} paise an hour (within 30 s)` : 'default money cap (within 30 s)',
+          );
+        }
+        return;
+      }
       if (cmd === 'integration-webhook') {
+        if (v.types !== undefined && !v.webhook && !flags.has('--remove')) {
+          const types = parseEventTypes(v.types);
+          await setWebhookTypes(db, v.id!, types);
+          console.log(`webhook events: ${types ? types.join(', ') : 'all'}`);
+          return;
+        }
         if (!v.webhook && !flags.has('--remove')) throw new Error('give --webhook <url> or --remove');
         const secret = await setIntegrationWebhook(db, crypto(), v.id!, v.webhook ?? null);
         console.log(secret ? `webhook signing secret (shown once): ${secret}` : 'webhook removed');

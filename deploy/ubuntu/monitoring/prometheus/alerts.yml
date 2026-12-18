@@ -173,6 +173,27 @@ groups:
           summary: 'App key "{{ $labels.client }}" made more than 20 password/KYC calls in 10 minutes'
           runbook: docs/runbooks/integrations.md
 
+      - alert: IntegrationKeyHighImpact
+        expr: time() - isp_integration_alert_timestamp_seconds{kind="high_impact"} < 3600
+        labels: { severity: critical }
+        annotations:
+          summary: 'App key "{{ $labels.client }}" ({{ $labels.scope }}) made {{ $labels.calls }} high-impact calls (money, users, resellers, router setup, secrets) in {{ $labels.window }}'
+          runbook: docs/runbooks/integrations.md
+
+      - alert: IntegrationKeyMoneyCap
+        expr: time() - isp_integration_alert_timestamp_seconds{kind="money_cap"} < 3600
+        labels: { severity: critical }
+        annotations:
+          summary: 'App key "{{ $labels.client }}" ({{ $labels.scope }}) reached its money cap: {{ $labels.total }} of {{ $labels.cap }} in {{ $labels.window }}; further money calls are refused'
+          runbook: docs/runbooks/integrations.md
+
+      - alert: IntegrationKeyBulkSearch
+        expr: time() - isp_integration_alert_timestamp_seconds{kind="bulk_search"} < 3600
+        labels: { severity: critical }
+        annotations:
+          summary: 'App key "{{ $labels.client }}" made more than 20 customer searches in 10 minutes'
+          runbook: docs/runbooks/integrations.md
+
       - alert: OutboxErrors
         expr: increase(isp_outbox_errors_total[15m]) > 10
         for: 15m

@@ -55,6 +55,9 @@ export const listQuery = pageQuery.extend({
   from: isoDay.optional(),
   to: isoDay.optional(),
 });
+/** A gateway payment link stops working this long after it is made. */
+export const PAYMENT_LINK_TTL_MS = 7 * 86_400_000;
+
 export const paymentView = z.object({
   id: z.string(),
   subscriber: z.object({ id: z.string(), name: z.string(), customerNo: z.string() }),
@@ -256,7 +259,7 @@ export class PaymentsService {
       amountPaise: amount,
       purpose: purposeText,
       customer: { name: s.name, phone: s.phone },
-      expiresAt: new Date(now.getTime() + 7 * 86_400_000),
+      expiresAt: new Date(now.getTime() + PAYMENT_LINK_TTL_MS),
     });
     const doc: PaymentDoc = {
       _id: id,

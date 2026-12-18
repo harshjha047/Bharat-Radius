@@ -33,6 +33,11 @@ scrape_configs:
     static_configs:
       - targets: ['isp-workers:4101']
 
+  # API process counters (integration 429s by scope and reason). /metrics is not behind /api, so not public.
+  - job_name: isp-api
+    static_configs:
+      - targets: ['isp-api:4100']
+
   # Expired customers' web traffic is dst-nat'ed here by routers; probed on the public address like a router would.
   - job_name: blackbox-walled
     metrics_path: /probe

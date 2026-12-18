@@ -25,6 +25,12 @@ export interface TenantDoc extends Standard {
   branding?: { logoKey?: string; primaryColor?: string; domain?: string; subdomain?: string };
   /** Panel options set by the ISP admin. `showUpdates`: the sidebar Updates banner for all staff and resellers. */
   ui?: { showUpdates?: boolean };
+  /**
+   * ISP apps (integration keys). resellerNasSecret / resellerKycFiles: false stops the reseller app API from
+   * revealing router RADIUS secrets / opening KYC files (absent = allowed). Read on every call, so it applies at once
+   * (CLI integration-setting).
+   */
+  integration?: { resellerNasSecret?: boolean; resellerKycFiles?: boolean };
   radius: {
     /** Absent = `reject`. */
     expiredMode?: 'reject' | 'walled';
