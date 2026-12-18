@@ -68,13 +68,13 @@ describe('ops scope', () => {
       const url = r.path.replace(/:\w+/g, subA.toHexString());
       expect((await call(ops.key, 'GET', url, ACTOR)).status, r.path).toBe(403);
     }
-    expect(
-      (
-        await call(ops.key, 'POST', '/api/v1/integrations/customers/verify', {
-          'content-type': 'application/json',
-        })
-      ).status,
-    ).toBe(403);
+    const verify = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/integrations/customers/verify',
+      headers: { host: HOST, authorization: `Bearer ${ops.key}` },
+      payload: { phone: '9812345678' },
+    });
+    expect(verify.statusCode).toBe(403);
     // A key holding staff and ops keeps its reads.
     expect((await call(staffOps.key, 'GET', `${base}/${subA}`)).status).toBe(200);
   });

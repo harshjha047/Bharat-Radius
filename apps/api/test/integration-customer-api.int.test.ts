@@ -367,7 +367,8 @@ describe('review fixes', () => {
     for (const p of paths) {
       const c = await call(customerKey, p);
       expect(c.status, p).toBe(200);
-      expect(JSON.stringify(c.body), p).not.toContain(nasIp);
+      // No router address field (a router's display name is not masked: option A lists ip fields only).
+      expect(JSON.stringify(c.body), p).not.toContain(`"ip":"${nasIp}"`);
       expect(JSON.stringify(c.body), p).not.toMatch(/"nasIp"|"nasName"/);
       const s = await call(staffKey, p);
       expect(JSON.stringify(s.body), p).toContain(nasIp);
