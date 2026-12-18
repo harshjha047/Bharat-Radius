@@ -148,9 +148,38 @@ const speedView = z.object({
   routers: z.array(
     z.object({ id: z.string(), name: z.string(), rxBps: z.number(), txBps: z.number(), ok: z.boolean() }),
   ),
+  /** Routers the caller may pick (same scope as the poll); `reason` says why one has no live speed. */
+  choices: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      monitored: z.boolean(),
+      reason: z.enum(['no monitored port', 'no router API login']).nullable(),
+    }),
+  ),
 });
 /** Routers polled per live-speed request (each is one RouterOS call, in parallel). */
 const SPEED_MAX_ROUTERS = 40;
+/** Routers one request may pick (`nasIds`); all of them are polled. */
+const SPEED_MAX_PICK = 50;
+/** Routers listed for the picker. */
+const SPEED_MAX_CHOICES = 500;
+const speedQuery = z.object({
+  /** Comma-separated router ids (at most 50); empty = every router. */
+  nasIds: z
+    .string()
+    .optional()
+    .transform((s) => [
+      ...new Set(
+        (s ?? '')
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean),
+      ),
+    ])
+    .pipe(z.array(z.string().regex(/^[0-9a-f]{24}$/, 'router ids, 24 hex characters')).max(SPEED_MAX_PICK))
+    .transform((ids) => ids.map((x) => new ObjectId(x))),
+});
 const SPEED_TTL_MS = 2_000;
 
 const pingQuery = z.object({
@@ -652,29 +681,48 @@ export class RouterLiveService implements OnModuleDestroy {
 
   /**
    * Live network speed: monitored ports of every active router with API login (resellers: routers they added),
-   * summed. One shared poll per ISP/reseller every 2 s, however many dashboards are open.
+   * summed; or of the routers picked (`nasIds`, each must be in that scope: 404 otherwise). One shared poll per
+   * ISP/reseller and selection every 2 s, however many dashboards are open.
    */
-  async speed(ctx: AuthContext): Promise<z.output<typeof speedView>> {
+  async speed(ctx: AuthContext, nasIds: ObjectId[] = []): Promise<z.output<typeof speedView>> {
     const branch = await this.sessions.branchNet(ctx);
     const tenantId = branch?.tenantId ?? ctx.tenantId;
     if (!tenantId) throw new AppError(400, 'VALIDATION_FAILED', 'Live speed belongs to an ISP');
-    const key = branch ? `b:${branch.resellerId.toHexString()}` : `t:${tenantId.toHexString()}`;
+    const nas = this.mongo.db.collection<NasDeviceDoc>('nas_devices');
+    const scope = { tenantId, ...(branch ? { ip: { $in: branch.ownIps } } : {}) };
+    if (nasIds.length) {
+      const found = await nas.countDocuments({ ...scope, _id: { $in: nasIds }, status: { $ne: 'deleted' } });
+      if (found !== nasIds.length) throw notFound('Router');
+    }
+    const picked = nasIds.map((x) => x.toHexString()).sort();
+    const key = `${branch ? `b:${branch.resellerId.toHexString()}` : `t:${tenantId.toHexString()}`}:${picked.join(',')}`;
     const hit = this.speedCache.get(key);
     if (hit && Date.now() - hit.at < SPEED_TTL_MS) return hit.v;
     const v = (async () => {
-      const routers = await this.mongo.db
-        .collection<NasDeviceDoc>('nas_devices')
-        .find(
-          {
-            tenantId,
-            status: 'active',
-            'api.enabled': true,
-            'monitorPorts.0': { $exists: true },
-            ...(branch ? { ip: { $in: branch.ownIps } } : {}),
-          },
-          { limit: SPEED_MAX_ROUTERS, sort: { _id: 1 } },
-        )
-        .toArray();
+      const [routers, listed] = await Promise.all([
+        nas
+          .find(
+            {
+              ...scope,
+              status: 'active',
+              'api.enabled': true,
+              'monitorPorts.0': { $exists: true },
+              ...(nasIds.length ? { _id: { $in: nasIds } } : {}),
+            },
+            { limit: nasIds.length ? SPEED_MAX_PICK : SPEED_MAX_ROUTERS, sort: { _id: 1 } },
+          )
+          .toArray(),
+        nas
+          .find(
+            { ...scope, status: 'active' },
+            {
+              limit: SPEED_MAX_CHOICES,
+              sort: { name: 1, _id: 1 },
+              projection: { name: 1, 'api.enabled': 1, 'monitorPorts.interface': 1 },
+            },
+          )
+          .toArray(),
+      ]);
       const polled = await Promise.allSettled(
         routers.map((n) =>
           this.monitor(
@@ -700,6 +748,14 @@ export class RouterLiveService implements OnModuleDestroy {
         rxBps: rows.reduce((a, r) => a + r.rxBps, 0),
         txBps: rows.reduce((a, r) => a + r.txBps, 0),
         routers: rows,
+        choices: listed.map((n) => {
+          const reason = !n.monitorPorts?.length
+            ? ('no monitored port' as const)
+            : !n.api?.enabled
+              ? ('no router API login' as const)
+              : null;
+          return { id: n._id.toHexString(), name: n.name, monitored: !reason, reason };
+        }),
       };
     })();
     if (this.speedCache.size > 1000) this.speedCache.clear();
@@ -800,13 +856,15 @@ export class RouterLiveController {
 
   @Get('network/live-speed')
   @Endpoint({
-    summary: 'Live network speed: monitored router ports summed (poll every 2-3 s)',
+    summary:
+      'Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s)',
     tags: ['nas'],
     permission: 'nas.read',
+    query: speedQuery,
     response: speedView,
   })
-  speed(@Ctx() ctx: AuthContext) {
-    return this.live.speed(ctx);
+  speed(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof speedQuery>) {
+    return this.live.speed(ctx, q.nasIds);
   }
 
   @Get('nas/:id/api')
