@@ -124,4 +124,30 @@ describe('hideTopology', () => {
     expect(hideTopology(ctx(['customer', 'staff']), item)).toBe(item);
     expect(item).toHaveProperty('nasIp');
   });
+
+  it('strips nested topology for customer keys: lastSession.nasIp, nas.ip, items[].nas.ip, a router view', () => {
+    const snap = {
+      lastSession: { nasIp: '198.18.0.1', mac: null },
+      nas: { id: 'n', name: 'POP-A', ip: '198.18.0.1', popName: null },
+      incident: { id: 'i', nas: { id: 'n', name: 'POP-A', ip: '198.18.0.1' } },
+      rejects: [{ at: 't', nasIp: '198.18.0.1' }],
+    };
+    expect(hideTopology(ctx(['customer']), snap)).toEqual({
+      lastSession: { mac: null },
+      nas: { id: 'n', name: 'POP-A', popName: null },
+      incident: { id: 'i', nas: { id: 'n', name: 'POP-A' } },
+      rejects: [{ at: 't' }],
+    });
+    expect(hideTopology(ctx(['customer']), { items: [snap.incident], nextCursor: null })).toEqual({
+      items: [{ id: 'i', nas: { id: 'n', name: 'POP-A' } }],
+      nextCursor: null,
+    });
+    expect(hideTopology(ctx(['customer']), { id: 'n', ip: '198.18.0.1', name: 'POP-A' }, true)).toEqual({
+      id: 'n',
+      name: 'POP-A',
+    });
+    // ip outside a router object (e.g. a customer's framed address field names) is left alone.
+    expect(hideTopology(ctx(['customer']), { ip: 'x' })).toEqual({ ip: 'x' });
+    expect(hideTopology(ctx(['staff']), snap)).toBe(snap);
+  });
 });

@@ -36839,7 +36839,6 @@
                             "updatedAt",
                             "stoppedAt",
                             "terminateCause",
-                            "nasIp",
                             "framedIp",
                             "mac"
                           ],
@@ -36906,7 +36905,6 @@
                           "required": [
                             "id",
                             "name",
-                            "ip",
                             "popName",
                             "status",
                             "since",
@@ -36949,7 +36947,7 @@
                                   "type": "string"
                                 }
                               },
-                              "required": ["id", "name", "ip"],
+                              "required": ["id", "name"],
                               "additionalProperties": false
                             },
                             "startedAt": {
@@ -37507,7 +37505,9 @@
         ],
         "x-permission": "subscribers.read",
         "x-integration": {
-          "scope": "staff"
+          "scope": "staff",
+          "perMinute": 30,
+          "bulk": true
         },
         "parameters": [
           {
@@ -38491,7 +38491,7 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["id", "name", "ip"],
+                            "required": ["id", "name"],
                             "additionalProperties": false
                           },
                           "startedAt": {
@@ -40061,7 +40061,7 @@
                       "type": ["number", "null"]
                     }
                   },
-                  "required": ["id", "name", "ip", "popName", "status", "since", "checkedAt", "openSessions"],
+                  "required": ["id", "name", "popName", "status", "since", "checkedAt", "openSessions"],
                   "additionalProperties": false
                 }
               }
@@ -40183,7 +40183,7 @@
                                 "type": "string"
                               }
                             },
-                            "required": ["id", "name", "ip"],
+                            "required": ["id", "name"],
                             "additionalProperties": false
                           },
                           "startedAt": {
@@ -40312,7 +40312,7 @@
                           "type": "string"
                         }
                       },
-                      "required": ["id", "name", "ip"],
+                      "required": ["id", "name"],
                       "additionalProperties": false
                     },
                     "startedAt": {

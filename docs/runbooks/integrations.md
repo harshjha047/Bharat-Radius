@@ -69,9 +69,9 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/snapshot` | customer | Online, last session, router health, open outage; last 5 refused logins for staff keys. Cached 30 s |
 | `GET customers/:id/password` | staff + actor | PPPoE password; audited with the app user; do not store it |
 | `GET customers/:id/kyc` | staff + actor | Documents, each with a link valid `INTEGRATION_KYC_LINK_SECS` (300 s); issue and every open audited |
-| `GET customers/:id/payments` | staff | Invoices, payments, recharges |
-| `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile |
-| `GET customers/:id/sessions?from&to` | customer | Session history (default 90 days); `nasIp`/`nasName` only for staff keys |
+| `GET customers/:id/payments` | staff | Short bundle: latest 24 invoices, 50 payments, 50 recharges in one response, no paging. For full history use the paged `invoices`, `payments-list` and `recharges` routes |
+| `GET customers?q=&status=&planId=&resellerId=&connectionType=` | staff | Search (name, username, phone, customer number prefix); items are the `customers/:id` profile. 30 a minute per key; each call counts toward the bulk alert; one access-log row per customer returned |
+| `GET customers/:id/sessions?from&to` | customer | Session history (default 90 days) |
 | `GET customers/:id/usage?from&to` | customer | Daily usage (IST days, default 31) and data-cap cycle |
 | `GET customers/:id/device` | customer | Device MAC last seen, and a newer login refused from another MAC |
 | `GET customers/:id/plans` | customer | Plans this customer can recharge with (price incl. GST); one page |
@@ -80,22 +80,25 @@ X-Actor-Name: <app user name>
 | `GET customers/:id/coa-log` | staff | Latest 50 CoA / disconnect results (`nextCursor` always null) |
 | `GET customers/:id/invoices?status&type&from&to` | staff | Invoices, newest first |
 | `GET customers/:id/invoices/:invoiceId`, `…/pdf` | staff | One invoice (or its PDF); 404 if it is not this customer's |
-| `GET customers/:id/payments-list?method&status&from&to` | staff | Payments, paged |
+| `GET customers/:id/payments-list?method&status&from&to` | staff | Payments, paged (the full list; `customers/:id/payments` is the short bundle) |
 | `GET customers/:id/recharges?channel&status&from&to` | staff | Recharges, paged |
 | `GET nas/:id/status` | customer | `up`, `likely_down`, `unknown` |
 | `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
 | `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |
 | `GET events?after=<id>&types=a,b` | staff | Replay, oldest first, kept 7 days |
 
+Router topology is staff-only: for a key without `staff`, every response leaves out `nasIp` and `nasName`, and the `ip` of a router object (`nas.ip` in snapshot and outages, `ip` in `nas/:id/status`).
+
 ## Limits, audit and alerts (every key)
 
 | What | Limit / record |
 |---|---|
 | All calls | `INTEGRATION_RATE_PER_MIN` (600) per key per minute; over it: 429 with `Retry-After` |
+| Customer search `GET customers` | 30 per key per minute (429 with `Retry-After`); every call also counts toward the bulk-access alert below |
 | Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute and `INTEGRATION_SENSITIVE_PER_HOUR` (300) per key per hour; over either: 429 with `Retry-After`; the first refusal in each window is audited `integration.sensitive_limited` (`perMinute` / `perHour`) |
 | Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
 | New address | Each key keeps the 50 addresses it was used from most recently (`seen`); IPv6 counts by /64 (`2001:db8:1:2::/64`), so one host rotating inside its /64 is one address. A new one is audited `integration.new_address` (at most 10 entries per key per hour) and alerts (`IntegrationKeyNewAddress`, warning) |
-| Bulk | More than 20 sensitive calls by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical) |
+| Bulk | More than 20 sensitive calls (password, KYC, KYC file opens, customer search) by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical) |
 
 Each alert fires at most once per key per hour (`integration.alert` in the audit log). The API stamps the key; the
 workers export `isp_integration_alert_timestamp_seconds{client, kind}` and Prometheus raises the alert for an

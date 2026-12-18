@@ -72,6 +72,8 @@ import { KycLinks } from './kyc-links.js';
 const WINDOW_SECS = 15 * 60;
 /** Verify attempts per window: per phone number, per app device, per end-user IP. */
 const VERIFY_LIMITS = { phone: 10, device: 20, ip: 30 } as const;
+/** Customer search per key per minute (also counts toward the bulk-access alert). */
+export const SEARCH_PER_MIN = 30;
 const SNAPSHOT_TTL_MS = 30_000;
 const SNAPSHOT_CACHE_MAX = 5_000;
 const LAST_SESSION_DAYS = 45;
@@ -144,7 +146,8 @@ const nasStatus = z.enum(['up', 'likely_down', 'unknown']);
 const nasView = z.object({
   id: z.string(),
   name: z.string(),
-  ip: z.string().nullable(),
+  /** Absent for customer-scope keys (router topology). */
+  ip: z.string().nullable().optional(),
   popName: z.string().nullable(),
   status: nasStatus,
   since: iso.nullable(),
@@ -155,7 +158,8 @@ const incidentView = z.object({
   id: z.string(),
   kind: z.literal('nas_down'),
   status: z.enum(['open', 'resolved']),
-  nas: z.object({ id: z.string(), name: z.string(), ip: z.string() }),
+  /** `ip` is absent for customer-scope keys (router topology). */
+  nas: z.object({ id: z.string(), name: z.string(), ip: z.string().optional() }),
   startedAt: iso,
   detectedAt: iso,
   resolvedAt: iso.nullable(),
@@ -176,7 +180,8 @@ const snapshotView = z.object({
       updatedAt: iso,
       stoppedAt: iso.nullable(),
       terminateCause: z.string().nullable(),
-      nasIp: z.string(),
+      /** Absent for customer-scope keys (router topology). */
+      nasIp: z.string().optional(),
       framedIp: z.string().nullable(),
       mac: z.string().nullable(),
     })
@@ -323,16 +328,25 @@ const invoiceParams = z.object({ id: objectId, invoiceId: objectId });
 /** nasIp / nasName are absent for customer-scope keys (see hideTopology). */
 const keySessionView = sessionView.partial({ nasIp: true, nasName: true });
 
+function stripTopology(v: unknown, router: boolean): unknown {
+  if (Array.isArray(v)) return v.map((x) => stripTopology(x, false));
+  if (v === null || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'nasIp' || k === 'nasName' || (router && k === 'ip')) continue;
+    out[k] = stripTopology(x, k === 'nas');
+  }
+  return out;
+}
+
 /**
- * Owner default (until decided otherwise): customer-scope keys do not see router topology (nasIp, nasName) in the
- * per-customer routes; staff keys do. The one place to flip it.
+ * Owner decision (option A): customer-scope keys never see router topology: `nasIp` and `nasName` at any depth,
+ * and `ip` of a router object (`nas: {…}`, or the whole value when `router`). Staff keys see everything. The one
+ * place to change it.
  */
-export function hideTopology<T extends object>(ctx: AuthContext, item: T): T {
-  if (hasScope(ctx.integration!.scopes, 'staff')) return item;
-  const out: Record<string, unknown> = { ...(item as Record<string, unknown>) };
-  delete out.nasIp;
-  delete out.nasName;
-  return out as T;
+export function hideTopology<T>(ctx: AuthContext, value: T, router = false): T {
+  if (hasScope(ctx.integration!.scopes, 'staff')) return value;
+  return stripTopology(value, router) as T;
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -914,8 +928,8 @@ export class IntegrationsController {
     params: idParams,
     response: snapshotView,
   })
-  snapshot(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.snapshot(ctx, p.id);
+  async snapshot(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.snapshot(ctx, p.id));
   }
 
   @Get('customers/:id/password')
@@ -964,7 +978,11 @@ export class IntegrationsController {
 
   @Get('customers')
   @Endpoint({
-    ...staff,
+    auth: 'integration',
+    // Bulk-harvest guard: its own 30/min per key, and every call counts toward the bulk-access alert.
+    integration: { scope: 'staff', perMinute: SEARCH_PER_MIN, bulk: true },
+    // One DPDP access-log row per customer returned.
+    access: 'subscriber',
     permission: 'subscribers.read',
     summary:
       'Find customers (name, username, phone or customer number prefix); same profile as customers/:id',
@@ -1045,8 +1063,12 @@ export class IntegrationsController {
     query: incidentsQuery,
     response: page(incidentView),
   })
-  customerIncidents(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof incidentsQuery>) {
-    return this.s.customerIncidents(ctx, p.id, q);
+  async customerIncidents(
+    @Ctx() ctx: AuthContext,
+    @Param() p: Id,
+    @Query() q: z.output<typeof incidentsQuery>,
+  ) {
+    return hideTopology(ctx, await this.s.customerIncidents(ctx, p.id, q));
   }
 
   @Get('customers/:id/auth-log')
@@ -1168,8 +1190,8 @@ export class IntegrationsController {
     params: idParams,
     response: nasView,
   })
-  nas(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.nas(ctx, p.id);
+  async nas(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.nas(ctx, p.id), true);
   }
 
   @Get('incidents')
@@ -1181,8 +1203,8 @@ export class IntegrationsController {
     query: incidentsQuery,
     response: z.object({ items: z.array(incidentView), nextCursor: z.string().nullable() }),
   })
-  incidents(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof incidentsQuery>) {
-    return this.s.incidents(ctx, q);
+  async incidents(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof incidentsQuery>) {
+    return hideTopology(ctx, await this.s.incidents(ctx, q));
   }
 
   @Get('incidents/:id')
@@ -1194,8 +1216,8 @@ export class IntegrationsController {
     params: idParams,
     response: incidentDetail,
   })
-  incident(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.incident(ctx, p.id);
+  async incident(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.incident(ctx, p.id));
   }
 
   @Get('resellers/:id')

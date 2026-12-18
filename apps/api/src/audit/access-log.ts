@@ -31,6 +31,16 @@ interface AccessLogDoc {
   at: Date;
 }
 
+/** Customer ids in a `{items: [{subscriberId}]}` list response. */
+function listedIds(res: unknown): string[] {
+  const items = (res as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((x) => {
+    const v = (x as { subscriberId?: unknown } | null)?.subscriberId;
+    return typeof v === 'string' ? [v] : [];
+  });
+}
+
 /**
  * Personal-data read log (DPDP Rules, r. 6): one row per successful view of a customer's data by staff or a
  * reseller. Written after the response, never blocks or fails the request. Kept ~3 years (TTL, migration 013).
@@ -50,18 +60,21 @@ export class AccessLogInterceptor implements NestInterceptor {
     if (!ctx || ctx.type === 'customer') return next.handle();
     const id = (req.params as { id?: unknown } | undefined)?.id;
     return next.handle().pipe(
-      tap(() => {
-        const doc: Omit<AccessLogDoc, '_id'> = {
+      tap((res: unknown) => {
+        // A list (no :id) is logged once per customer it returned, so each customer's log shows the search.
+        const ids = id != null ? [String(id)] : listedIds(res);
+        const at = new Date();
+        const docs: Omit<AccessLogDoc, '_id'>[] = (ids.length ? ids : [null]).map((e) => ({
           tenantId: ctx.tenantId ?? null,
           actor: actorOf(ctx),
-          entity: { type: opts.access!, id: id == null ? null : String(id) },
+          entity: { type: opts.access!, id: e },
           route: `${req.method} ${req.routeOptions.url ?? req.url}`,
           ip: req.ip,
-          at: new Date(),
-        };
+          at,
+        }));
         this.mongo.db
           .collection('access_logs')
-          .insertOne(doc)
+          .insertMany(docs)
           .catch((err: unknown) => req.log.error({ err }, 'access log write failed'));
       }),
     );

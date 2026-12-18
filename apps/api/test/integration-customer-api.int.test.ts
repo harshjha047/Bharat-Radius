@@ -1,13 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { IncidentDoc } from '@isp/db-mongo';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { AuditLogDoc, IncidentDoc } from '@isp/db-mongo';
 import { API_PREFIX } from '../src/app.js';
 import { listRoutes } from '../src/http/openapi.js';
 import { createIntegrationClient, setIntegrationStatus } from '../src/integrations/clients.js';
 import { IntegrationAuth } from '../src/integrations/integration-auth.js';
-import { HOST, seedPlan, seedSubscriber, seedTenant, startHarness, type Harness } from './harness.js';
+import {
+  HOST,
+  seedNas,
+  seedPlan,
+  seedSubscriber,
+  seedTenant,
+  startHarness,
+  type Harness,
+} from './harness.js';
 
 // Per-customer routes for Samadhan / Drishyam keys (PR #155). Addresses are RFC 2544 / 5737 test ranges.
 let h: Harness;
@@ -21,6 +29,7 @@ let invoiceOther: ObjectId;
 let staffKey: string;
 let customerKey: string;
 let bravoKey: string;
+let nasA: ObjectId;
 const run = randomBytes(3).toString('hex');
 const user = `icapi-${run}`;
 const nasIp = `198.18.${Number.parseInt(run.slice(0, 2), 16)}.2`;
@@ -45,6 +54,7 @@ beforeAll(async () => {
   subA = await seedSubscriber(h, alpha, user);
   subEmpty = await seedSubscriber(h, alpha, `${user}-new`);
   const planA = await seedPlan(h, alpha, 'Alpha 50M');
+  nasA = await seedNas(h, alpha, nasIp);
 
   // What FreeRADIUS would have written for this customer: 3 sessions and 2 logins.
   const tid = (
@@ -324,5 +334,93 @@ describe('reads', () => {
     const r = await call(k.key, `${base}/${subA}/sessions`);
     expect(r.status).toBe(429);
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
+describe('review fixes', () => {
+  it('topology (option A): customer keys get no router address or name on any route; staff keys do', async () => {
+    const now = new Date();
+    const open = new ObjectId();
+    await h.db.collection<IncidentDoc>('incidents').insertOne({
+      _id: open,
+      tenantId: alpha,
+      kind: 'nas_down',
+      status: 'open',
+      nasId: nasA,
+      nasName: 'POP-A',
+      nasIp,
+      startedAt: now,
+      detectedAt: now,
+      affected: [subA],
+      affectedCount: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const paths = [
+      `${base}/${subA}/snapshot`,
+      `${base}/${subA}/sessions`,
+      `${base}/${subA}/incidents?status=all`,
+      `/api/v1/integrations/incidents?status=all`,
+      `/api/v1/integrations/incidents/${open}`,
+      `/api/v1/integrations/nas/${nasA}/status`,
+    ];
+    for (const p of paths) {
+      const c = await call(customerKey, p);
+      expect(c.status, p).toBe(200);
+      expect(JSON.stringify(c.body), p).not.toContain(nasIp);
+      expect(JSON.stringify(c.body), p).not.toMatch(/"nasIp"|"nasName"/);
+      const s = await call(staffKey, p);
+      expect(JSON.stringify(s.body), p).toContain(nasIp);
+    }
+    const snap = await call(customerKey, `${base}/${subA}/snapshot`);
+    expect(snap.body.lastSession).not.toHaveProperty('nasIp');
+    expect(snap.body.nas).toMatchObject({ id: nasA.toHexString(), status: expect.any(String) });
+    expect(snap.body.nas).not.toHaveProperty('ip');
+    expect(snap.body.incident.nas).toEqual({ id: nasA.toHexString(), name: 'POP-A' });
+    const nas = await call(customerKey, `/api/v1/integrations/nas/${nasA}/status`);
+    expect(nas.body).not.toHaveProperty('ip');
+  });
+
+  it('search: one access-log row per customer returned, and its calls count toward the bulk window', async () => {
+    const k = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: alpha,
+      name: 'Search app',
+      scopes: ['staff'],
+      ipAllow: [],
+    });
+    const r = await call(k.key, `${base}?q=${user}`);
+    expect(r.body.items).toHaveLength(2);
+    const actor = k.client._id.toHexString();
+    await vi.waitFor(async () =>
+      expect(await h.db.collection('access_logs').countDocuments({ 'actor.id': actor })).toBe(2),
+    );
+    const rows = await h.db.collection('access_logs').find({ 'actor.id': actor }).toArray();
+    expect(rows.map((x) => x.entity.id).sort()).toEqual(
+      r.body.items.map((x: { subscriberId: string }) => x.subscriberId).sort(),
+    );
+    expect(rows[0]!.route).toBe('GET /api/v1/integrations/customers');
+    const bulk = await h.db.collection('rate_limits').findOne({ _id: `integration:bulk:${actor}` as never });
+    expect(bulk?.count).toBe(1);
+  });
+
+  it('search: 30 a minute per key (429 + Retry-After); other routes of the key keep working', async () => {
+    const k = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: alpha,
+      name: 'Harvester',
+      scopes: ['staff'],
+      ipAllow: [],
+    });
+    for (let i = 0; i < 30; i++) expect((await call(k.key, `${base}?q=nobody`)).status).toBe(200);
+    const over = await call(k.key, `${base}?q=nobody`);
+    expect(over.status).toBe(429);
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await call(k.key, `${base}/${subA}`)).status).toBe(200);
+    // Past 20 in 10 minutes: the bulk alert fired once for this key.
+    const alert = await h.db.collection<AuditLogDoc>('audit_logs').countDocuments({
+      action: 'integration.alert',
+      'entity.id': k.client._id.toHexString(),
+      'after.kind': 'bulk_sensitive',
+    });
+    expect(alert).toBe(1);
   });
 });

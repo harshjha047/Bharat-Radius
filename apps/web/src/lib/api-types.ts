@@ -16868,7 +16868,7 @@ export interface paths {
                 updatedAt: string;
                 stoppedAt: string | null;
                 terminateCause: string | null;
-                nasIp: string;
+                nasIp?: string;
                 framedIp: string | null;
                 mac: string | null;
               } | null;
@@ -16881,7 +16881,7 @@ export interface paths {
               nas: {
                 id: string;
                 name: string;
-                ip: string | null;
+                ip?: string | null;
                 popName: string | null;
                 /** @enum {string} */
                 status: 'up' | 'likely_down' | 'unknown';
@@ -16898,7 +16898,7 @@ export interface paths {
                 nas: {
                   id: string;
                   name: string;
-                  ip: string;
+                  ip?: string;
                 };
                 startedAt: string;
                 detectedAt: string;
@@ -17591,7 +17591,7 @@ export interface paths {
                 nas: {
                   id: string;
                   name: string;
-                  ip: string;
+                  ip?: string;
                 };
                 startedAt: string;
                 detectedAt: string;
@@ -18252,7 +18252,7 @@ export interface paths {
             'application/json': {
               id: string;
               name: string;
-              ip: string | null;
+              ip?: string | null;
               popName: string | null;
               /** @enum {string} */
               status: 'up' | 'likely_down' | 'unknown';
@@ -18325,7 +18325,7 @@ export interface paths {
                 nas: {
                   id: string;
                   name: string;
-                  ip: string;
+                  ip?: string;
                 };
                 startedAt: string;
                 detectedAt: string;
@@ -18396,7 +18396,7 @@ export interface paths {
               nas: {
                 id: string;
                 name: string;
-                ip: string;
+                ip?: string;
               };
               startedAt: string;
               detectedAt: string;
