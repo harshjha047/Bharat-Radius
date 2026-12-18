@@ -18,6 +18,7 @@ const MONEY = [
   'POST /wallets/transfer',
   'POST /recharges',
   'POST /recharges/:id/refund',
+  'POST /recharges/bulk',
   'POST /payments/cash',
   'POST /payments/link',
   'POST /invoices/:id/credit-note',

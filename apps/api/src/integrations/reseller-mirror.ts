@@ -5,6 +5,7 @@ import { ModuleRef } from '@nestjs/core';
 import { BillingSettingsController } from '../billing/settings.js';
 import { InvoicesController } from '../billing/invoices.js';
 import { PaymentsController } from '../billing/payments.js';
+import { BulkRenewController } from '../billing/bulk-renew.js';
 import { RechargesController } from '../billing/recharges.js';
 import { TopupRequestsController } from '../billing/topup-requests.js';
 import { WalletsController } from '../billing/wallets.js';
@@ -81,6 +82,9 @@ export const MIRRORS: readonly Mirror[] = [
   { c: RechargesController, m: 'quote' },
   { c: RechargesController, m: 'get' },
   { c: RechargesController, m: 'create', idempotent: true, highImpact: true, money: 'recharge' },
+  { c: BulkRenewController, m: 'preview' },
+  // One call for the high-impact alert; the money cap checks its whole total before it runs.
+  { c: BulkRenewController, m: 'bulk', idempotent: true, highImpact: true, money: 'recharge' },
   { c: RechargesController, m: 'refund', idempotent: true, highImpact: true, money: 'refund' },
   // Wallets, ledger, top-up requests
   { c: WalletsController, m: 'list' },

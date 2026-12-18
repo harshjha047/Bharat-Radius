@@ -1512,6 +1512,38 @@ const integrationMoneyControls: Migration = {
   },
 };
 
+/** Bulk renewal: one batch per Idempotency-Key (same transaction as its recharges), kept for replays and audit. */
+const rechargeBatches: Migration = {
+  id: '033_recharge_batches',
+  async up(db) {
+    await ensureCollection(db, 'recharge_batches', {
+      bsonType: 'object',
+      required: [
+        'tenantId',
+        'idempotencyKey',
+        'requestHash',
+        'subscriberIds',
+        'totalPaise',
+        'actorId',
+        'createdAt',
+      ],
+      properties: {
+        tenantId: oid,
+        idempotencyKey: str,
+        requestHash: str,
+        subscriberIds: { bsonType: 'array', items: oid },
+        totalPaise: { ...money, minimum: 0 },
+        actorId: str,
+        createdAt: date,
+      },
+    });
+    await ensureIndexes(db, 'recharge_batches', [
+      { key: { tenantId: 1, idempotencyKey: 1 }, unique: true },
+      { key: { tenantId: 1, createdAt: -1 } },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1545,4 +1577,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationResellerScope,
   integrationMoneyEvents,
   integrationMoneyControls,
+  rechargeBatches,
 ];

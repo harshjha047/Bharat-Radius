@@ -453,11 +453,12 @@ export class IntegrationAuth {
    * Before a money call: once the key moved its cap this hour, 429 MONEY_CAP_EXCEEDED (the first refusal of the
    * hour audited integration.money_capped; the money_cap alert at most hourly).
    */
-  async moneyBefore(ctx: AuthContext, req: FastifyRequest, scope: string): Promise<void> {
+  async moneyBefore(ctx: AuthContext, req: FastifyRequest, scope: string, aheadPaise = 0): Promise<void> {
     const id = ctx.integration!.clientId.toHexString();
     const cap = ctx.integration!.moneyCapPaise;
     const used = await this.limiter.peek(`integration:money:${id}`);
-    if (used.count < cap) return;
+    // `aheadPaise`: what the call says it will move (a bulk renewal's total); it must fit in what is left.
+    if (used.count < cap && used.count + aheadPaise <= cap) return;
     const doc = await this.col.findOne({ _id: ctx.integration!.clientId });
     if (doc) {
       if ((await this.limiter.hit(`integration:money-capped:${id}`, MONEY_WINDOW_SECS)).count === 1)

@@ -117,6 +117,8 @@ const schema = z
     INTEGRATION_RESELLER_RPS: z.coerce.number().int().min(1).default(20),
     /** High-impact app calls (money, users, resellers, router setup, secrets) per key in 10 minutes before an alert. */
     INTEGRATION_HIGH_IMPACT_MAX: z.coerce.number().int().min(1).default(30),
+    /** Subscribers one bulk renewal may take (POST /recharges/bulk). */
+    BULK_RENEW_MAX: z.coerce.number().int().min(1).max(500).default(100),
     /** Money an app key may move per hour (transfers, recharges, cash, refunds, credit notes), in paise. */
     INTEGRATION_MONEY_CAP_PAISE_PER_HOUR: z.coerce.number().int().min(1).default(50_000_000),
     /** Password reveals and KYC views/opens per minute per integration key. */

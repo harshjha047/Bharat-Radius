@@ -25135,6 +25135,389 @@
         }
       }
     },
+    "/api/v1/recharges/bulk/preview": {
+      "post": {
+        "summary": "Bulk renewal preview: per subscriber eligible (plan, price, GST, expiry) or skipped (reason); totals, wallet, shortfall",
+        "tags": ["recharges"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "recharges.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "subscriberIds": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  },
+                  "payment": {
+                    "type": "string",
+                    "enum": ["cash", "none"]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["subscriberIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriber": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": ["string", "null"]
+                              },
+                              "customerNo": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "name", "username", "customerNo"],
+                            "additionalProperties": false
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["eligible", "skipped"]
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "deleted",
+                                  "postpaid",
+                                  "no_plan",
+                                  "plan_archived",
+                                  "plan_not_sellable",
+                                  "branch_suspended",
+                                  "rate_inactive"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "plan": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "walletPricePaise": {
+                            "type": "number"
+                          },
+                          "customerPricePaise": {
+                            "type": "number"
+                          },
+                          "taxPaise": {
+                            "type": "number"
+                          },
+                          "customerTotalPaise": {
+                            "type": "number"
+                          },
+                          "currentExpiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "newExpiresAt": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "subscriber",
+                          "status",
+                          "reason",
+                          "plan",
+                          "walletPricePaise",
+                          "customerPricePaise",
+                          "taxPaise",
+                          "customerTotalPaise",
+                          "currentExpiresAt",
+                          "newExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "eligible": {
+                      "type": "number"
+                    },
+                    "skipped": {
+                      "type": "number"
+                    },
+                    "payment": {
+                      "type": "string",
+                      "enum": ["wallet", "cash", "none"]
+                    },
+                    "walletTotalPaise": {
+                      "type": "number"
+                    },
+                    "customerTotalPaise": {
+                      "type": "number"
+                    },
+                    "totalPaise": {
+                      "type": "number"
+                    },
+                    "walletBalancePaise": {
+                      "type": ["number", "null"]
+                    },
+                    "walletUnlimited": {
+                      "type": "boolean"
+                    },
+                    "shortfallPaise": {
+                      "type": "number"
+                    },
+                    "previewHash": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "eligible",
+                    "skipped",
+                    "payment",
+                    "walletTotalPaise",
+                    "customerTotalPaise",
+                    "totalPaise",
+                    "walletBalancePaise",
+                    "walletUnlimited",
+                    "shortfallPaise",
+                    "previewHash"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recharges/bulk": {
+      "post": {
+        "summary": "Bulk renewal, all or nothing (same plan, one invoice each). Send the preview total and hash; Idempotency-Key required",
+        "tags": ["recharges"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "recharges.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "subscriberIds": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  },
+                  "payment": {
+                    "type": "string",
+                    "enum": ["cash", "none"]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  },
+                  "previewTotalPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "previewHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": ["subscriberIds", "previewTotalPaise", "previewHash"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "batchId": {
+                      "type": "string"
+                    },
+                    "renewed": {
+                      "type": "number"
+                    },
+                    "skipped": {
+                      "type": "number"
+                    },
+                    "recharges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "rechargeId": {
+                            "type": "string"
+                          },
+                          "invoiceId": {
+                            "type": ["string", "null"]
+                          },
+                          "newExpiresAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["subscriberId", "rechargeId", "invoiceId", "newExpiresAt"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "amountPaise": {
+                      "type": "number"
+                    },
+                    "totalPaise": {
+                      "type": "number"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "batchId",
+                    "renewed",
+                    "skipped",
+                    "recharges",
+                    "amountPaise",
+                    "totalPaise",
+                    "replayed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recharges/quote": {
       "get": {
         "summary": "What a recharge would cost and the new expiry, before doing it",
@@ -43685,6 +44068,402 @@
                     "override",
                     "reversal",
                     "createdAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/recharges/bulk/preview": {
+      "post": {
+        "summary": "Bulk renewal preview: per subscriber eligible (plan, price, GST, expiry) or skipped (reason); totals, wallet, shortfall (panel POST /recharges/bulk/preview)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "recharges.create",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "subscriberIds": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  },
+                  "payment": {
+                    "type": "string",
+                    "enum": ["cash", "none"]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["subscriberIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriber": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": ["string", "null"]
+                              },
+                              "customerNo": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "name", "username", "customerNo"],
+                            "additionalProperties": false
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["eligible", "skipped"]
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "deleted",
+                                  "postpaid",
+                                  "no_plan",
+                                  "plan_archived",
+                                  "plan_not_sellable",
+                                  "branch_suspended",
+                                  "rate_inactive"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "plan": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "walletPricePaise": {
+                            "type": "number"
+                          },
+                          "customerPricePaise": {
+                            "type": "number"
+                          },
+                          "taxPaise": {
+                            "type": "number"
+                          },
+                          "customerTotalPaise": {
+                            "type": "number"
+                          },
+                          "currentExpiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "newExpiresAt": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": [
+                          "subscriber",
+                          "status",
+                          "reason",
+                          "plan",
+                          "walletPricePaise",
+                          "customerPricePaise",
+                          "taxPaise",
+                          "customerTotalPaise",
+                          "currentExpiresAt",
+                          "newExpiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "eligible": {
+                      "type": "number"
+                    },
+                    "skipped": {
+                      "type": "number"
+                    },
+                    "payment": {
+                      "type": "string",
+                      "enum": ["wallet", "cash", "none"]
+                    },
+                    "walletTotalPaise": {
+                      "type": "number"
+                    },
+                    "customerTotalPaise": {
+                      "type": "number"
+                    },
+                    "totalPaise": {
+                      "type": "number"
+                    },
+                    "walletBalancePaise": {
+                      "type": ["number", "null"]
+                    },
+                    "walletUnlimited": {
+                      "type": "boolean"
+                    },
+                    "shortfallPaise": {
+                      "type": "number"
+                    },
+                    "previewHash": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "eligible",
+                    "skipped",
+                    "payment",
+                    "walletTotalPaise",
+                    "customerTotalPaise",
+                    "totalPaise",
+                    "walletBalancePaise",
+                    "walletUnlimited",
+                    "shortfallPaise",
+                    "previewHash"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/recharges/bulk": {
+      "post": {
+        "summary": "Bulk renewal, all or nothing (same plan, one invoice each). Send the preview total and hash; Idempotency-Key required (panel POST /recharges/bulk)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "recharges.create",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "idempotent": true,
+          "highImpact": true,
+          "money": "recharge"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "subscriberIds": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  },
+                  "payment": {
+                    "type": "string",
+                    "enum": ["cash", "none"]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  },
+                  "previewTotalPaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "previewHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": ["subscriberIds", "previewTotalPaise", "previewHash"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "batchId": {
+                      "type": "string"
+                    },
+                    "renewed": {
+                      "type": "number"
+                    },
+                    "skipped": {
+                      "type": "number"
+                    },
+                    "recharges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "rechargeId": {
+                            "type": "string"
+                          },
+                          "invoiceId": {
+                            "type": ["string", "null"]
+                          },
+                          "newExpiresAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["subscriberId", "rechargeId", "invoiceId", "newExpiresAt"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "amountPaise": {
+                      "type": "number"
+                    },
+                    "totalPaise": {
+                      "type": "number"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "batchId",
+                    "renewed",
+                    "skipped",
+                    "recharges",
+                    "amountPaise",
+                    "totalPaise",
+                    "replayed"
                   ],
                   "additionalProperties": false
                 }

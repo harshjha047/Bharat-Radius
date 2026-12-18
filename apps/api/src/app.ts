@@ -36,6 +36,7 @@ import { PincodesController } from './pincodes/pincodes.js';
 import { ResellersController, ResellersService } from './resellers/resellers.js';
 import { InvoicesController, InvoicesService } from './billing/invoices.js';
 import { PaymentsController, PaymentsService, WebhooksService } from './billing/payments.js';
+import { BulkRenewController, BulkRenewService } from './billing/bulk-renew.js';
 import { RechargesController, RechargesService } from './billing/recharges.js';
 import { BillingSettingsController, BillingSettingsService } from './billing/settings.js';
 import { TopupRequestsController, TopupRequestsService } from './billing/topup-requests.js';
@@ -114,6 +115,7 @@ class AppModule {
         BrandingController,
         PrivacyController,
         RechargesController,
+        BulkRenewController,
         InvoicesController,
         PaymentsController,
         BillingSettingsController,
@@ -157,6 +159,7 @@ class AppModule {
         BrandingService,
         PrivacyService,
         RechargesService,
+        BulkRenewService,
         InvoicesService,
         PaymentsService,
         WebhooksService,
