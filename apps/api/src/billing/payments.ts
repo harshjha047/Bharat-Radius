@@ -48,7 +48,7 @@ const linkBody = z
     invoiceId: objectId.optional(),
   })
   .refine((b) => !!b.planId !== !!b.invoiceId, 'give either planId (recharge) or invoiceId');
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   subscriberId: hexId.optional(),
   method: z.enum(['razorpay', 'cashfree', 'cash', 'wallet', 'bank_transfer']).optional(),
   status: z.enum(['created', 'pending', 'captured', 'failed', 'refunded']).optional(),

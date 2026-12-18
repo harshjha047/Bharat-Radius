@@ -38,6 +38,8 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
     'billing.read',
     'resellers.read',
   ],
+  // Only the action routes (kick, mac-reset) ask for these; ops holds no read permission.
+  ops: ['subscribers.kick', 'subscribers.write'],
 };
 
 /** Routes guarded by these are "sensitive": their own per-key limit and the bulk alert (plus KYC file opens). */
@@ -61,6 +63,7 @@ interface Cached {
   allow: BlockList | null;
 }
 
+/** `staff` includes `customer`; `ops` is separate both ways (it neither implies nor is implied by another scope). */
 export const hasScope = (scopes: ReadonlySet<IntegrationScope>, need: IntegrationScope) =>
   scopes.has(need) || (need === 'customer' && scopes.has('staff'));
 
@@ -199,9 +202,7 @@ export class IntegrationAuth {
     const all = await this.limiter.hit(`integration:all:${id}`, 60);
     if (all.count > this.config.INTEGRATION_RATE_PER_MIN) throw tooMany(all.retryAfterSecs);
     if (!sensitive) return;
-    const bulk = await this.limiter.hit(`integration:bulk:${id}`, BULK_WINDOW_SECS);
-    if (bulk.count > BULK_MAX)
-      await this.alert(doc, 'bulk_sensitive', req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+    await this.countBulk(doc, req);
     const maxH = this.config.INTEGRATION_SENSITIVE_PER_HOUR;
     const hour = await this.limiter.hit(`integration:sensitive-hour:${id}`, 3600);
     if (hour.count > maxH) {
@@ -215,6 +216,26 @@ export class IntegrationAuth {
       if (s.count === max + 1) await this.note(doc, req, 'integration.sensitive_limited', { perMinute: max });
       throw tooMany(s.retryAfterSecs);
     }
+  }
+
+  /** One call in the key's bulk-access window; past BULK_MAX the alert (once an hour). */
+  private async countBulk(doc: IntegrationClientDoc, req: FastifyRequest) {
+    const bulk = await this.limiter.hit(`integration:bulk:${doc._id.toHexString()}`, BULK_WINDOW_SECS);
+    if (bulk.count > BULK_MAX)
+      await this.alert(doc, 'bulk_sensitive', req, { calls: bulk.count, windowSecs: BULK_WINDOW_SECS });
+  }
+
+  /** A route's own per-key limit (Endpoint integration.perMinute) and bulk-window counting (integration.bulk). */
+  private async routeLimits(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    o: NonNullable<EndpointOptions['integration']>,
+  ) {
+    if (o.bulk) await this.countBulk(doc, req);
+    if (!o.perMinute) return;
+    const route = `${req.method} ${req.routeOptions.url ?? req.url}`;
+    const r = await this.limiter.hit(`integration:route:${route}:${doc._id.toHexString()}`, 60);
+    if (r.count > o.perMinute) throw tooMany(r.retryAfterSecs);
   }
 
   /**
@@ -284,6 +305,7 @@ export class IntegrationAuth {
     const actor = actorId && actorName ? { id: actorId, name: actorName } : undefined;
 
     await this.admit(c.doc, req, opts.permission !== undefined && SENSITIVE.has(opts.permission));
+    if (opts.integration) await this.routeLimits(c.doc, req, opts.integration);
     await this.seen(c, ip, req);
 
     return {

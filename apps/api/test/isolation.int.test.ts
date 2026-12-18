@@ -138,6 +138,22 @@ const NOT_RECORD_ROUTES = new Set([
   '/api/v1/integrations/incidents/:id',
   '/api/v1/integrations/resellers/:id',
   '/api/v1/integrations/resellers/:id/subscribers',
+  // Per-customer key routes: another ISP's key gets 404 on each in integration-customer-api.int.test.ts.
+  '/api/v1/integrations/customers/:id/sessions',
+  '/api/v1/integrations/customers/:id/usage',
+  '/api/v1/integrations/customers/:id/device',
+  '/api/v1/integrations/customers/:id/plans',
+  '/api/v1/integrations/customers/:id/incidents',
+  '/api/v1/integrations/customers/:id/auth-log',
+  '/api/v1/integrations/customers/:id/coa-log',
+  '/api/v1/integrations/customers/:id/invoices',
+  '/api/v1/integrations/customers/:id/invoices/:invoiceId',
+  '/api/v1/integrations/customers/:id/invoices/:invoiceId/pdf',
+  '/api/v1/integrations/customers/:id/payments-list',
+  '/api/v1/integrations/customers/:id/recharges',
+  // Ops key actions: another ISP's key gets 404 and changes nothing, in integration-ops.int.test.ts.
+  '/api/v1/integrations/customers/:id/kick',
+  '/api/v1/integrations/customers/:id/mac-reset',
 ]);
 
 const BODIES: Record<string, unknown> = {

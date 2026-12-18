@@ -17,11 +17,11 @@ import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, isoDate } from '../http/schemas.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
 
-const usageQuery = z.object({
+export const usageQuery = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
 });
-const usageView = z.object({
+export const usageView = z.object({
   days: z.array(
     z.object({
       day: z.string(),
@@ -40,7 +40,7 @@ const usageView = z.object({
     .nullable(),
 });
 
-const deviceView = z.object({
+export const deviceView = z.object({
   mac: z.string().nullable(),
   seenAt: z.string().nullable(),
   online: z.boolean(),
@@ -86,7 +86,7 @@ const liveQuery = tenantQuery.extend({
   cursor: keysetCursor,
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
-const historyQuery = z.object({
+export const historyQuery = z.object({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   cursor: keysetCursor,
@@ -97,7 +97,7 @@ const lookupQuery = tenantQuery.extend({
   at: z.coerce.date(),
 });
 
-const sessionView = z.object({
+export const sessionView = z.object({
   id: z.string(),
   username: z.string(),
   subscriberId: z.string().nullable(),
@@ -116,7 +116,7 @@ const sessionView = z.object({
   stale: z.boolean(),
 });
 const sessionsPage = z.object({ items: z.array(sessionView), nextCursor: z.string().nullable() });
-const authView = z.object({
+export const authView = z.object({
   at: z.string(),
   accepted: z.boolean(),
   reason: z.string().nullable(),

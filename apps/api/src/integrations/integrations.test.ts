@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hashIntegrationSecret, parseIntegrationKey } from '@isp/db-mongo';
 import { checkWebhookUrl, ipAllowEnforced, parseExpiry, parseIpAllow, parseScopes } from './clients.js';
 import { addressKey, allowList, hasScope } from './integration-auth.js';
+import { hideTopology } from './integrations.js';
 import { KycLinks } from './kyc-links.js';
 
 const claims = {
@@ -30,6 +31,16 @@ describe('integration keys', () => {
     expect(hasScope(new Set(['staff']), 'customer')).toBe(true);
     expect(hasScope(new Set(['customer']), 'staff')).toBe(false);
     expect(hasScope(new Set(['customer']), 'customer')).toBe(true);
+  });
+
+  it('ops is separate: it implies no read scope, and no read scope implies it', () => {
+    expect(hasScope(new Set(['ops']), 'ops')).toBe(true);
+    expect(hasScope(new Set(['ops']), 'customer')).toBe(false);
+    expect(hasScope(new Set(['ops']), 'staff')).toBe(false);
+    expect(hasScope(new Set(['staff']), 'ops')).toBe(false);
+    expect(hasScope(new Set(['customer']), 'ops')).toBe(false);
+    expect(hasScope(new Set(['staff', 'ops']), 'ops')).toBe(true);
+    expect(hasScope(new Set(['staff', 'ops']), 'customer')).toBe(true);
   });
 
   it('IP allow-lists take CIDRs and bare addresses (v4, v6) and refuse junk', () => {
@@ -70,6 +81,7 @@ describe('integration keys', () => {
 
   it('checks scopes and webhook URLs given on the command line', () => {
     expect(parseScopes('staff,customer,staff')).toEqual(['staff', 'customer']);
+    expect(parseScopes('staff,ops')).toEqual(['staff', 'ops']);
     expect(() => parseScopes('admin')).toThrow();
     expect(checkWebhookUrl('https://samadhan.example.in/hooks/br')).toBe(
       'https://samadhan.example.in/hooks/br',
@@ -109,5 +121,44 @@ describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
     expect(ipAllowEnforced('0')).toBe(false);
     expect(ipAllowEnforced('true')).toBe(true);
     expect(ipAllowEnforced('1')).toBe(true);
+  });
+});
+
+describe('hideTopology', () => {
+  const ctx = (scopes: ('customer' | 'staff')[]) =>
+    ({ integration: { scopes: new Set(scopes) } }) as unknown as Parameters<typeof hideTopology>[0];
+  const item = { id: '1', nasIp: '198.18.0.1', nasName: 'POP-A', mac: null };
+
+  it('drops nasIp and nasName for a customer-scope key, keeps them for staff', () => {
+    expect(hideTopology(ctx(['customer']), item)).toEqual({ id: '1', mac: null });
+    expect(hideTopology(ctx(['staff']), item)).toBe(item);
+    expect(hideTopology(ctx(['customer', 'staff']), item)).toBe(item);
+    expect(item).toHaveProperty('nasIp');
+  });
+
+  it('strips nested topology for customer keys: lastSession.nasIp, nas.ip, items[].nas.ip, a router view', () => {
+    const snap = {
+      lastSession: { nasIp: '198.18.0.1', mac: null },
+      nas: { id: 'n', name: 'POP-A', ip: '198.18.0.1', popName: null },
+      incident: { id: 'i', nas: { id: 'n', name: 'POP-A', ip: '198.18.0.1' } },
+      rejects: [{ at: 't', nasIp: '198.18.0.1' }],
+    };
+    expect(hideTopology(ctx(['customer']), snap)).toEqual({
+      lastSession: { mac: null },
+      nas: { id: 'n', name: 'POP-A', popName: null },
+      incident: { id: 'i', nas: { id: 'n', name: 'POP-A' } },
+      rejects: [{ at: 't' }],
+    });
+    expect(hideTopology(ctx(['customer']), { items: [snap.incident], nextCursor: null })).toEqual({
+      items: [{ id: 'i', nas: { id: 'n', name: 'POP-A' } }],
+      nextCursor: null,
+    });
+    expect(hideTopology(ctx(['customer']), { id: 'n', ip: '198.18.0.1', name: 'POP-A' }, true)).toEqual({
+      id: 'n',
+      name: 'POP-A',
+    });
+    // ip outside a router object (e.g. a customer's framed address field names) is left alone.
+    expect(hideTopology(ctx(['customer']), { ip: 'x' })).toEqual({ ip: 'x' });
+    expect(hideTopology(ctx(['staff']), snap)).toBe(snap);
   });
 });

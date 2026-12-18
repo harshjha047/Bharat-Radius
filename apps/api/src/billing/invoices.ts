@@ -24,7 +24,7 @@ import { Outbox } from '../sync/outbox.js';
 import { assertStaffOrLevel1, istDayRange, requireTenant } from './common.js';
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date in YYYY-MM-DD form');
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   subscriberId: hexId.optional(),
   status: z.enum(['issued', 'partially_paid', 'paid', 'overdue', 'cancelled', 'unpaid']).optional(),
   type: z.enum(['prepaid_recharge', 'postpaid_monthly']).optional(),
@@ -73,7 +73,7 @@ export const invoiceView = z.object({
   balancePaise: z.number(),
   status: z.enum(['issued', 'partially_paid', 'paid', 'overdue', 'cancelled']),
 });
-const detailView = invoiceView.extend({
+export const detailView = invoiceView.extend({
   seller: party,
   buyer: party,
   placeOfSupply: z.string(),

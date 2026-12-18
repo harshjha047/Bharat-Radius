@@ -36,21 +36,46 @@ import {
 import { AuditService, noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { RateLimiter } from '../auth/rate-limit.js';
+import {
+  InvoicesService,
+  detailView as invoiceDetailView,
+  invoiceView,
+  listQuery as invoiceListQuery,
+} from '../billing/invoices.js';
+import { PaymentsService, listQuery as paymentListQuery, paymentView } from '../billing/payments.js';
+import { RechargesService, listQuery as rechargeListQuery, rechargeView } from '../billing/recharges.js';
 import { CONFIG, type Config } from '../config.js';
 import { KycService } from '../documents/kyc.js';
 import { AppError, notFound, tooMany } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
-import { hexId, idParams, phone } from '../http/schemas.js';
+import { hexId, idParams, objectId, okResponse, page, phone } from '../http/schemas.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
-import { SessionsService } from '../sessions/sessions.js';
+import { PortalService, planView } from '../portal/portal.js';
+import {
+  SessionsService,
+  authView,
+  deviceView,
+  historyQuery,
+  sessionView,
+  usageQuery,
+  usageView,
+} from '../sessions/sessions.js';
 import { Files } from '../storage/storage.js';
-import { SubscribersService } from '../subscribers/subscribers.js';
+import {
+  SubscribersService,
+  coaLogView,
+  listQuery as subscriberListQuery,
+} from '../subscribers/subscribers.js';
 import { IntegrationAuth, hasScope } from './integration-auth.js';
 import { KycLinks } from './kyc-links.js';
 
 const WINDOW_SECS = 15 * 60;
 /** Verify attempts per window: per phone number, per app device, per end-user IP. */
 const VERIFY_LIMITS = { phone: 10, device: 20, ip: 30 } as const;
+/** Customer search per key per minute (also counts toward the bulk-access alert). */
+export const SEARCH_PER_MIN = 30;
+/** Each action (kick, mac-reset) per key per minute. */
+export const ACTION_PER_MIN = 30;
 const SNAPSHOT_TTL_MS = 30_000;
 const SNAPSHOT_CACHE_MAX = 5_000;
 const LAST_SESSION_DAYS = 45;
@@ -123,7 +148,8 @@ const nasStatus = z.enum(['up', 'likely_down', 'unknown']);
 const nasView = z.object({
   id: z.string(),
   name: z.string(),
-  ip: z.string().nullable(),
+  /** Absent for customer-scope keys (router topology). */
+  ip: z.string().nullable().optional(),
   popName: z.string().nullable(),
   status: nasStatus,
   since: iso.nullable(),
@@ -134,7 +160,8 @@ const incidentView = z.object({
   id: z.string(),
   kind: z.literal('nas_down'),
   status: z.enum(['open', 'resolved']),
-  nas: z.object({ id: z.string(), name: z.string(), ip: z.string() }),
+  /** `ip` is absent for customer-scope keys (router topology). */
+  nas: z.object({ id: z.string(), name: z.string(), ip: z.string().optional() }),
   startedAt: iso,
   detectedAt: iso,
   resolvedAt: iso.nullable(),
@@ -155,7 +182,8 @@ const snapshotView = z.object({
       updatedAt: iso,
       stoppedAt: iso.nullable(),
       terminateCause: z.string().nullable(),
-      nasIp: z.string(),
+      /** Absent for customer-scope keys (router topology). */
+      nasIp: z.string().optional(),
       framedIp: z.string().nullable(),
       mac: z.string().nullable(),
     })
@@ -283,6 +311,46 @@ const tokenQuery = z.object({
     .regex(/^[\w-]+\.[\w-]+$/),
 });
 
+/** Integration lists page at most 100 (the internal routes allow 200). */
+const limit100 = { limit: z.coerce.number().int().min(1).max(100).default(50) };
+const searchQuery = subscriberListQuery
+  .pick({ q: true, status: true, planId: true, resellerId: true, connectionType: true, cursor: true })
+  .extend(limit100);
+const historyPage = historyQuery.extend(limit100);
+const invoicesQuery = invoiceListQuery
+  .pick({ status: true, type: true, from: true, to: true, cursor: true })
+  .extend(limit100);
+const paymentsQuery = paymentListQuery
+  .pick({ method: true, status: true, from: true, to: true, cursor: true })
+  .extend(limit100);
+const rechargesQuery = rechargeListQuery
+  .pick({ channel: true, status: true, from: true, to: true, cursor: true })
+  .extend(limit100);
+const invoiceParams = z.object({ id: objectId, invoiceId: objectId });
+/** nasIp / nasName are absent for customer-scope keys (see hideTopology). */
+const keySessionView = sessionView.partial({ nasIp: true, nasName: true });
+
+function stripTopology(v: unknown, router: boolean): unknown {
+  if (Array.isArray(v)) return v.map((x) => stripTopology(x, false));
+  if (v === null || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'nasIp' || k === 'nasName' || (router && k === 'ip')) continue;
+    out[k] = stripTopology(x, k === 'nas');
+  }
+  return out;
+}
+
+/**
+ * Owner decision (option A): customer-scope keys never see router topology: `nasIp` and `nasName` at any depth,
+ * and `ip` of a router object (`nas: {…}`, or the whole value when `router`). Staff keys see everything. The one
+ * place to change it.
+ */
+export function hideTopology<T>(ctx: AuthContext, value: T, router = false): T {
+  if (hasScope(ctx.integration!.scopes, 'staff')) return value;
+  return stripTopology(value, router) as T;
+}
+
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isoOrNull = (d: Date | null | undefined) => d?.toISOString() ?? null;
 
@@ -326,6 +394,10 @@ export class IntegrationsService {
     @Inject(Files) private readonly files: Files,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(IntegrationAuth) private readonly auth: IntegrationAuth,
+    @Inject(InvoicesService) private readonly invoices: InvoicesService,
+    @Inject(PaymentsService) private readonly pays: PaymentsService,
+    @Inject(RechargesService) private readonly recharges: RechargesService,
+    @Inject(PortalService) private readonly portal: PortalService,
   ) {
     this.links = new KycLinks(config.JWT_SIGNING_KEY);
   }
@@ -624,6 +696,101 @@ export class IntegrationsService {
     };
   }
 
+  // Per-customer routes: every one checks the customer first (other tenant or deleted = 404), then reuses the
+  // internal service with the key's tenant scope.
+
+  async search(ctx: AuthContext, q: z.output<typeof searchQuery>) {
+    const docs = await this.subs.listDocs(ctx, q);
+    const page = docs.slice(0, q.limit);
+    return {
+      items: await customerProfiles(this.mongo.db, page),
+      nextCursor: docs.length > q.limit ? page.at(-1)!._id.toHexString() : null,
+    };
+  }
+
+  async sessionsOf(ctx: AuthContext, id: ObjectId, q: z.output<typeof historyPage>) {
+    await this.subscriber(ctx, id);
+    const r = await this.sessions.history(ctx, id, q);
+    return { items: r.items.map((x) => hideTopology(ctx, x)), nextCursor: r.nextCursor };
+  }
+
+  async usage(ctx: AuthContext, id: ObjectId, q: z.output<typeof usageQuery>) {
+    await this.subscriber(ctx, id);
+    return this.sessions.usage(ctx, id, q);
+  }
+
+  async device(ctx: AuthContext, id: ObjectId) {
+    await this.subscriber(ctx, id);
+    return hideTopology(ctx, await this.sessions.device(ctx, id));
+  }
+
+  async authLog(ctx: AuthContext, id: ObjectId, q: z.output<typeof historyPage>) {
+    await this.subscriber(ctx, id);
+    return this.sessions.authLog(ctx, id, q);
+  }
+
+  /** The internal route's latest 50, in the list envelope (no older page: nextCursor is always null). */
+  async coaLog(ctx: AuthContext, id: ObjectId) {
+    await this.subscriber(ctx, id);
+    return { items: await this.subs.coaLog(ctx, id), nextCursor: null };
+  }
+
+  /** At most 100 plans (the portal's own cap), so a single page. */
+  async plans(ctx: AuthContext, id: ObjectId) {
+    const r = await this.portal.plansFor(await this.subscriber(ctx, id));
+    return { items: r.items, nextCursor: null };
+  }
+
+  async customerIncidents(ctx: AuthContext, id: ObjectId, q: z.output<typeof incidentsQuery>) {
+    const s = await this.subscriber(ctx, id);
+    return this.incidents(ctx, q, s._id);
+  }
+
+  async invoiceList(ctx: AuthContext, id: ObjectId, q: z.output<typeof invoicesQuery>) {
+    await this.subscriber(ctx, id);
+    return this.invoices.list(ctx, { ...q, subscriberId: id.toHexString() });
+  }
+
+  /** The invoice, only if it is this customer's (else 404, same as a missing one). */
+  private async invoiceOf(ctx: AuthContext, id: ObjectId, invoiceId: ObjectId) {
+    await this.subscriber(ctx, id);
+    const d = await this.invoices.find(ctx, invoiceId);
+    if (!d.subscriberId.equals(id)) throw notFound('Invoice');
+    return d;
+  }
+
+  async invoice(ctx: AuthContext, id: ObjectId, invoiceId: ObjectId) {
+    await this.invoiceOf(ctx, id, invoiceId);
+    return this.invoices.get(ctx, invoiceId);
+  }
+
+  async invoicePdf(ctx: AuthContext, id: ObjectId, invoiceId: ObjectId) {
+    return this.invoices.pdfOf(await this.invoiceOf(ctx, id, invoiceId));
+  }
+
+  async paymentList(ctx: AuthContext, id: ObjectId, q: z.output<typeof paymentsQuery>) {
+    await this.subscriber(ctx, id);
+    return this.pays.list(ctx, { ...q, subscriberId: id.toHexString() });
+  }
+
+  async rechargeList(ctx: AuthContext, id: ObjectId, q: z.output<typeof rechargesQuery>) {
+    await this.subscriber(ctx, id);
+    return this.recharges.list(ctx, { ...q, subscriberId: id.toHexString() });
+  }
+
+  // Actions (ops keys, named app user): the internal services unchanged, audited by the route.
+
+  async kick(ctx: AuthContext, id: ObjectId) {
+    await this.subs.kick(ctx, id);
+    return { ok: true as const };
+  }
+
+  /** The integration profile, not the panel's subscriber view (that one carries tags, notes, syncStatus). */
+  async macReset(ctx: AuthContext, id: ObjectId) {
+    await this.subs.resetMac(ctx, id);
+    return this.get(ctx, id);
+  }
+
   async nas(ctx: AuthContext, id: ObjectId) {
     const n = await this.scoped(ctx)
       .collection<NasDeviceDoc>('nas_devices')
@@ -633,8 +800,10 @@ export class IntegrationsService {
     return toNas(n, h);
   }
 
-  async incidents(ctx: AuthContext, q: z.output<typeof incidentsQuery>) {
+  /** `affected`: only outages that hit this customer. */
+  async incidents(ctx: AuthContext, q: z.output<typeof incidentsQuery>, affected?: ObjectId) {
     const f: Filter<IncidentDoc> = q.status === 'all' ? {} : { status: q.status };
+    if (affected) f.affected = affected;
     if (q.cursor) f._id = { $lt: new ObjectId(q.cursor) };
     const docs = await this.scoped(ctx)
       .collection<IncidentDoc>('incidents')
@@ -727,6 +896,12 @@ type Id = { id: ObjectId };
 const customer = { auth: 'integration', integration: { scope: 'customer' } } as const;
 const staff = { auth: 'integration', integration: { scope: 'staff' } } as const;
 const staffActor = { auth: 'integration', integration: { scope: 'staff', actor: true } } as const;
+/** Write routes: ops scope only, a named app user, their own per-key limit; server-to-server, so no CSRF. */
+const opsAction = {
+  auth: 'integration',
+  csrf: false,
+  integration: { scope: 'ops', actor: true, perMinute: ACTION_PER_MIN },
+} as const;
 const tags = ['integrations'];
 
 /** API for the ISP's own apps (Samadhan support first). Bearer server key; see docs/runbooks/integrations.md. */
@@ -774,8 +949,8 @@ export class IntegrationsController {
     params: idParams,
     response: snapshotView,
   })
-  snapshot(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.snapshot(ctx, p.id);
+  async snapshot(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.snapshot(ctx, p.id));
   }
 
   @Get('customers/:id/password')
@@ -822,6 +997,244 @@ export class IntegrationsController {
     return this.s.payments(ctx, p.id);
   }
 
+  @Get('customers')
+  @Endpoint({
+    auth: 'integration',
+    // Bulk-harvest guard: its own 30/min per key, and every call counts toward the bulk-access alert.
+    integration: { scope: 'staff', perMinute: SEARCH_PER_MIN, bulk: true },
+    // One DPDP access-log row per customer returned.
+    access: 'subscriber',
+    permission: 'subscribers.read',
+    summary:
+      'Find customers (name, username, phone or customer number prefix); same profile as customers/:id',
+    tags,
+    query: searchQuery,
+    response: page(profileView),
+  })
+  search(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof searchQuery>) {
+    return this.s.search(ctx, q);
+  }
+
+  @Get('customers/:id/sessions')
+  @Endpoint({
+    ...customer,
+    access: 'subscriber',
+    permission: 'sessions.read',
+    summary: 'Session history (default last 90 days); nasIp and nasName only for staff keys',
+    tags,
+    params: idParams,
+    query: historyPage,
+    response: page(keySessionView),
+  })
+  sessions(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof historyPage>) {
+    return this.s.sessionsOf(ctx, p.id, q);
+  }
+
+  @Get('customers/:id/usage')
+  @Endpoint({
+    ...customer,
+    access: 'subscriber',
+    permission: 'subscribers.read',
+    summary: 'Daily data usage (IST days, default last 31) and the current data-cap cycle',
+    tags,
+    params: idParams,
+    query: usageQuery,
+    response: usageView,
+  })
+  usage(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof usageQuery>) {
+    return this.s.usage(ctx, p.id, q);
+  }
+
+  @Get('customers/:id/device')
+  @Endpoint({
+    ...customer,
+    access: 'subscriber',
+    permission: 'subscribers.read',
+    summary: 'Customer device MAC last seen by RADIUS, and a newer login refused from another MAC',
+    tags,
+    params: idParams,
+    response: deviceView,
+  })
+  device(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.device(ctx, p.id);
+  }
+
+  @Get('customers/:id/plans')
+  @Endpoint({
+    ...customer,
+    access: 'subscriber',
+    permission: 'subscribers.read',
+    summary: 'Plans this customer can recharge with (price incl. GST); one page',
+    tags,
+    params: idParams,
+    response: page(planView),
+  })
+  plans(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.plans(ctx, p.id);
+  }
+
+  @Get('customers/:id/incidents')
+  @Endpoint({
+    ...customer,
+    access: 'subscriber',
+    permission: 'nas.read',
+    summary: 'Outages that affected this customer, newest first',
+    tags,
+    params: idParams,
+    query: incidentsQuery,
+    response: page(incidentView),
+  })
+  async customerIncidents(
+    @Ctx() ctx: AuthContext,
+    @Param() p: Id,
+    @Query() q: z.output<typeof incidentsQuery>,
+  ) {
+    return hideTopology(ctx, await this.s.customerIncidents(ctx, p.id, q));
+  }
+
+  @Get('customers/:id/auth-log')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'sessions.read',
+    summary: 'Login attempts with the reject reason (default last 90 days)',
+    tags,
+    params: idParams,
+    query: historyPage,
+    response: page(authView),
+  })
+  authLog(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof historyPage>) {
+    return this.s.authLog(ctx, p.id, q);
+  }
+
+  @Get('customers/:id/coa-log')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'subscribers.read',
+    summary: 'Recent CoA / disconnect results (latest 50; nextCursor always null)',
+    tags,
+    params: idParams,
+    response: page(coaLogView),
+  })
+  coaLog(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.coaLog(ctx, p.id);
+  }
+
+  @Get('customers/:id/invoices')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'billing.read',
+    summary: 'This customer’s invoices, newest first',
+    tags,
+    params: idParams,
+    query: invoicesQuery,
+    response: page(invoiceView),
+  })
+  invoices(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof invoicesQuery>) {
+    return this.s.invoiceList(ctx, p.id, q);
+  }
+
+  @Get('customers/:id/invoices/:invoiceId')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'billing.read',
+    summary: 'One invoice of this customer: lines, tax split, seller/buyer, credit note',
+    tags,
+    params: invoiceParams,
+    response: invoiceDetailView,
+  })
+  invoice(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId; invoiceId: ObjectId }) {
+    return this.s.invoice(ctx, p.id, p.invoiceId);
+  }
+
+  @Get('customers/:id/invoices/:invoiceId/pdf')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'billing.read',
+    summary: 'One invoice of this customer as PDF (application/pdf)',
+    tags,
+    params: invoiceParams,
+  })
+  async invoicePdf(
+    @Ctx() ctx: AuthContext,
+    @Param() p: { id: ObjectId; invoiceId: ObjectId },
+    @Res() reply: FastifyReply,
+  ) {
+    const { name, data } = await this.s.invoicePdf(ctx, p.id, p.invoiceId);
+    void reply
+      .header('content-type', 'application/pdf')
+      .header('content-disposition', `inline; filename="${name}"`)
+      .header('cache-control', 'private, no-store')
+      .send(data);
+  }
+
+  @Get('customers/:id/payments-list')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'billing.read',
+    summary: 'This customer’s payments, newest first (paged; customers/:id/payments is the short bundle)',
+    tags,
+    params: idParams,
+    query: paymentsQuery,
+    response: page(paymentView),
+  })
+  paymentList(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof paymentsQuery>) {
+    return this.s.paymentList(ctx, p.id, q);
+  }
+
+  @Get('customers/:id/recharges')
+  @Endpoint({
+    ...staff,
+    access: 'subscriber',
+    permission: 'billing.read',
+    summary: 'This customer’s recharges, newest first',
+    tags,
+    params: idParams,
+    query: rechargesQuery,
+    response: page(rechargeView),
+  })
+  rechargeList(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof rechargesQuery>) {
+    return this.s.rechargeList(ctx, p.id, q);
+  }
+
+  @Post('customers/:id/kick')
+  @HttpCode(200)
+  @Endpoint({
+    ...opsAction,
+    access: 'subscriber',
+    permission: 'subscribers.kick',
+    summary: 'Disconnect the live session (ops key + X-Actor-Id/X-Actor-Name; audited; 30 a minute per key)',
+    tags,
+    audit: 'subscriber.kick',
+    params: idParams,
+    response: okResponse,
+  })
+  kick(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.kick(ctx, p.id);
+  }
+
+  @Post('customers/:id/mac-reset')
+  @HttpCode(200)
+  @Endpoint({
+    ...opsAction,
+    access: 'subscriber',
+    permission: 'subscribers.write',
+    summary:
+      'Reset MAC ID: clear the MAC binding and bind to the next device that logs in (ops key + actor; audited; 30 a minute per key). Returns the customer profile',
+    tags,
+    audit: 'subscriber.mac_reset',
+    params: idParams,
+    response: profileView,
+  })
+  macReset(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.macReset(ctx, p.id);
+  }
+
   @Get('nas/:id/status')
   @Endpoint({
     ...customer,
@@ -831,8 +1244,8 @@ export class IntegrationsController {
     params: idParams,
     response: nasView,
   })
-  nas(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.nas(ctx, p.id);
+  async nas(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.nas(ctx, p.id), true);
   }
 
   @Get('incidents')
@@ -844,8 +1257,8 @@ export class IntegrationsController {
     query: incidentsQuery,
     response: z.object({ items: z.array(incidentView), nextCursor: z.string().nullable() }),
   })
-  incidents(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof incidentsQuery>) {
-    return this.s.incidents(ctx, q);
+  async incidents(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof incidentsQuery>) {
+    return hideTopology(ctx, await this.s.incidents(ctx, q));
   }
 
   @Get('incidents/:id')
@@ -857,8 +1270,8 @@ export class IntegrationsController {
     params: idParams,
     response: incidentDetail,
   })
-  incident(@Ctx() ctx: AuthContext, @Param() p: Id) {
-    return this.s.incident(ctx, p.id);
+  async incident(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return hideTopology(ctx, await this.s.incident(ctx, p.id));
   }
 
   @Get('resellers/:id')
