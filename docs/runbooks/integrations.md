@@ -54,6 +54,7 @@ Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …
 | Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
 | Router secrets in the reseller app API | `integration-setting --tenant <slug> --reseller-nas-secret on\|off` (at once) |
 | Key's own rate limit | `integration-limits --id <id> --rps <n> --burst <n>`, or `--default` to go back to the env defaults; applies within 30 s |
+| Key's own money cap | `integration-limits --id <id> --money-cap-paise <n>` (or `default`); applies within 30 s |
 | Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
 
 Every command is written to the audit log (`integration.*`, actor `cli`).
@@ -188,6 +189,28 @@ Left out on purpose: tickets (Samadhan owns them); panel users' sign-in password
 
 Stop a key at once: `integration-disable --id <id>`; it is refused within 30 s (the API caches a key for 30 s).
 
+Money and high-impact controls (every app key, reseller routes and the rest):
+
+- **Money cap**: an app key may move at most `INTEGRATION_MONEY_CAP_PAISE_PER_HOUR` (50,000,000 = Rs 5,00,000) an
+  hour, or its own `--money-cap-paise`: transfers, recharges, cash entries, refunds, credit notes and approved
+  top-ups together. Each amount is read from what the service did (the transfer, recharge, payment or credit note it
+  recorded), after the call succeeded; a failed call and a replay count nothing. Once the hour's total reaches the
+  cap, every further money call is 429 `MONEY_CAP_EXCEEDED` with `Retry-After` until the hour ends; the first
+  refusal of the hour is audited `integration.money_capped` and `IntegrationKeyMoneyCap` (critical) alerts. A call
+  can take the total past the cap by its own amount (the amount is known only after it ran).
+- **High-impact alert**: every call of these counts per key in 10 minutes: money POSTs (above, plus payment links
+  and top-up requests and decisions), users add and edit, reseller suspend, activate, move and delete, wallet
+  settings (unfreeze), router delete, router setup push, KYC file view, router secret, auto-add command. Past
+  `INTEGRATION_HIGH_IMPACT_MAX` (30): `IntegrationKeyHighImpact` (critical, at most hourly per key) with the key
+  name, its scopes, the count and the window; never a customer.
+- **Top-ups**: an app user who asked for a top-up (as the child reseller) cannot approve or reject it (as the
+  parent), even with the same key: 403. Another app user of the parent decides it.
+
+What app keys leave in records: services stamp who did it (`createdBy`, `updatedBy`, `actor`, `decidedBy`,
+`requestedBy`) with the key id, as they would with a user id; the audit log has the app user (`<key>:<actor>`). A
+top-up request made through an app records the app user. User edits made through an app have no "own account"
+(an app is never a panel user), so the app can change any branch user's roles and status that the reseller could.
+
 ## Limits, audit and alerts (every key)
 
 | What | Limit / record |
@@ -201,6 +224,8 @@ Stop a key at once: `integration-disable --id <id>`; it is refused within 30 s (
 | Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
 | New address | Each key keeps the 50 addresses it was used from most recently (`seen`); IPv6 counts by /64 (`2001:db8:1:2::/64`), so one host rotating inside its /64 is one address. A new one is audited `integration.new_address` (at most 10 entries per key per hour) and alerts (`IntegrationKeyNewAddress`, warning) |
 | Bulk | More than 20 sensitive calls (password, KYC, KYC file opens) by one key in 10 minutes alerts (`IntegrationKeyBulkSensitive`, critical). Customer searches count apart: more than 20 in 10 minutes alerts `IntegrationKeyBulkSearch` (critical) |
+| High impact | More than `INTEGRATION_HIGH_IMPACT_MAX` (30) high-impact calls by one key in 10 minutes alerts `IntegrationKeyHighImpact` (critical); see "Money and high-impact controls" |
+| Money | `INTEGRATION_MONEY_CAP_PAISE_PER_HOUR` (Rs 5,00,000) per key per hour; over it 429 `MONEY_CAP_EXCEEDED`, audited `integration.money_capped`, `IntegrationKeyMoneyCap` (critical) |
 
 The all-calls, per-customer, per-route (search, actions) and verify-per-key limits are kept in the API process's
 memory: no database write per call. **They are per API replica**: with N API containers behind Caddy a client can

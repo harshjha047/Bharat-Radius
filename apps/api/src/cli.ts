@@ -31,11 +31,13 @@ import {
   listIntegrationClients,
   parseEventTypes,
   parseExpiry,
+  parseMoneyCap,
   parseRateLimit,
   parseIpAllow,
   parseScopes,
   rotateIntegrationKey,
   setIntegrationRateLimit,
+  setMoneyCap,
   setIntegrationSetting,
   setIntegrationStatus,
   setIntegrationWebhook,
@@ -69,7 +71,8 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
   integration-rotate  --id <id>          new key; the old one stops working within 30 s
-  integration-limits  --id <id> (--rps <n> --burst <n> | --default)   the key's own limit, applied within 30 s
+  integration-limits  --id <id> [--rps <n> --burst <n> | --default] [--money-cap-paise <n|default>]
+                      the key's own call limit and money per hour, applied within 30 s
   integration-setting --tenant <slug> [--reseller-nas-secret <on|off>] [--reseller-kyc-files <on|off>]
                       reseller app API: router secrets, KYC files (applies at once)
   integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
@@ -137,6 +140,7 @@ async function main() {
         'burst',
         'reseller-nas-secret',
         'reseller-kyc-files',
+        'money-cap-paise',
         'types',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
@@ -430,6 +434,7 @@ async function main() {
                 : 'any address',
               c.expiresAt ? `expires ${c.expiresAt.toISOString()}` : 'no expiry',
               c.rateLimit ? `${c.rateLimit.perSecond}/s burst ${c.rateLimit.burst}` : 'default limit',
+              c.moneyCapPaisePerHour ? `money ${c.moneyCapPaisePerHour} paise/h` : 'default money cap',
               c.webhook?.url ?? '-',
               c.lastUsedAt?.toISOString() ?? 'never used',
             ].join('\t'),
@@ -442,12 +447,25 @@ async function main() {
         return;
       }
       if (cmd === 'integration-limits') {
-        const r = flags.has('--default') ? null : parseRateLimit(v.rps, v.burst);
-        if (r === undefined) throw new Error('give --rps <n> --burst <n>, or --default');
-        await setIntegrationRateLimit(db, v.id!, r);
-        console.log(
-          r ? `limit ${r.perSecond}/s, burst ${r.burst} (within 30 s)` : 'default limit (within 30 s)',
-        );
+        const cap = v['money-cap-paise'];
+        const rate = flags.has('--default') ? null : parseRateLimit(v.rps, v.burst);
+        if (rate === undefined && cap === undefined)
+          throw new Error('give --rps <n> --burst <n>, --default, and/or --money-cap-paise <n|default>');
+        if (rate !== undefined) {
+          await setIntegrationRateLimit(db, v.id!, rate);
+          console.log(
+            rate
+              ? `limit ${rate.perSecond}/s, burst ${rate.burst} (within 30 s)`
+              : 'default limit (within 30 s)',
+          );
+        }
+        if (cap !== undefined) {
+          const paise = parseMoneyCap(cap);
+          await setMoneyCap(db, v.id!, paise);
+          console.log(
+            paise ? `money cap ${paise} paise an hour (within 30 s)` : 'default money cap (within 30 s)',
+          );
+        }
         return;
       }
       if (cmd === 'integration-webhook') {

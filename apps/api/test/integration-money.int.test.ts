@@ -9,11 +9,13 @@ import type { AuditLogDoc, WalletDoc } from '@isp/db-mongo';
 import { RESELLER_PERMISSIONS } from '@isp/shared';
 import { API_PREFIX } from '../src/app.js';
 import { listRoutes } from '../src/http/openapi.js';
-import { createIntegrationClient, setIntegrationSetting } from '../src/integrations/clients.js';
+import { createIntegrationClient, setIntegrationSetting, setMoneyCap } from '../src/integrations/clients.js';
+import { createLogger } from '../src/logger.js';
 import { MIRRORS, mirrorPath, panelRoute } from '../src/integrations/reseller-mirror.js';
 import { Files } from '../src/storage/storage.js';
 import {
   HOST,
+  seedNas,
   roleId,
   seedTenant,
   seedUser,
@@ -40,6 +42,7 @@ let customerKey: string;
 let bravoCustomer: string;
 let bravoReseller: string;
 let bravoR: ObjectId;
+const logs: string[] = [];
 const base = '/api/v1/integrations/reseller';
 const cust = '/api/v1/integrations/customers';
 let n = 0;
@@ -93,7 +96,12 @@ beforeAll(async () => {
   await new Promise<void>((r) => gw.listen(0, '127.0.0.1', r));
   process.env.RAZORPAY_API_URL = `http://127.0.0.1:${(gw.address() as AddressInfo).port}`;
   dir = mkdtempSync(join(tmpdir(), 'isp-money-'));
-  h = await startHarness({ FILES_DIR: dir });
+  // The production logger (with its redaction), every level, into memory: the secret test reads it.
+  const sink = { write: (s: string) => void logs.push(s) };
+  h = await startHarness(
+    { FILES_DIR: dir, RADIUS_PUBLIC_HOST: '198.51.100.20', ROUTER_API_SOURCE_IPS: '198.51.100.20' },
+    createLogger({ LOG_LEVEL: 'trace', APP_VERSION: 'test' }, sink),
+  );
   alpha = await seedTenant(h.db, 'monalpha', 'new.example.test');
   bravo = await seedTenant(h.db, 'monbravo');
   admin = await signIn(
@@ -324,11 +332,20 @@ describe('money routes', () => {
     );
     expect([200, 201], JSON.stringify(r.body)).toContain(r.status);
     const before = (await wallet(id.r1b)).balancePaise;
-    const ap = await call(
+    // The app user who asked cannot decide it, even naming the parent (one key, two X-Reseller-Id).
+    const self = await call(
       resellerKey.key,
       'POST',
       `${base}/wallets/topup-requests/${r.body.id}/approve`,
       { ...H(id.r1a), ...K() },
+      {},
+    );
+    expect(self.status).toBe(403);
+    const ap = await call(
+      resellerKey.key,
+      'POST',
+      `${base}/wallets/topup-requests/${r.body.id}/approve`,
+      { ...H(id.r1a), 'x-actor-id': 'parent-owner', ...K() },
       {},
     );
     expect(ap.status, JSON.stringify(ap.body)).toBe(200);
@@ -453,5 +470,159 @@ describe('panel parity', () => {
     ).toBe(404);
     const u = await call(resellerKey.key, 'GET', `${base}/users`, H(id.r1a));
     expect(u.status, JSON.stringify(u.body)).toBe(200);
+  });
+});
+
+describe('money cap per key per hour (Phase D)', () => {
+  it('counts what moved (from the result), refuses past the cap: 429, audited once, alerted; replays are free', async () => {
+    const k = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: alpha,
+      name: 'Capped app',
+      scopes: ['reseller'],
+      ipAllow: [],
+    });
+    const kid = k.client._id.toHexString();
+    await setMoneyCap(h.db, kid, 1500 * RS);
+    const to = (await wallet(id.r1a))._id.toHexString();
+    const send = (key: Record<string, string>) =>
+      call(
+        k.key,
+        'POST',
+        `${base}/wallets/transfer`,
+        { ...H(id.r1), ...key },
+        { toWalletId: to, amountPaise: 1000 * RS },
+      );
+    const counter = async () =>
+      (await h.db.collection('rate_limits').findOne({ _id: `integration:money:${kid}` as never }))?.count ??
+      0;
+    const first = K();
+    expect((await send(first)).status).toBe(200);
+    expect(await counter()).toBe(1000 * RS);
+    expect((await send(K())).status).toBe(200); // 1000 < 1500: allowed, now 2000
+    expect(await counter()).toBe(2000 * RS);
+    const over = await send(K());
+    expect(over.status).toBe(429);
+    expect(over.body.error.code).toBe('MONEY_CAP_EXCEEDED');
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    expect((await send(K())).status).toBe(429);
+    const replay = await send(first);
+    expect(replay.status).toBe(200);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    expect(await counter()).toBe(2000 * RS);
+    expect(
+      await h.db
+        .collection<AuditLogDoc>('audit_logs')
+        .countDocuments({ action: 'integration.money_capped', 'entity.id': kid }),
+    ).toBe(1);
+    const doc = await h.db.collection('integration_clients').findOne({ _id: k.client._id });
+    expect(doc?.alerts?.money_cap).toBeInstanceOf(Date);
+    expect(doc?.alertDetail?.money_cap).toEqual({
+      totalPaise: 2000 * RS,
+      capPaise: 1500 * RS,
+      windowSecs: 3600,
+    });
+  });
+
+  it('a call that fails moves nothing and counts nothing', async () => {
+    const k = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: alpha,
+      name: 'Failing app',
+      scopes: ['reseller'],
+      ipAllow: [],
+    });
+    const to = (await wallet(id.r1b))._id.toHexString();
+    const r = await call(
+      k.key,
+      'POST',
+      `${base}/wallets/transfer`,
+      { ...H(id.r1a), ...K() },
+      { toWalletId: to, amountPaise: 10_000_000 * RS },
+    );
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(
+      await h.db.collection('rate_limits').findOne({ _id: `integration:money:${k.client._id}` as never }),
+    ).toBeNull();
+  });
+});
+
+describe('high-impact alert (Phase D)', () => {
+  it('past INTEGRATION_HIGH_IMPACT_MAX in 10 minutes: alert with calls and window; other routes do not count', async () => {
+    const k = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: alpha,
+      name: 'Busy admin app',
+      scopes: ['reseller'],
+      ipAllow: [],
+    });
+    const kid = k.client._id.toHexString();
+    await h.db.collection('rate_limits').insertOne({
+      _id: `integration:high-impact:${kid}` as never,
+      count: 30,
+      expiresAt: new Date(Date.now() + 600_000),
+    });
+    await call(k.key, 'GET', `${base}/resellers/${id.r1}/router-enroll`, H(id.r1));
+    const alert = await h.db
+      .collection<AuditLogDoc>('audit_logs')
+      .findOne({ action: 'integration.alert', 'entity.id': kid, 'after.kind': 'high_impact' });
+    expect(alert?.after).toMatchObject({ kind: 'high_impact', calls: 31, windowSecs: 600 });
+    expect(JSON.stringify(alert?.after)).not.toContain(id.c1);
+    const doc = await h.db.collection('integration_clients').findOne({ _id: k.client._id });
+    expect(doc?.alertDetail?.high_impact).toEqual({ calls: 31, windowSecs: 600 });
+    await call(k.key, 'GET', `${base}/plans`, H(id.r1));
+    expect(
+      (await h.db.collection('rate_limits').findOne({ _id: `integration:high-impact:${kid}` as never }))
+        ?.count,
+    ).toBe(31);
+  });
+});
+
+describe('secrets never stored or logged (Phase D)', () => {
+  it('router setup push, router API login, PPPoE password and new user password: in no log or store', async () => {
+    const nas = await seedNas(h, alpha, '127.0.0.31');
+    await h.db
+      .collection('nas_devices')
+      .updateOne({ _id: nas }, { $set: { resellerId: new ObjectId(id.r1), ancestors: [] } });
+    const S = {
+      push: 'Push-Secret-Pw-7781',
+      api: 'Api-Secret-Pw-8842',
+      pppoe: 'Pppoe-Secret-9913',
+      user: 'Field-Agent-Secret-4421',
+    };
+    const push = await call(resellerKey.key, 'POST', `${base}/nas/${nas}/setup/push`, H(id.r1), {
+      username: 'admin',
+      password: S.push,
+      port: 1,
+    });
+    const api = await call(resellerKey.key, 'PUT', `${base}/nas/${nas}/api`, H(id.r1), {
+      enabled: true,
+      host: '127.0.0.31',
+      port: 1,
+      username: 'api',
+      password: S.api,
+    });
+    const pppoe = await call(resellerKey.key, 'POST', `${base}/customers/${id.c1}/password`, H(id.r1a), {
+      pppoePassword: S.pppoe,
+    });
+    expect(pppoe.status, JSON.stringify(pppoe.body)).toBe(200);
+    const user = await call(resellerKey.key, 'POST', `${base}/users`, H(id.r1a), {
+      name: 'Field Agent',
+      phone: '9876533333',
+      password: S.user,
+      roleIds: [String(await roleId(h.db, 'Reseller Owner'))],
+    });
+    // Each reached its handler: the push tried the router with the password (nothing listens there), the API
+    // login and the user were saved.
+    expect(push.status, JSON.stringify(push.body)).toBe(424);
+    expect(api.status, JSON.stringify(api.body)).toBe(200);
+    expect(api.body.hasPassword).toBe(true);
+    expect(user.status, JSON.stringify(user.body)).toBe(201);
+    await new Promise((r) => setTimeout(r, 300)); // access-log writes are fire-and-forget
+    const stores = await Promise.all(
+      ['audit_logs', 'access_logs', 'integration_idempotency'].map((c) =>
+        h.db.collection(c).find({}).toArray(),
+      ),
+    );
+    const text = JSON.stringify(stores) + logs.join('');
+    expect(logs.length).toBeGreaterThan(0);
+    for (const [what, secret] of Object.entries(S)) expect(text.includes(secret), what).toBe(false);
   });
 });

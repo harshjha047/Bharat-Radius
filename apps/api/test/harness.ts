@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { ObjectId, type Db, type MongoClient } from 'mongodb';
-import { pino } from 'pino';
+import { pino, type Logger as PinoLogger } from 'pino';
 import { connectMongo, migrate, type RoleDoc, type TenantDoc, type UserDoc } from '@isp/db-mongo';
 import { FieldCrypto, base32Decode, base32Encode, hotp, totpStep } from '@isp/shared';
 import { createApp } from '../src/app.js';
@@ -22,7 +22,8 @@ export interface Harness {
 }
 
 /** Fresh database per test file; dropped on close. */
-export async function startHarness(over: Record<string, string> = {}): Promise<Harness> {
+/** `logger`: the app's logger (default silent); a test that reads application logs passes its own. */
+export async function startHarness(over: Record<string, string> = {}, logger?: PinoLogger): Promise<Harness> {
   const base = process.env.MONGO_URL;
   if (!base) throw new Error('MONGO_URL is required for integration tests');
   const url = new URL(base);
@@ -43,7 +44,7 @@ export async function startHarness(over: Record<string, string> = {}): Promise<H
   });
   const { client, db } = await connectMongo(config.MONGO_URL, 5);
   await migrate(db);
-  const app = await createApp(config, pino({ level: 'silent' }));
+  const app = await createApp(config, logger ?? pino({ level: 'silent' }));
   return {
     app,
     db,

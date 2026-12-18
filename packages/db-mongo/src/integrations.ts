@@ -16,9 +16,16 @@ export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops', 'reseller'] as co
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 /**
  * new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls;
- * bulk_search: many customer searches (counted apart from bulk_sensitive).
+ * bulk_search: many customer searches (counted apart from bulk_sensitive); high_impact: many money, user, reseller,
+ * router or secret actions; money_cap: the key's money per hour ran out.
  */
-export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive', 'bulk_search'] as const;
+export const INTEGRATION_ALERT_KINDS = [
+  'new_address',
+  'bulk_sensitive',
+  'bulk_search',
+  'high_impact',
+  'money_cap',
+] as const;
 export type IntegrationAlertKind = (typeof INTEGRATION_ALERT_KINDS)[number];
 
 export interface IntegrationClientDoc {
@@ -39,10 +46,14 @@ export interface IntegrationClientDoc {
   expiresAt?: Date;
   /** This key's own all-routes limit (token bucket); absent = INTEGRATION_KEY_RPS / INTEGRATION_KEY_BURST. */
   rateLimit?: { perSecond: number; burst: number };
+  /** Money this key may move per hour (paise); absent = INTEGRATION_MONEY_CAP_PAISE_PER_HOUR. */
+  moneyCapPaisePerHour?: number;
   /** Addresses the key was used from: the 50 most recently used. A new one is audited and alerted. */
   seen?: { ip: string; firstAt: Date; lastAt: Date }[];
   /** When each alert last fired for this key (at most once an hour each); the workers export them to Prometheus. */
   alerts?: Partial<Record<IntegrationAlertKind, Date>>;
+  /** What the last alert of each kind counted (shown in the alert text): calls or paise, and the window. */
+  alertDetail?: Partial<Record<IntegrationAlertKind, Record<string, number>>>;
   webhook?: {
     url: string;
     /** HMAC-SHA256 signing secret (AAD `integration.webhook:<clientId>`). */

@@ -17555,7 +17555,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "read",
-          "sensitive": true
+          "sensitive": true,
+          "highImpact": true
         },
         "parameters": [
           {
@@ -19510,7 +19511,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -19590,7 +19592,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "read",
-          "sensitive": true
+          "sensitive": true,
+          "highImpact": true
         },
         "parameters": [
           {
@@ -21832,7 +21835,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -41450,7 +41454,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "credit_note"
         },
         "parameters": [
           {
@@ -42147,7 +42153,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "cash"
         },
         "requestBody": {
           "required": true,
@@ -42329,7 +42337,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true
         },
         "requestBody": {
           "required": true,
@@ -42896,7 +42905,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "recharge"
         },
         "requestBody": {
           "required": true,
@@ -43727,7 +43738,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "refund"
         },
         "parameters": [
           {
@@ -44607,7 +44620,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -45129,7 +45143,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "transfer"
         },
         "requestBody": {
           "required": true,
@@ -45968,7 +45984,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true
         },
         "requestBody": {
           "required": true,
@@ -46147,7 +46164,9 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true,
+          "money": "topup_approve"
         },
         "parameters": [
           {
@@ -46328,7 +46347,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true
         },
         "parameters": [
           {
@@ -46506,7 +46526,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "write",
-          "idempotent": true
+          "idempotent": true,
+          "highImpact": true
         },
         "parameters": [
           {
@@ -47843,7 +47864,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -48118,7 +48140,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -48375,7 +48398,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -49040,7 +49064,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "requestBody": {
           "required": true,
@@ -49358,7 +49383,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -53150,7 +53176,8 @@
         "x-integration": {
           "scope": "reseller",
           "actor": true,
-          "reseller": "write"
+          "reseller": "write",
+          "highImpact": true
         },
         "parameters": [
           {
@@ -54383,7 +54410,8 @@
           "scope": "reseller",
           "actor": true,
           "reseller": "read",
-          "sensitive": true
+          "sensitive": true,
+          "highImpact": true
         },
         "parameters": [
           {

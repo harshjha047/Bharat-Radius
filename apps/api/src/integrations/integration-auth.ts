@@ -95,6 +95,10 @@ const LIMITER_IDLE_MS = 300_000;
 /** The customer is the :id of a customers/:id route only (never X-Actor-Id). */
 const CUSTOMER_ROUTE = /\/customers\/:id(\/|$)/;
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
+/** High-impact calls are counted per key in this window (alert past INTEGRATION_HIGH_IMPACT_MAX). */
+export const HIGH_IMPACT_WINDOW_SECS = 600;
+/** The money cap's window. */
+export const MONEY_WINDOW_SECS = 3600;
 
 interface Cached {
   at: number;
@@ -227,10 +231,12 @@ export class IntegrationAuth {
     doc: IntegrationClientDoc,
     kind: IntegrationAlertKind,
     req: FastifyRequest,
-    after = {},
+    after: Record<string, unknown> = {},
   ) {
     const now = new Date();
     const field = `alerts.${kind}`;
+    // The numbers the alert text shows (calls or paise, window); never a customer or an address.
+    const detail = Object.fromEntries(Object.entries(after).filter(([, v]) => typeof v === 'number'));
     const r = await this.col.updateOne(
       {
         _id: doc._id,
@@ -239,7 +245,7 @@ export class IntegrationAuth {
           { [field]: { $lt: new Date(now.getTime() - ALERT_EVERY_MS) } },
         ],
       },
-      { $set: { [field]: now } },
+      { $set: { [field]: now, ...(Object.keys(detail).length ? { [`alertDetail.${kind}`]: detail } : {}) } },
     );
     if (!r.modifiedCount) return;
     req.log.warn({ integration: doc._id.toHexString(), kind }, 'integration key alert');
@@ -407,6 +413,7 @@ export class IntegrationAuth {
       (opts.permission !== undefined && SENSITIVE.has(opts.permission));
     await this.admit(c.doc, req, sensitive, need);
     if (opts.integration) await this.routeLimits(c.doc, req, opts.integration);
+    if (opts.integration?.highImpact) await this.countHighImpact(c.doc, req);
     const reseller = opts.integration?.reseller
       ? this.resellerHeader(c.doc, req, opts.integration)
       : undefined;
@@ -426,9 +433,59 @@ export class IntegrationAuth {
         client: c.doc.name,
         scopes,
         ...(actor ? { actor } : {}),
+        moneyCapPaise: c.doc.moneyCapPaisePerHour ?? this.config.INTEGRATION_MONEY_CAP_PAISE_PER_HOUR,
       },
     };
     return opts.integration?.reseller ? this.resellerContext(base, reseller) : base;
+  }
+
+  /** Every high-impact call (money, users, resellers, router setup, secrets) counts; past the max, an alert. */
+  private async countHighImpact(doc: IntegrationClientDoc, req: FastifyRequest) {
+    const r = await this.limiter.hit(
+      `integration:high-impact:${doc._id.toHexString()}`,
+      HIGH_IMPACT_WINDOW_SECS,
+    );
+    if (r.count > this.config.INTEGRATION_HIGH_IMPACT_MAX)
+      await this.alert(doc, 'high_impact', req, { calls: r.count, windowSecs: HIGH_IMPACT_WINDOW_SECS });
+  }
+
+  /**
+   * Before a money call: once the key moved its cap this hour, 429 MONEY_CAP_EXCEEDED (the first refusal of the
+   * hour audited integration.money_capped; the money_cap alert at most hourly).
+   */
+  async moneyBefore(ctx: AuthContext, req: FastifyRequest, scope: string): Promise<void> {
+    const id = ctx.integration!.clientId.toHexString();
+    const cap = ctx.integration!.moneyCapPaise;
+    const used = await this.limiter.peek(`integration:money:${id}`);
+    if (used.count < cap) return;
+    const doc = await this.col.findOne({ _id: ctx.integration!.clientId });
+    if (doc) {
+      if ((await this.limiter.hit(`integration:money-capped:${id}`, MONEY_WINDOW_SECS)).count === 1)
+        await this.note(doc, req, 'integration.money_capped', { totalPaise: used.count, capPaise: cap });
+      await this.alert(doc, 'money_cap', req, {
+        totalPaise: used.count,
+        capPaise: cap,
+        windowSecs: MONEY_WINDOW_SECS,
+      });
+    }
+    countRateLimited(scope, 'money_cap');
+    throw new AppError(
+      429,
+      'MONEY_CAP_EXCEEDED',
+      'This app key has moved as much money as it may this hour',
+      { retryAfterSecs: used.retryAfterSecs, capPaise: cap },
+      { 'retry-after': String(used.retryAfterSecs) },
+    );
+  }
+
+  /** After a money call succeeded: its amount (from the service's result) counts toward the hour. */
+  async moneyAfter(ctx: AuthContext, amountPaise: number): Promise<void> {
+    if (amountPaise > 0)
+      await this.limiter.hit(
+        `integration:money:${ctx.integration!.clientId.toHexString()}`,
+        MONEY_WINDOW_SECS,
+        amountPaise,
+      );
   }
 
   /**

@@ -234,6 +234,27 @@ export async function setIntegrationStatus(db: Db, id: string, status: 'active' 
   await audit(db, c, status === 'active' ? 'integration.enable' : 'integration.disable', {});
 }
 
+/** --money-cap-paise: a whole number of paise from 1, or `default` (null). */
+export function parseMoneyCap(raw: string): number | null {
+  if (raw.trim() === 'default') return null;
+  if (!/^[1-9]\d{0,12}$/.test(raw.trim()))
+    throw new Error('--money-cap-paise must be whole paise from 1, or default');
+  return Number(raw.trim());
+}
+
+/** The key's money per hour (paise); null = INTEGRATION_MONEY_CAP_PAISE_PER_HOUR. Applies within 30 s. Audited. */
+export async function setMoneyCap(db: Db, id: string, paise: number | null) {
+  const c = await load(db, id);
+  const set = { updatedAt: new Date(), updatedBy: 'cli' };
+  await integrationClients(db).updateOne(
+    { _id: c._id },
+    paise
+      ? { $set: { ...set, moneyCapPaisePerHour: paise } }
+      : { $set: set, $unset: { moneyCapPaisePerHour: '' } },
+  );
+  await audit(db, c, 'integration.money_cap', { moneyCapPaisePerHour: paise });
+}
+
 /** The key's own rate limit; null = back to INTEGRATION_KEY_RPS / _BURST. Applies within 30 s (key cache). */
 export async function setIntegrationRateLimit(
   db: Db,

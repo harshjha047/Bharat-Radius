@@ -46,6 +46,10 @@ export interface EndpointOptions {
     sensitive?: boolean;
     /** Idempotency-Key required; the answer is kept and replayed (IdempotencyInterceptor). */
     idempotent?: boolean;
+    /** Counted toward the key's high-impact alert (INTEGRATION_HIGH_IMPACT_MAX in 10 minutes). */
+    highImpact?: boolean;
+    /** Moves money: counted against the key's money cap per hour, the amount read from the result. */
+    money?: MoneyKind;
   };
   /** Origin + CSRF checks for unsafe methods. Off only for server-to-server routes (webhooks). */
   csrf?: boolean;
@@ -54,6 +58,9 @@ export interface EndpointOptions {
   params?: ZodType;
   response?: ZodType;
 }
+
+/** Which service result a money route returns, so its amount can be read (integrations/money-cap.ts). */
+export type MoneyKind = 'transfer' | 'recharge' | 'refund' | 'cash' | 'credit_note' | 'topup_approve';
 
 export const ENDPOINT = 'isp:endpoint';
 

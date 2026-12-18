@@ -1422,6 +1422,42 @@ const integrationResellerScope: Migration = {
   },
 };
 
+/** integration_clients.webhook as of migration 031 (event-type filter). */
+const webhookV031 = {
+  bsonType: 'object',
+  required: ['url', 'secret'],
+  properties: {
+    url: str,
+    secret: encrypted,
+    cursor: oid,
+    // The event types as of this migration (a later type needs a later migration).
+    types: {
+      bsonType: 'array',
+      items: {
+        enum: [
+          'subscriber.updated',
+          'subscriber.status_changed',
+          'subscriber.phone_changed',
+          'subscriber.deleted',
+          'payment.captured',
+          'recharge.completed',
+          'nas.down',
+          'nas.up',
+          'incident.opened',
+          'incident.resolved',
+          'auth.reject_burst',
+          'customer.expiring',
+          'wallet.low_balance',
+          'wallet.frozen',
+          'topup_request.created',
+          'topup_request.decided',
+          'reseller.suspended',
+        ],
+      },
+    },
+  },
+};
+
 /**
  * Reseller app API money routes and new events: idempotency records (TTL), top-up sweeps by time, the webhook
  * event-type filter (validator). No existing document changes.
@@ -1440,40 +1476,37 @@ const integrationMoneyEvents: Migration = {
       'integration_clients',
       integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], {
         ...keyLimits,
-        webhook: {
+        webhook: webhookV031,
+      }),
+    );
+  },
+};
+
+/**
+ * App-key money controls: a per-key money cap per hour, the high_impact and money_cap alerts and what they counted
+ * (alert text). Validator only; no document changes.
+ */
+const integrationMoneyControls: Migration = {
+  id: '032_integration_money_controls',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], {
+        ...keyLimits,
+        webhook: webhookV031,
+        moneyCapPaisePerHour: { bsonType: ['int', 'long', 'double'], minimum: 1 },
+        alerts: {
           bsonType: 'object',
-          required: ['url', 'secret'],
           properties: {
-            url: str,
-            secret: encrypted,
-            cursor: oid,
-            // The event types as of this migration (a later type needs a later migration).
-            types: {
-              bsonType: 'array',
-              items: {
-                enum: [
-                  'subscriber.updated',
-                  'subscriber.status_changed',
-                  'subscriber.phone_changed',
-                  'subscriber.deleted',
-                  'payment.captured',
-                  'recharge.completed',
-                  'nas.down',
-                  'nas.up',
-                  'incident.opened',
-                  'incident.resolved',
-                  'auth.reject_burst',
-                  'customer.expiring',
-                  'wallet.low_balance',
-                  'wallet.frozen',
-                  'topup_request.created',
-                  'topup_request.decided',
-                  'reseller.suspended',
-                ],
-              },
-            },
+            new_address: date,
+            bulk_sensitive: date,
+            bulk_search: date,
+            high_impact: date,
+            money_cap: date,
           },
         },
+        alertDetail: { bsonType: 'object' },
       }),
     );
   },
@@ -1511,4 +1544,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationRateLimit,
   integrationResellerScope,
   integrationMoneyEvents,
+  integrationMoneyControls,
 ];

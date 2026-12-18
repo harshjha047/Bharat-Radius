@@ -72,6 +72,11 @@ const write = {
   integration: { scope: 'reseller', actor: true, reseller: 'write' },
 } as const;
 const sensitiveRead = { ...read, integration: { ...read.integration, sensitive: true } } as const;
+/** Secrets and files: sensitive and high-impact (the key's high-impact alert). */
+const secretRead = {
+  ...read,
+  integration: { ...read.integration, sensitive: true, highImpact: true },
+} as const;
 const tags = ['integrations-reseller'];
 const passwordBody = z.object({ pppoePassword });
 type Id = { id: ObjectId };
@@ -325,7 +330,7 @@ export class ResellerApiController {
    */
   @Get('customers/:id/kyc/documents/:docId/file')
   @Endpoint({
-    ...sensitiveRead,
+    ...secretRead,
     access: 'subscriber',
     summary: 'Open one KYC document of a customer in the branch (off when the ISP turns it off); sensitive',
     tags,
@@ -458,7 +463,7 @@ export class ResellerApiController {
 
   @Get('nas/:id/secret')
   @Endpoint({
-    ...sensitiveRead,
+    ...secretRead,
     access: 'nas',
     summary:
       'Router RADIUS secret and API password (panel GET /nas/:id/secret); off when the ISP turns it off; sensitive',

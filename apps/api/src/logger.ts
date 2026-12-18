@@ -1,10 +1,16 @@
 import type { LoggerService } from '@nestjs/common';
-import { pino, type Logger } from 'pino';
+import { pino, type DestinationStream, type Logger } from 'pino';
 import type { Config } from './config.js';
 
-/** JSON to stdout (Docker/journald collect it). Secrets and cookies are redacted at the source. */
-export function createLogger(config: Pick<Config, 'LOG_LEVEL' | 'APP_VERSION'>): Logger {
-  return pino({
+/**
+ * JSON to stdout (Docker/journald collect it). Secrets and cookies are redacted at the source. `destination`: tests
+ * read the same output from a stream.
+ */
+export function createLogger(
+  config: Pick<Config, 'LOG_LEVEL' | 'APP_VERSION'>,
+  destination?: DestinationStream,
+): Logger {
+  const opts = {
     level: config.LOG_LEVEL,
     base: { svc: 'isp-api', ver: config.APP_VERSION },
     timestamp: pino.stdTimeFunctions.isoTime,
@@ -21,7 +27,8 @@ export function createLogger(config: Pick<Config, 'LOG_LEVEL' | 'APP_VERSION'>):
       ],
       censor: '[redacted]',
     },
-  });
+  };
+  return destination ? pino(opts, destination) : pino(opts);
 }
 
 export class NestPinoLogger implements LoggerService {

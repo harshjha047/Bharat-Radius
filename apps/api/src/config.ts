@@ -115,6 +115,10 @@ const schema = z
     INTEGRATION_LIMITER_MAX_ENTRIES: z.coerce.number().int().min(1000).default(100_000),
     /** Reseller app API: calls per second per reseller (X-Reseller-Id) per route (burst = rate), in memory. */
     INTEGRATION_RESELLER_RPS: z.coerce.number().int().min(1).default(20),
+    /** High-impact app calls (money, users, resellers, router setup, secrets) per key in 10 minutes before an alert. */
+    INTEGRATION_HIGH_IMPACT_MAX: z.coerce.number().int().min(1).default(30),
+    /** Money an app key may move per hour (transfers, recharges, cash, refunds, credit notes), in paise. */
+    INTEGRATION_MONEY_CAP_PAISE_PER_HOUR: z.coerce.number().int().min(1).default(50_000_000),
     /** Password reveals and KYC views/opens per minute per integration key. */
     INTEGRATION_SENSITIVE_PER_MIN: z.coerce.number().int().min(1).default(30),
     /** The same calls per hour per integration key. */

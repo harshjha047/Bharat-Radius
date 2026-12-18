@@ -123,6 +123,18 @@ const scheduler = new Scheduler(
   log,
 );
 
+const rupees = (paise: number) => `Rs ${Math.round(paise / 100).toLocaleString('en-IN')}`;
+/** What an alert counted, as labels for its text: calls and window, or money and cap. Never a customer. */
+function alertLabels(d: Record<string, number> | undefined): string {
+  if (!d) return '';
+  const l: string[] = [];
+  if (d.calls !== undefined) l.push(`calls="${d.calls}"`);
+  if (d.windowSecs !== undefined) l.push(`window="${Math.round(d.windowSecs / 60)}m"`);
+  if (d.totalPaise !== undefined) l.push(`total="${rupees(d.totalPaise)}"`);
+  if (d.capPaise !== undefined) l.push(`cap="${rupees(d.capPaise)}"`);
+  return l.length ? `,${l.join(',')}` : '';
+}
+
 async function metrics(): Promise<string> {
   const outbox = db.collection<OutboxDoc>('outbox');
   const [pendingCount, oldest] = await Promise.all([
@@ -167,16 +179,16 @@ async function metrics(): Promise<string> {
     `isp_sms_failed_24h ${smsFailed}`,
   );
   const keys = await integrationClients(db)
-    .find({ alerts: { $exists: true } }, { projection: { name: 1, alerts: 1 } })
+    .find({ alerts: { $exists: true } }, { projection: { name: 1, scopes: 1, alerts: 1, alertDetail: 1 } })
     .toArray();
   const label = (v: string) => v.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n');
   lines.push(
-    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive, bulk_search.',
+    '# HELP isp_integration_alert_timestamp_seconds Last alert per app key (at most hourly): new_address, bulk_sensitive, bulk_search, high_impact, money_cap.',
     '# TYPE isp_integration_alert_timestamp_seconds gauge',
     ...keys.flatMap((k) =>
       Object.entries(k.alerts ?? {}).map(
         ([kind, at]) =>
-          `isp_integration_alert_timestamp_seconds{client_id="${k._id.toHexString()}",client="${label(k.name)}",kind="${kind}"} ${at.getTime() / 1000}`,
+          `isp_integration_alert_timestamp_seconds{client_id="${k._id.toHexString()}",client="${label(k.name)}",scope="${k.scopes.join('+')}",kind="${kind}"${alertLabels(k.alertDetail?.[kind as keyof typeof k.alertDetail])}} ${at.getTime() / 1000}`,
       ),
     ),
   );

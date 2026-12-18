@@ -25,6 +25,7 @@ import { ValidationInterceptor } from './http/validation.interceptor.js';
 import { InfraModule } from './infra/infra.module.js';
 import { IdempotencyInterceptor } from './integrations/idempotency.js';
 import { IntegrationAuth } from './integrations/integration-auth.js';
+import { MoneyCapInterceptor } from './integrations/money-cap.js';
 import { ResellerApiController } from './integrations/reseller-api.js';
 import { ResellerMirrorController } from './integrations/reseller-mirror.js';
 import { createLogger, NestPinoLogger } from './logger.js';
@@ -183,6 +184,8 @@ class AppModule {
         { provide: APP_GUARD, useClass: AuthGuard },
         // First: an idempotent replay skips validation, audit and the handler.
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
+        // Inside idempotency (a replay is not counted again), outside the handler: the money cap per app key.
+        { provide: APP_INTERCEPTOR, useClass: MoneyCapInterceptor },
         { provide: APP_INTERCEPTOR, useClass: ValidationInterceptor },
         { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
         { provide: APP_INTERCEPTOR, useClass: AccessLogInterceptor },

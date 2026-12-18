@@ -11,7 +11,8 @@ export class RateLimiter {
     return this.mongo.db.collection<RateLimitDoc>('rate_limits');
   }
 
-  async hit(key: string, windowSecs: number): Promise<{ count: number; retryAfterSecs: number }> {
+  /** Adds `by` (default 1) to the window's count: calls, or an amount such as paise. */
+  async hit(key: string, windowSecs: number, by = 1): Promise<{ count: number; retryAfterSecs: number }> {
     const now = new Date();
     const fresh = new Date(now.getTime() + windowSecs * 1000);
     const live = { $gt: ['$expiresAt', now] };
@@ -20,7 +21,7 @@ export class RateLimiter {
       [
         {
           $set: {
-            count: { $cond: [live, { $add: ['$count', 1] }, 1] },
+            count: { $cond: [live, { $add: ['$count', by] }, by] },
             expiresAt: { $cond: [live, '$expiresAt', fresh] },
           },
         },

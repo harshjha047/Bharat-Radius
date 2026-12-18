@@ -9,7 +9,7 @@ import { RechargesController } from '../billing/recharges.js';
 import { TopupRequestsController } from '../billing/topup-requests.js';
 import { WalletsController } from '../billing/wallets.js';
 import { KycController } from '../documents/kyc.js';
-import { ENDPOINT, Endpoint, type EndpointOptions } from '../http/endpoint.js';
+import { ENDPOINT, Endpoint, type EndpointOptions, type MoneyKind } from '../http/endpoint.js';
 import { IpPoolsController } from '../network/ip-pools.js';
 import { NasController } from '../network/nas.js';
 import { PlanExcelController } from '../network/plans-excel.js';
@@ -33,6 +33,7 @@ import { RolesController, UsersController } from '../users/users.controller.js';
  * routes' (IntegrationAuth.resellerContext); GET is a read, anything else a write (X-Reseller-Id required).
  * `idempotent`: money and payment-link POSTs, Idempotency-Key required (IdempotencyInterceptor).
  * `sensitive`: counted with password/KYC calls (limits, bulk alert).
+ * `highImpact`: counted toward the key's high-impact alert. `money`: counted against the key's money cap per hour.
  * Not mirrored (see docs/runbooks/integrations.md): tickets (Samadhan owns them); panel users' password, 2FA and
  * lock (sign-in credentials); platform-only routes; the ones reseller-api.ts already wraps.
  */
@@ -41,6 +42,10 @@ interface Mirror {
   m: string;
   idempotent?: true;
   sensitive?: true;
+  /** Counted toward the key's high-impact alert. */
+  highImpact?: true;
+  /** Moves money: counted against the key's money cap (amount from the result). */
+  money?: MoneyKind;
 }
 
 export const MIRRORS: readonly Mirror[] = [
@@ -67,31 +72,31 @@ export const MIRRORS: readonly Mirror[] = [
   { c: InvoicesController, m: 'list' },
   { c: InvoicesController, m: 'get' },
   { c: InvoicesController, m: 'pdf' },
-  { c: InvoicesController, m: 'creditNote', idempotent: true },
+  { c: InvoicesController, m: 'creditNote', idempotent: true, highImpact: true, money: 'credit_note' },
   { c: PaymentsController, m: 'list' },
   { c: PaymentsController, m: 'get' },
-  { c: PaymentsController, m: 'cash', idempotent: true },
-  { c: PaymentsController, m: 'link', idempotent: true },
+  { c: PaymentsController, m: 'cash', idempotent: true, highImpact: true, money: 'cash' },
+  { c: PaymentsController, m: 'link', idempotent: true, highImpact: true },
   { c: RechargesController, m: 'list' },
   { c: RechargesController, m: 'quote' },
   { c: RechargesController, m: 'get' },
-  { c: RechargesController, m: 'create', idempotent: true },
-  { c: RechargesController, m: 'refund', idempotent: true },
+  { c: RechargesController, m: 'create', idempotent: true, highImpact: true, money: 'recharge' },
+  { c: RechargesController, m: 'refund', idempotent: true, highImpact: true, money: 'refund' },
   // Wallets, ledger, top-up requests
   { c: WalletsController, m: 'list' },
   { c: WalletsController, m: 'mine' },
   { c: WalletsController, m: 'get' },
   { c: WalletsController, m: 'ledger' },
   { c: WalletsController, m: 'report' },
-  { c: WalletsController, m: 'patch' },
-  { c: WalletsController, m: 'transfer', idempotent: true },
+  { c: WalletsController, m: 'patch', highImpact: true },
+  { c: WalletsController, m: 'transfer', idempotent: true, highImpact: true, money: 'transfer' },
   { c: WalletsController, m: 'getRates' },
   { c: WalletsController, m: 'putRates' },
   { c: TopupRequestsController, m: 'list' },
-  { c: TopupRequestsController, m: 'create', idempotent: true },
-  { c: TopupRequestsController, m: 'approve', idempotent: true },
-  { c: TopupRequestsController, m: 'reject', idempotent: true },
-  { c: TopupRequestsController, m: 'cancel', idempotent: true },
+  { c: TopupRequestsController, m: 'create', idempotent: true, highImpact: true },
+  { c: TopupRequestsController, m: 'approve', idempotent: true, highImpact: true, money: 'topup_approve' },
+  { c: TopupRequestsController, m: 'reject', idempotent: true, highImpact: true },
+  { c: TopupRequestsController, m: 'cancel', idempotent: true, highImpact: true },
   // Plans (writes are level-1 only through the derivation)
   { c: PlansController, m: 'get' },
   { c: PlansController, m: 'create' },
@@ -100,17 +105,17 @@ export const MIRRORS: readonly Mirror[] = [
   { c: PlanExcelController, m: 'import' },
   // Resellers and branding
   { c: ResellersController, m: 'activity' },
-  { c: ResellersController, m: 'suspend' },
-  { c: ResellersController, m: 'activate' },
-  { c: ResellersController, m: 'move' },
-  { c: ResellersController, m: 'remove' },
+  { c: ResellersController, m: 'suspend', highImpact: true },
+  { c: ResellersController, m: 'activate', highImpact: true },
+  { c: ResellersController, m: 'move', highImpact: true },
+  { c: ResellersController, m: 'remove', highImpact: true },
   { c: BrandingController, m: 'setLogo' },
   { c: BrandingController, m: 'removeLogo' },
   // Panel users of the branch (not their sign-in credentials)
   { c: UsersController, m: 'list' },
   { c: UsersController, m: 'get' },
-  { c: UsersController, m: 'create' },
-  { c: UsersController, m: 'update' },
+  { c: UsersController, m: 'create', highImpact: true },
+  { c: UsersController, m: 'update', highImpact: true },
   { c: RolesController, m: 'list' },
   // Reports
   { c: ReportsController, m: 'insightsSummary' },
@@ -119,7 +124,7 @@ export const MIRRORS: readonly Mirror[] = [
   // Routers, pools, router setup and diagnostics
   { c: NasController, m: 'target' },
   { c: NasController, m: 'history' },
-  { c: NasController, m: 'remove' },
+  { c: NasController, m: 'remove', highImpact: true },
   { c: RouterLiveController, m: 'getApi' },
   { c: RouterLiveController, m: 'putApi' },
   { c: RouterLiveController, m: 'info' },
@@ -139,11 +144,11 @@ export const MIRRORS: readonly Mirror[] = [
   { c: RouterSetupController, m: 'cancel' },
   { c: RouterSetupController, m: 'guided' },
   { c: RouterSetupController, m: 'manualVerify' },
-  { c: RouterSetupController, m: 'push' },
+  { c: RouterSetupController, m: 'push', highImpact: true },
   { c: RouterSetupController, m: 'remove' },
   { c: RouterSetupController, m: 'status' },
   { c: RouterSetupController, m: 'verify' },
-  { c: RouterSetupController, m: 'enrollGet', sensitive: true },
+  { c: RouterSetupController, m: 'enrollGet', sensitive: true, highImpact: true },
   { c: RouterSetupController, m: 'enrollSet' },
   { c: RadiusLogController, m: 'list' },
   { c: RadiusLogController, m: 'summary' },
@@ -221,6 +226,8 @@ for (const x of MIRRORS) {
       reseller: method === 'GET' ? 'read' : 'write',
       ...(x.idempotent ? { idempotent: true } : {}),
       ...(x.sensitive ? { sensitive: true } : {}),
+      ...(x.highImpact ? { highImpact: true } : {}),
+      ...(x.money ? { money: x.money } : {}),
     },
   })(mirrorProto, name, desc);
 }
