@@ -20,6 +20,14 @@ export const endOfDayIst = (d: string) => `${d}T23:59:59+05:30`;
 export const istDateInput = (iso: string | null | undefined) =>
   iso ? new Date(new Date(iso).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10) : '';
 
+/**
+ * "Valid until" a prepaid plan of `validityDays` gives a customer starting now (YYYY-MM-DD, IST): the server's
+ * recharge rule (renewedExpiry in @isp/db-mongo billing/money.ts) counts today as day 1 and ends at 23:59:59 IST, so
+ * the date is today + (days - 1) in India; endOfDayIst() of it is exactly what a recharge would set.
+ */
+export const planValidUntil = (validityDays: number, now = new Date()) =>
+  istDateInput(new Date(now.getTime() + (validityDays - 1) * 86_400_000).toISOString());
+
 /** Top-level fields of `next` that differ from `prev` (JSON compare); for PATCH bodies. */
 export function changedOnly(
   next: Record<string, unknown>,

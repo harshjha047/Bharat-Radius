@@ -1,6 +1,6 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { CurrentSecret } from '@/components/current-secret';
@@ -13,9 +13,10 @@ import { Field } from '@/components/ui/misc';
 import { ApiError, api, unwrap } from '@/lib/api';
 import { CONNECTION_LABEL, CONNECTION_TYPES, type ConnectionType } from '@/lib/connection';
 import { useCan, useMe } from '@/lib/auth';
-import { applyServerErrors, endOfDayIst, istDateInput } from '@/lib/forms';
+import { applyServerErrors, endOfDayIst, istDateInput, planValidUntil } from '@/lib/forms';
 import { planFitsOwner, usePlans, type Subscriber } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
+import { fmtDate } from '@/lib/utils';
 
 const opt = z.string().trim();
 const CONNECTION_UI: Record<
@@ -237,7 +238,7 @@ export function SubscriberForm({
 }) {
   const editing = !!subscriber;
   const can = useCan();
-  const { plans } = usePlans();
+  const { plans, byId } = usePlans();
   const staffUser = useMe().data?.user.type !== 'reseller';
   const [original] = useState<ResellerRef | null>(() => subscriber?.reseller ?? null);
   const [reseller, setReseller] = useState<ResellerRef | null>(original ?? initialReseller ?? null);
@@ -265,6 +266,21 @@ export function SubscriberForm({
     state: 'state',
   });
   const err = (k: keyof SubscriberFormValues) => errors[k]?.message;
+
+  // New customers only: "Valid until" follows the prepaid plan's validity (the recharge rule) until edited by hand.
+  const [planId, billingType] = useWatch({ control, name: ['planId', 'billingType'] });
+  const [expiryTouched, setExpiryTouched] = useState(false);
+  const planDays = billingType === 'prepaid' ? (byId.get(planId)?.validityDays ?? 0) : 0;
+  const planExpiry = !editing && planDays > 0 ? planValidUntil(planDays) : '';
+  useEffect(() => {
+    // No plan, no validity, or not prepaid: an untouched date is cleared (postpaid never expires by date).
+    if (!editing && !expiryTouched)
+      form.setValue('expiresAt', planExpiry, { shouldDirty: true, shouldValidate: true });
+  }, [editing, expiryTouched, planExpiry, form]);
+  const resetExpiry = () => {
+    setExpiryTouched(false);
+    form.setValue('expiresAt', planExpiry, { shouldDirty: true, shouldValidate: true });
+  };
   const serverPath = (p: string) => {
     const [head, tail] = p.split('.');
     return head === 'address' || head === 'network' ? (tail ?? head) : head!;
@@ -425,9 +441,28 @@ export function SubscriberForm({
             label="Valid until"
             htmlFor="expiresAt"
             error={err('expiresAt')}
-            hint="End of this day (IST). After it the customer gets the pay page."
+            hint={
+              <>
+                {planExpiry && !expiryTouched
+                  ? `Filled from the plan (${planDays} days). Edit to change it for this customer. `
+                  : null}
+                End of this day (IST). After it the customer gets the pay page.
+                {planExpiry && expiryTouched ? (
+                  <>
+                    {' '}
+                    <button type="button" className="text-primary underline" onClick={resetExpiry}>
+                      Use plan default ({fmtDate(endOfDayIst(planExpiry))})
+                    </button>
+                  </>
+                ) : null}
+              </>
+            }
           >
-            <Input id="expiresAt" type="date" {...register('expiresAt')} />
+            <Input
+              id="expiresAt"
+              type="date"
+              {...register('expiresAt', { onChange: () => editing || setExpiryTouched(true) })}
+            />
           </Field>
           <Field label="POP" htmlFor="popName" error={err('popName')}>
             <Input id="popName" {...register('popName')} />
