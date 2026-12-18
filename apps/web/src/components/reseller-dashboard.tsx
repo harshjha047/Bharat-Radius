@@ -1,15 +1,17 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, Router as RouterIcon, Server } from 'lucide-react';
+import { Bell, Router as RouterIcon, Server, SlidersHorizontal } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Popover } from 'radix-ui';
+import { useDashboardPrefs } from '@/components/dashboard-config';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
+import { NETWORK_BLOCKS, networkGrid, setBlock, type NetworkBlock } from '@/lib/my-network';
 import { cn, fmtNum } from '@/lib/utils';
 
 const LoginsLineChart = dynamic(() => import('@/components/network-charts').then((m) => m.LoginsLineChart), {
@@ -207,14 +209,68 @@ function LoginsPanel() {
   );
 }
 
-/** Reseller: customers online, its routers, logins per hour and the live RADIUS log. */
+/** Which "My network" blocks to show: one check box each, saved at once for this user. */
+function NetworkCustomize({
+  shown,
+  onChange,
+  label = 'Customize',
+}: {
+  shown: (id: NetworkBlock) => boolean;
+  onChange: (id: NetworkBlock, on: boolean) => void;
+  label?: string;
+}) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button variant="ghost" size="sm" className="text-[13px] font-medium text-muted-foreground">
+          <SlidersHorizontal /> {label}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={4}
+          className="z-50 flex w-56 flex-col gap-1 rounded-xl border bg-card p-2 shadow-[0_6px_16px_rgba(36,23,42,0.10)]"
+        >
+          <span className="px-2 py-1 text-xs text-muted-foreground">Show in My network</span>
+          {NETWORK_BLOCKS.map((b) => (
+            <label
+              key={b.id}
+              className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-subtle"
+            >
+              <input
+                type="checkbox"
+                checked={shown(b.id)}
+                onChange={(e) => onChange(b.id, e.target.checked)}
+              />
+              {b.label}
+            </label>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Reseller: customers online, its routers, logins per hour and the live RADIUS log (blocks the user can hide). */
 export function ResellerNetwork() {
   const can = useCan();
   const logs = can('sessions.read');
+  const prefs = useDashboardPrefs();
+  // A hidden block is not mounted: it makes no requests and runs no timers.
+  const show = (id: NetworkBlock) => logs && prefs.shown(id);
+  const setShown = (id: NetworkBlock, on: boolean) => prefs.save({ hidden: setBlock(prefs.hidden, id, on) });
+  const showOnline = show('r-net-online');
+  const showLogins = show('r-net-logins');
+  const showLog = show('r-net-log');
+  const allOff = logs && !showOnline && !showLogins && !showLog;
+  const side = showOnline || can('nas.read');
+  const grid = networkGrid(side, allOff ? 1 : Number(showLogins) + Number(showLog));
   const summary = useQuery({
     queryKey: ['sessions', 'summary'],
     queryFn: () => unwrap(api.GET('/api/v1/sessions/summary')),
-    enabled: logs,
+    // Also gives the routers list its online counts, so it runs while that list is shown.
+    enabled: logs && side,
     refetchInterval: 30_000,
   });
   const nas = useQuery({
@@ -235,7 +291,8 @@ export function ResellerNetwork() {
         <h2 id="network-h" className="text-[15px] font-bold">
           My network
         </h2>
-        <div className="flex">
+        <div className="flex items-center">
+          {logs ? <NetworkCustomize shown={show} onChange={setShown} /> : null}
           {logs ? (
             <Link
               href="/admin/radius-log"
@@ -256,94 +313,101 @@ export function ResellerNetwork() {
       </div>
 
       <div
-        className={cn(
-          'grid gap-0 divide-y divide-divider pb-2',
-          logs ? 'lg:grid-cols-[220px_minmax(0,1fr)_minmax(0,360px)] lg:divide-x lg:divide-y-0' : '',
-        )}
+        className={cn('grid gap-0 divide-y divide-divider pb-2', grid && `${grid} lg:divide-x lg:divide-y-0`)}
       >
-        <div className="flex flex-col gap-4 px-4 py-3">
-          {logs ? (
-            <Link href="/admin/sessions" className="flex flex-col gap-1 text-inherit hover:text-inherit">
-              <span className="text-[13px] text-muted-foreground">Customers online</span>
-              {summary.isLoading ? (
-                <Skeleton className="h-9 w-20 rounded-lg" />
-              ) : (
-                <span
-                  className={cn(
-                    'text-[34px] leading-none font-extrabold tracking-[-0.03em] tabular-nums',
-                    online ? 'text-success-text' : 'text-muted-foreground',
-                  )}
-                >
-                  {fmtNum(online)}
-                </span>
-              )}
-              <span className="text-xs text-muted-foreground">Updates every 30 s</span>
-            </Link>
-          ) : null}
-          {can('nas.read') ? (
-            <div className={cn('flex flex-col gap-1', logs && 'border-t border-divider pt-3.5')}>
-              <span className="pb-1 text-[13px] text-muted-foreground">Routers</span>
-              {nas.isLoading ? (
-                <Skeleton className="h-10" />
-              ) : routers.length === 0 ? (
-                <div className="flex flex-col items-start gap-2 text-[13px] text-muted-foreground">
-                  <p>No routers yet. Add your own MikroTik, or routers appear once customers connect.</p>
-                  {can('nas.write') ? (
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href="/admin/routers">
-                        <RouterIcon /> Add router
-                      </Link>
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                <ul className="-mx-2 flex flex-col">
-                  {routers.slice(0, 5).map(({ r, online: n }) => (
-                    <li key={r.id}>
-                      <Link
-                        href={`/admin/routers/${r.id}`}
-                        className="flex min-h-11 items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-inherit hover:bg-subtle hover:text-inherit"
-                      >
-                        <Server className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-[13px] font-semibold text-foreground">{r.name}</span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {r.canManage ? 'Yours' : 'ISP'}
-                          </span>
-                        </span>
-                        <span
-                          className={cn(
-                            'font-mono text-xs font-medium tabular-nums',
-                            n ? 'text-success-text' : 'text-muted-foreground',
-                          )}
-                          aria-label={`${n} online`}
+        {side ? (
+          <div className="flex flex-col gap-4 px-4 py-3">
+            {showOnline ? (
+              <Link href="/admin/sessions" className="flex flex-col gap-1 text-inherit hover:text-inherit">
+                <span className="text-[13px] text-muted-foreground">Customers online</span>
+                {summary.isLoading ? (
+                  <Skeleton className="h-9 w-20 rounded-lg" />
+                ) : (
+                  <span
+                    className={cn(
+                      'text-[34px] leading-none font-extrabold tracking-[-0.03em] tabular-nums',
+                      online ? 'text-success-text' : 'text-muted-foreground',
+                    )}
+                  >
+                    {fmtNum(online)}
+                  </span>
+                )}
+                <span className="text-xs text-muted-foreground">Updates every 30 s</span>
+              </Link>
+            ) : null}
+            {can('nas.read') ? (
+              <div className={cn('flex flex-col gap-1', showOnline && 'border-t border-divider pt-3.5')}>
+                <span className="pb-1 text-[13px] text-muted-foreground">Routers</span>
+                {nas.isLoading ? (
+                  <Skeleton className="h-10" />
+                ) : routers.length === 0 ? (
+                  <div className="flex flex-col items-start gap-2 text-[13px] text-muted-foreground">
+                    <p>No routers yet. Add your own MikroTik, or routers appear once customers connect.</p>
+                    {can('nas.write') ? (
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href="/admin/routers">
+                          <RouterIcon /> Add router
+                        </Link>
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <ul className="-mx-2 flex flex-col">
+                    {routers.slice(0, 5).map(({ r, online: n }) => (
+                      <li key={r.id}>
+                        <Link
+                          href={`/admin/routers/${r.id}`}
+                          className="flex min-h-11 items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-inherit hover:bg-subtle hover:text-inherit"
                         >
-                          {fmtNum(n)}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                  {routers.length > 5 ? (
-                    <li>
-                      <Link href="/admin/routers" className="block px-2 py-1.5 text-xs font-semibold">
-                        +{routers.length - 5} more
-                      </Link>
-                    </li>
-                  ) : null}
-                </ul>
-              )}
-            </div>
-          ) : null}
-        </div>
-        {logs ? (
-          <>
-            <div className="px-5 py-3">
-              <LoginsPanel />
-            </div>
-            <div className="px-5 py-3">
-              <LiveLog names={names} />
-            </div>
-          </>
+                          <Server className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-[13px] font-semibold text-foreground">
+                              {r.name}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">
+                              {r.canManage ? 'Yours' : 'ISP'}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              'font-mono text-xs font-medium tabular-nums',
+                              n ? 'text-success-text' : 'text-muted-foreground',
+                            )}
+                            aria-label={`${n} online`}
+                          >
+                            {fmtNum(n)}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                    {routers.length > 5 ? (
+                      <li>
+                        <Link href="/admin/routers" className="block px-2 py-1.5 text-xs font-semibold">
+                          +{routers.length - 5} more
+                        </Link>
+                      </li>
+                    ) : null}
+                  </ul>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {showLogins ? (
+          <div className="px-5 py-3">
+            <LoginsPanel />
+          </div>
+        ) : null}
+        {showLog ? (
+          <div className="px-5 py-3">
+            <LiveLog names={names} />
+          </div>
+        ) : null}
+        {allOff ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-5 py-10 text-center text-sm text-muted-foreground">
+            <p>Customers online, logins and the live log are all hidden.</p>
+            <NetworkCustomize shown={show} onChange={setShown} />
+          </div>
         ) : null}
       </div>
     </Card>

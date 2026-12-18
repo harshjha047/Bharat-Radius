@@ -45,6 +45,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api, unwrap, type ApiData } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import { usePlans, type Nas } from '@/lib/queries';
+import { isNetworkBlock } from '@/lib/my-network';
 import { cn, fmtNum, fmtRupees, fmtRupees0, plural, relTime } from '@/lib/utils';
 
 const STALE_MS = 15 * 60_000;
@@ -1072,7 +1073,8 @@ function ResellerHome({
           order={order}
           arranged={layout.arranged}
           sortable
-          owns={isResellerWidget}
+          // My network's own block choices are kept, not dropped as stale widgets.
+          owns={(id) => isResellerWidget(id) && !isNetworkBlock(id)}
           onSave={prefs.save}
           saving={prefs.saving}
         />
