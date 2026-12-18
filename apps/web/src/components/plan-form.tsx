@@ -10,6 +10,7 @@ import { Field } from '@/components/ui/misc';
 import { api, unwrap } from '@/lib/api';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import type { Plan } from '@/lib/queries';
+import { VALIDITY_DAYS, VALIDITY_UNITS, fromDays, toDays, type ValidityUnit } from '@/lib/validity';
 
 const mbps = z
   .string()
@@ -32,7 +33,11 @@ const schema = z
     fupDown: optMbps,
     fupUp: optMbps,
     fupCycle: z.enum(['', 'calendar_month', 'billing_cycle']),
-    validityDays: z.string().regex(/^\d{1,4}$/, 'Days'),
+    validity: z
+      .string()
+      .trim()
+      .regex(/^[1-9]\d{0,4}$/, 'A whole number from 1'),
+    validityUnit: z.enum(['days', 'weeks', 'months', 'years']),
     ipPool: z.string().regex(/^([\w.-]{1,64})?$/, 'Letters, digits, . _ -'),
     simUse: z.string().regex(/^([1-9]|10)$/, '1–10'),
     prepaid: z.boolean(),
@@ -50,13 +55,25 @@ const schema = z
     path: ['fupDown'],
     message: 'A data cap needs an FUP speed',
   })
-  .refine((v) => v.prepaid || v.postpaid, { path: ['prepaid'], message: 'Pick at least one' });
+  .refine((v) => v.prepaid || v.postpaid, { path: ['prepaid'], message: 'Pick at least one' })
+  .refine(
+    (v) => {
+      const d = toDays(Number(v.validity), v.validityUnit);
+      return !/^\d+$/.test(v.validity) || (d >= VALIDITY_DAYS.min && d <= VALIDITY_DAYS.max);
+    },
+    {
+      path: ['validity'],
+      message: `Between ${VALIDITY_DAYS.min} and ${VALIDITY_DAYS.max} days (${VALIDITY_DAYS.max / 365} years)`,
+    },
+  );
 type Values = z.infer<typeof schema>;
 
 const toMbps = (kbps: number | undefined) => (kbps == null ? '' : String(kbps / 1000));
 const toKbps = (s: string) => Math.round(Number(s) * 1000);
 
 function defaults(p?: Plan): Values {
+  // New plan: 30 days. Editing: the stored days in the largest unit that divides them (365 = 1 year).
+  const validity = p ? fromDays(p.validityDays) : { value: 30, unit: 'days' as ValidityUnit };
   return {
     name: p?.name ?? '',
     description: p?.description ?? '',
@@ -72,7 +89,8 @@ function defaults(p?: Plan): Values {
     fupDown: toMbps(p?.fup?.downloadKbps),
     fupUp: toMbps(p?.fup?.uploadKbps),
     fupCycle: p?.fupCycle ?? '',
-    validityDays: String(p?.validityDays ?? 30),
+    validity: String(validity.value),
+    validityUnit: validity.unit,
     ipPool: p?.ipPool ?? '',
     simUse: String(p?.simUse ?? 1),
     prepaid: p ? p.billingTypes.includes('prepaid') : true,
@@ -106,7 +124,7 @@ function toBody(v: Values, editing: boolean): Record<string, unknown> {
       dataCapBytes: v.capGb ? Math.round(Number(v.capGb) * 1e9) : nul,
       fup: v.fupDown && v.fupUp ? { downloadKbps: toKbps(v.fupDown), uploadKbps: toKbps(v.fupUp) } : nul,
       fupCycle: v.fupCycle || nul,
-      validityDays: Number(v.validityDays),
+      validityDays: toDays(Number(v.validity), v.validityUnit),
       ipPool: v.ipPool || nul,
       simUse: Number(v.simUse),
       billingTypes: [...(v.prepaid ? ['prepaid'] : []), ...(v.postpaid ? ['postpaid'] : [])],
@@ -138,6 +156,7 @@ const SERVER_TO_FIELD: Record<string, keyof Values> = {
   gstRatePercent: 'gst',
   extraAttributes: 'extra',
   billingTypes: 'prepaid',
+  validityDays: 'validity',
 };
 
 export function PlanForm({
@@ -161,6 +180,8 @@ export function PlanForm({
   } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: defaults(plan) });
   const err = (k: keyof Values) => errors[k]?.message;
   const burst = useWatch({ control, name: 'burst' });
+  const [validity, validityUnit] = useWatch({ control, name: ['validity', 'validityUnit'] });
+  const validityDays = /^\d+$/.test(validity.trim()) ? toDays(Number(validity), validityUnit) : null;
 
   const submit = handleSubmit(async (v) => {
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(plan), true)) : toBody(v, false);
@@ -187,8 +208,25 @@ export function PlanForm({
         <Field label="Upload (Mbps)" htmlFor="p-up" error={err('up')}>
           <Input id="p-up" inputMode="decimal" {...register('up')} />
         </Field>
-        <Field label="Validity (days)" htmlFor="p-val" error={err('validityDays')}>
-          <Input id="p-val" inputMode="numeric" {...register('validityDays')} />
+        <Field
+          label="Validity"
+          htmlFor="p-val"
+          error={err('validity')}
+          hint={`${validityDays !== null ? `= ${validityDays} ${validityDays === 1 ? 'day' : 'days'} · ` : ''}1 month = 30 days, 1 year = 365 days`}
+        >
+          <div className="flex gap-2">
+            <Input id="p-val" inputMode="numeric" className="min-w-0 flex-1" {...register('validity')} />
+            <label htmlFor="p-val-unit" className="sr-only">
+              Validity unit
+            </label>
+            <Select id="p-val-unit" className="w-32" {...register('validityUnit')}>
+              {VALIDITY_UNITS.map((u) => (
+                <option key={u.unit} value={u.unit}>
+                  {u.label}
+                </option>
+              ))}
+            </Select>
+          </div>
         </Field>
         <Field label="Price (₹, before GST)" htmlFor="p-price" error={err('price')}>
           <Input id="p-price" inputMode="decimal" {...register('price')} />
