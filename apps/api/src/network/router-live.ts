@@ -148,16 +148,19 @@ const speedView = z.object({
   routers: z.array(
     z.object({ id: z.string(), name: z.string(), rxBps: z.number(), txBps: z.number(), ok: z.boolean() }),
   ),
-  /** Routers the caller may pick (same scope as the poll); `reason` says why one has no live speed. */
-  choices: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      monitored: z.boolean(),
-      reason: z.enum(['no monitored port', 'no router API login']).nullable(),
-    }),
-  ),
+  /** Only with `choices=1`: routers the caller may pick (same scope as the poll); `reason` says why one has no live speed. */
+  choices: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        monitored: z.boolean(),
+        reason: z.enum(['no monitored port', 'no router API login']).nullable(),
+      }),
+    )
+    .optional(),
 });
+type SpeedChoice = NonNullable<z.output<typeof speedView>['choices']>[number];
 /** Routers polled per live-speed request (each is one RouterOS call, in parallel). */
 const SPEED_MAX_ROUTERS = 40;
 /** Routers one request may pick (`nasIds`); all of them are polled. */
@@ -179,8 +182,11 @@ const speedQuery = z.object({
     ])
     .pipe(z.array(z.string().regex(/^[0-9a-f]{24}$/, 'router ids, 24 hex characters')).max(SPEED_MAX_PICK))
     .transform((ids) => ids.map((x) => new ObjectId(x))),
+  /** 1 = also list the routers the caller may pick (first load, picker opened); polls leave it out. */
+  choices: z.enum(['0', '1']).optional(),
 });
 const SPEED_TTL_MS = 2_000;
+const CHOICES_TTL_MS = 60_000;
 
 const pingQuery = z.object({
   address: z
@@ -677,14 +683,79 @@ export class RouterLiveService implements OnModuleDestroy {
     return { at: new Date().toISOString(), interfaces: await this.monitor(n, list) };
   }
 
-  private readonly speedCache = new Map<string, { at: number; v: Promise<z.output<typeof speedView>> }>();
+  /** Per router id: the last poll (`at` = when it settled; null while in flight). Shared by every selection. */
+  private readonly routerSpeed = new Map<
+    string,
+    { at: number | null; v: Promise<{ rxBps: number; txBps: number }> }
+  >();
+  /** Per scope (ISP or reseller): the picker's router list. */
+  private readonly choiceCache = new Map<string, { at: number; v: Promise<SpeedChoice[]> }>();
+
+  /** At most one RouterOS poll per router per 2 s window, whichever dashboards and picks ask; failures too. */
+  private routerSpeedOf(n: NasDeviceDoc) {
+    const id = n._id.toHexString();
+    const hit = this.routerSpeed.get(id);
+    if (hit && (hit.at === null || Date.now() - hit.at < SPEED_TTL_MS)) return hit.v;
+    const entry: { at: number | null; v: Promise<{ rxBps: number; txBps: number }> } = {
+      at: null,
+      v: this.monitor(
+        n,
+        (n.monitorPorts ?? []).map((p) => p.interface),
+        4_000,
+      ).then((ifs) => ({
+        rxBps: ifs.reduce((a, x) => a + x.rxBps, 0),
+        txBps: ifs.reduce((a, x) => a + x.txBps, 0),
+      })),
+    };
+    entry.v.then(
+      () => (entry.at = Date.now()),
+      () => (entry.at = Date.now()),
+    );
+    if (this.routerSpeed.size > 5000) this.routerSpeed.clear();
+    this.routerSpeed.set(id, entry);
+    return entry.v;
+  }
+
+  private choicesOf(key: string, scope: object): Promise<SpeedChoice[]> {
+    const hit = this.choiceCache.get(key);
+    if (hit && Date.now() - hit.at < CHOICES_TTL_MS) return hit.v;
+    const v = this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find(
+        { ...scope, status: 'active' },
+        {
+          limit: SPEED_MAX_CHOICES,
+          sort: { name: 1, _id: 1 },
+          projection: { name: 1, 'api.enabled': 1, 'monitorPorts.interface': 1 },
+        },
+      )
+      .toArray()
+      .then((listed) =>
+        listed.map((n) => {
+          const reason = !n.monitorPorts?.length
+            ? ('no monitored port' as const)
+            : !n.api?.enabled
+              ? ('no router API login' as const)
+              : null;
+          return { id: n._id.toHexString(), name: n.name, monitored: !reason, reason };
+        }),
+      );
+    if (this.choiceCache.size > 1000) this.choiceCache.clear();
+    this.choiceCache.set(key, { at: Date.now(), v });
+    v.catch(() => this.choiceCache.delete(key));
+    return v;
+  }
 
   /**
    * Live network speed: monitored ports of every active router with API login (resellers: routers they added),
-   * summed; or of the routers picked (`nasIds`, each must be in that scope: 404 otherwise). One shared poll per
-   * ISP/reseller and selection every 2 s, however many dashboards are open.
+   * summed; or of the routers picked (`nasIds`, each must be in that scope: 404 otherwise). Each router is polled
+   * at most once per 2 s however many dashboards and picks are open; `choices` only when asked (cached 60 s).
    */
-  async speed(ctx: AuthContext, nasIds: ObjectId[] = []): Promise<z.output<typeof speedView>> {
+  async speed(
+    ctx: AuthContext,
+    nasIds: ObjectId[] = [],
+    withChoices = false,
+  ): Promise<z.output<typeof speedView>> {
     const branch = await this.sessions.branchNet(ctx);
     const tenantId = branch?.tenantId ?? ctx.tenantId;
     if (!tenantId) throw new AppError(400, 'VALIDATION_FAILED', 'Live speed belongs to an ISP');
@@ -694,74 +765,41 @@ export class RouterLiveService implements OnModuleDestroy {
       const found = await nas.countDocuments({ ...scope, _id: { $in: nasIds }, status: { $ne: 'deleted' } });
       if (found !== nasIds.length) throw notFound('Router');
     }
-    const picked = nasIds.map((x) => x.toHexString()).sort();
-    const key = `${branch ? `b:${branch.resellerId.toHexString()}` : `t:${tenantId.toHexString()}`}:${picked.join(',')}`;
-    const hit = this.speedCache.get(key);
-    if (hit && Date.now() - hit.at < SPEED_TTL_MS) return hit.v;
-    const v = (async () => {
-      const [routers, listed] = await Promise.all([
-        nas
-          .find(
-            {
-              ...scope,
-              status: 'active',
-              'api.enabled': true,
-              'monitorPorts.0': { $exists: true },
-              ...(nasIds.length ? { _id: { $in: nasIds } } : {}),
-            },
-            { limit: nasIds.length ? SPEED_MAX_PICK : SPEED_MAX_ROUTERS, sort: { _id: 1 } },
-          )
-          .toArray(),
-        nas
-          .find(
-            { ...scope, status: 'active' },
-            {
-              limit: SPEED_MAX_CHOICES,
-              sort: { name: 1, _id: 1 },
-              projection: { name: 1, 'api.enabled': 1, 'monitorPorts.interface': 1 },
-            },
-          )
-          .toArray(),
-      ]);
-      const polled = await Promise.allSettled(
-        routers.map((n) =>
-          this.monitor(
-            n,
-            (n.monitorPorts ?? []).map((p) => p.interface),
-            4_000,
-          ),
-        ),
-      );
-      const rows = routers.map((n, i) => {
-        const r = polled[i]!;
-        const ifs = r.status === 'fulfilled' ? r.value : [];
-        return {
-          id: n._id.toHexString(),
-          name: n.name,
-          rxBps: ifs.reduce((a, x) => a + x.rxBps, 0),
-          txBps: ifs.reduce((a, x) => a + x.txBps, 0),
-          ok: r.status === 'fulfilled',
-        };
-      });
+    const scopeKey = branch ? `b:${branch.resellerId.toHexString()}` : `t:${tenantId.toHexString()}`;
+    const [routers, choices] = await Promise.all([
+      nas
+        .find(
+          {
+            ...scope,
+            status: 'active',
+            'api.enabled': true,
+            'monitorPorts.0': { $exists: true },
+            ...(nasIds.length ? { _id: { $in: nasIds } } : {}),
+          },
+          { limit: nasIds.length ? SPEED_MAX_PICK : SPEED_MAX_ROUTERS, sort: { _id: 1 } },
+        )
+        .toArray(),
+      withChoices ? this.choicesOf(scopeKey, scope) : undefined,
+    ]);
+    const polled = await Promise.allSettled(routers.map((n) => this.routerSpeedOf(n)));
+    const rows = routers.map((n, i) => {
+      const r = polled[i]!;
+      const ok = r.status === 'fulfilled';
       return {
-        at: new Date().toISOString(),
-        rxBps: rows.reduce((a, r) => a + r.rxBps, 0),
-        txBps: rows.reduce((a, r) => a + r.txBps, 0),
-        routers: rows,
-        choices: listed.map((n) => {
-          const reason = !n.monitorPorts?.length
-            ? ('no monitored port' as const)
-            : !n.api?.enabled
-              ? ('no router API login' as const)
-              : null;
-          return { id: n._id.toHexString(), name: n.name, monitored: !reason, reason };
-        }),
+        id: n._id.toHexString(),
+        name: n.name,
+        rxBps: ok ? r.value.rxBps : 0,
+        txBps: ok ? r.value.txBps : 0,
+        ok,
       };
-    })();
-    if (this.speedCache.size > 1000) this.speedCache.clear();
-    this.speedCache.set(key, { at: Date.now(), v });
-    v.catch(() => this.speedCache.delete(key));
-    return v;
+    });
+    return {
+      at: new Date(Math.floor(Date.now() / SPEED_TTL_MS) * SPEED_TTL_MS).toISOString(),
+      rxBps: rows.reduce((a, r) => a + r.rxBps, 0),
+      txBps: rows.reduce((a, r) => a + r.txBps, 0),
+      routers: rows,
+      ...(choices ? { choices } : {}),
+    };
   }
 
   async ping(ctx: AuthContext, id: ObjectId, address: string): Promise<z.output<typeof pingView>> {
@@ -864,7 +902,7 @@ export class RouterLiveController {
     response: speedView,
   })
   speed(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof speedQuery>) {
-    return this.live.speed(ctx, q.nasIds);
+    return this.live.speed(ctx, q.nasIds, q.choices === '1');
   }
 
   @Get('nas/:id/api')

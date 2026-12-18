@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ROUTER_PICK, loadRouterPick, saveRouterPick, togglePick } from './live-speed';
+import {
+  MAX_ROUTER_PICK,
+  loadRouterPick,
+  pickerState,
+  saveRouterPick,
+  speedKey,
+  speedParams,
+  togglePick,
+} from './live-speed';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -43,6 +51,28 @@ describe('live speed router pick', () => {
     expect(loadRouterPick('u1', broken)).toEqual([]);
     expect(() => saveRouterPick('u1', [A], broken)).not.toThrow();
     expect(loadRouterPick('u1', undefined)).toEqual([]);
+  });
+
+  it('a new selection is a new query (fetched at once, old request aborted); same set in any order is the same', () => {
+    expect(speedKey([A, B])).toEqual(speedKey([B, A]));
+    expect(speedKey([A])).not.toEqual(speedKey([A, B]));
+    expect(speedKey([])).not.toEqual(speedKey([A]));
+  });
+
+  it('polls send the pick; choices only when asked', () => {
+    expect(speedParams([], false)).toEqual({});
+    expect(speedParams([B, A], false)).toEqual({ nasIds: `${A},${B}` });
+    expect(speedParams([], true)).toEqual({ choices: '1' });
+  });
+
+  it('the picker is always shown; with one monitored router it is disabled with a reason', () => {
+    const one = [{ monitored: true }, { monitored: false }];
+    expect(pickerState(undefined, [])).toMatchObject({ disabled: true });
+    expect(pickerState(one, [])).toEqual({ disabled: true, title: 'Only one router has a monitored port' });
+    expect(pickerState([{ monitored: false }], [])).toMatchObject({ disabled: true });
+    expect(pickerState([...one, { monitored: true }], [])).toEqual({ disabled: false, title: undefined });
+    // A saved pick can always be changed back.
+    expect(pickerState(one, [A])).toMatchObject({ disabled: false });
   });
 
   it('toggles and caps at the API limit', () => {

@@ -1,6 +1,7 @@
 import { ObjectId } from 'mongodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createIntegrationClient } from '../src/integrations/clients.js';
+import { RouterLiveService } from '../src/network/router-live.js';
 import {
   HOST,
   roleId,
@@ -104,7 +105,7 @@ const q = (...ids: string[]) => `${URL_}?nasIds=${ids.join(',')}`;
 
 describe('live speed router filter', () => {
   it('empty = every router in scope; choices say which ones have no live speed and why', async () => {
-    const r = await admin.req('GET', URL_);
+    const r = await admin.req('GET', `${URL_}?choices=1`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const choices = new Map(
       (r.body.choices as { id: string; monitored: boolean; reason: string | null }[]).map((c) => [c.id, c]),
@@ -130,7 +131,7 @@ describe('live speed router filter', () => {
   });
 
   it("a reseller: its own routers only; a sibling's or the ISP's is 404", async () => {
-    const own = await r1User.req('GET', q(N.r1, N.r1live));
+    const own = await r1User.req('GET', `${q(N.r1, N.r1live)}&choices=1`);
     expect(own.status, JSON.stringify(own.body)).toBe(200);
     expect((own.body.choices as { id: string }[]).map((c) => c.id).sort()).toEqual([N.r1, N.r1live].sort());
     expect((await r1User.req('GET', q(N.r2))).status).toBe(404);
@@ -166,5 +167,40 @@ describe('live speed router filter', () => {
       });
     expect((await call(N.r1)).statusCode).toBe(200);
     expect((await call(N.r2)).statusCode).toBe(404);
+  });
+
+  it('polls stay small: choices only with choices=1', async () => {
+    const poll = await admin.req('GET', URL_);
+    expect(poll.status).toBe(200);
+    expect('choices' in poll.body).toBe(false);
+    expect((await admin.req('GET', `${URL_}?choices=1`)).body.choices.length).toBeGreaterThan(0);
+  });
+
+  it('different picks over the same routers: one router poll per router per 2 s window', async () => {
+    const x2 = await router(alpha, '127.0.0.56', undefined, true);
+    const x3 = await router(alpha, '127.0.0.57', undefined, true);
+    const svc = h.app.get(RouterLiveService);
+    (svc as unknown as { routerSpeed: Map<string, unknown> }).routerSpeed.clear();
+    const monitor = vi.spyOn(svc as unknown as { monitor: () => Promise<unknown> }, 'monitor');
+    const polledIds = () =>
+      monitor.mock.calls.map((c) => (c as unknown as [{ _id: ObjectId }])[0]._id.toHexString()).sort();
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      const picks = [q(N.r1live, x2), q(x2, x3), URL_, q(x3, N.r1live)];
+      const first = await Promise.all(picks.map((u) => admin.req('GET', u)));
+      expect(first.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+      expect(polledIds()).toEqual([N.r1live, x2, x3].sort());
+      // Same window: answered from the per-router cache (a failed poll counts too).
+      await Promise.all(picks.map((u) => admin.req('GET', u)));
+      expect(monitor).toHaveBeenCalledTimes(3);
+      // Next window: each router once more.
+      now.mockReturnValue(t0 + 2_100);
+      await Promise.all(picks.map((u) => admin.req('GET', u)));
+      expect(monitor).toHaveBeenCalledTimes(6);
+    } finally {
+      now.mockRestore();
+      monitor.mockRestore();
+    }
   });
 });

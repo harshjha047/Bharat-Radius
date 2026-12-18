@@ -33,6 +33,28 @@ export function saveRouterPick(userId: string, ids: string[], store: Store | und
   }
 }
 
+/** One query per pick (order-free): a new pick is a new query, fetched at once; the old request is aborted. */
+export const speedKey = (pick: readonly string[]) => ['network', 'live-speed', [...pick].sort().join(',')];
+
+/** Query for one poll; `choices=1` only on first load and when the picker opens (polls stay small). */
+export const speedParams = (pick: readonly string[], withChoices: boolean) => ({
+  ...(pick.length ? { nasIds: [...pick].sort().join(',') } : {}),
+  ...(withChoices ? { choices: '1' as const } : {}),
+});
+
+type Choice = { monitored: boolean };
+
+/** The picker is always shown; disabled (with why, as a tooltip) while loading or when there is nothing to pick. */
+export function pickerState(choices: readonly Choice[] | undefined, pick: readonly string[]) {
+  if (!choices) return { disabled: true, title: 'Loading routers…' };
+  const live = choices.filter((c) => c.monitored).length;
+  if (pick.length || live > 1) return { disabled: false, title: undefined };
+  return {
+    disabled: true,
+    title: live ? 'Only one router has a monitored port' : 'No router has a monitored port yet',
+  };
+}
+
 /** Adds or removes one router; at most MAX_ROUTER_PICK. */
 export function togglePick(pick: readonly string[], id: string): string[] {
   if (pick.includes(id)) return pick.filter((x) => x !== id);

@@ -12627,6 +12627,7 @@ export interface paths {
       parameters: {
         query?: {
           nasIds?: string;
+          choices?: '0' | '1';
         };
         header?: never;
         path?: never;
@@ -12651,7 +12652,7 @@ export interface paths {
                 txBps: number;
                 ok: boolean;
               }[];
-              choices: {
+              choices?: {
                 id: string;
                 name: string;
                 monitored: boolean;
@@ -23021,6 +23022,7 @@ export interface paths {
       parameters: {
         query?: {
           nasIds?: string;
+          choices?: '0' | '1';
         };
         header?: never;
         path?: never;
@@ -23045,7 +23047,7 @@ export interface paths {
                 txBps: number;
                 ok: boolean;
               }[];
-              choices: {
+              choices?: {
                 id: string;
                 name: string;
                 monitored: boolean;

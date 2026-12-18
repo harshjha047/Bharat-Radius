@@ -29404,6 +29404,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "choices",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["0", "1"]
+            }
           }
         ],
         "responses": {
@@ -29480,7 +29489,7 @@
                       }
                     }
                   },
-                  "required": ["at", "rxBps", "txBps", "routers", "choices"],
+                  "required": ["at", "rxBps", "txBps", "routers"],
                   "additionalProperties": false
                 }
               }
@@ -51521,6 +51530,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "choices",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["0", "1"]
+            }
           }
         ],
         "responses": {
@@ -51597,7 +51615,7 @@
                       }
                     }
                   },
-                  "required": ["at", "rxBps", "txBps", "routers", "choices"],
+                  "required": ["at", "rxBps", "txBps", "routers"],
                   "additionalProperties": false
                 }
               }
