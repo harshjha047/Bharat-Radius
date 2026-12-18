@@ -4,7 +4,7 @@
  */
 const limited = new Map<string, number>();
 
-/** One integration call refused with 429. reason: key | route | customer | cooldown | sensitive | verify. */
+/** One integration call refused with 429. reason: key | route | customer | cooldown | sensitive | verify | reseller. */
 export function countRateLimited(scope: string, reason: string): void {
   const k = `scope="${scope}",reason="${reason}"`;
   limited.set(k, (limited.get(k) ?? 0) + 1);

@@ -8,9 +8,11 @@ import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
  * ISP; its key is shown once and stored as a SHA-256 hash (the key is 256 random bits, so no salt or KDF is needed).
  * `customer` keys serve the customer app (verify, profile, live status); `staff` keys also reach staff-only data
  * (login failures, PPPoE password, KYC files, payments, resellers, events). `ops` keys may act on a customer
- * (disconnect, MAC reset) and nothing else: ops grants no read, and no other scope grants ops.
+ * (disconnect, MAC reset) and nothing else: ops grants no read, and no other scope grants ops. `reseller` keys reach
+ * only the reseller routes (integrations/reseller/...), acting inside the branch named by X-Reseller-Id; `staff` keys
+ * reach those routes too. `reseller` and `ops` stay separate.
  */
-export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops'] as const;
+export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops', 'reseller'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 /**
  * new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls;

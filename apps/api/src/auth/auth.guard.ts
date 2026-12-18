@@ -2,8 +2,7 @@ import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@ne
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
 import { ObjectId } from 'mongodb';
-import type { MongoHandle, ResellerDoc } from '@isp/db-mongo';
-import { RESELLER_PERMISSIONS, type Permission } from '@isp/shared';
+import type { MongoHandle } from '@isp/db-mongo';
 import { CONFIG, type Config } from '../config.js';
 import { MONGO } from '../infra/infra.module.js';
 import { AppError, forbidden, notFound, unauthenticated } from '../errors.js';
@@ -14,10 +13,10 @@ import { scopeFor, type AuthContext } from './context.js';
 import { COOKIE, CSRF_HEADER, Cookies } from './cookies.js';
 import { SessionUsers } from './session-users.js';
 import { Tokens } from './tokens.js';
+import { branchContext } from './view-as.js';
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const VIEW_AS_HEADER = 'x-view-as';
-const RESELLER_SET = new Set<Permission>(RESELLER_PERMISSIONS);
 
 /**
  * Global guard. Every route is authenticated unless it is an @Endpoint with auth: 'public'; routes without
@@ -45,29 +44,11 @@ export class AuthGuard implements CanActivate {
   private async viewAs(ctx: AuthContext, header: string, path: string): Promise<AuthContext> {
     if (path.startsWith('/api/v1/auth/') && path !== '/api/v1/auth/me') return ctx;
     if (!ObjectId.isValid(header)) throw new AppError(400, 'VALIDATION_FAILED', 'Bad X-View-As reseller id');
-    const id = new ObjectId(header);
     const s = ctx.scope;
     if (s.kind === 'platform') throw forbidden('Open the ISP first');
     if (s.kind === 'tenant' && !ctx.permissions.has('resellers.write'))
       throw forbidden('You cannot open reseller panels');
-    const r = await this.mongo.db
-      .collection<ResellerDoc>('resellers')
-      .findOne(
-        { _id: id, tenantId: s.tenantId, status: { $ne: 'deleted' } },
-        { projection: { code: 1, name: 1, ancestors: 1 } },
-      );
-    if (!r) throw notFound('Reseller');
-    if (s.kind === 'branch' && !r.ancestors.some((a) => a.equals(s.resellerId))) throw notFound('Reseller');
-    const allowed = await this.sessions.allowedFor(s.tenantId, r._id);
-    return {
-      ...ctx,
-      type: 'reseller',
-      name: `${ctx.name} (as ${r.code})`,
-      resellerId: r._id,
-      permissions: new Set([...ctx.permissions].filter((p) => RESELLER_SET.has(p) && allowed.has(p))),
-      scope: { kind: 'branch', tenantId: s.tenantId, resellerId: r._id, rootId: r.ancestors[0] ?? r._id },
-      viewAs: { resellerId: r._id, code: r.code, name: r.name, byName: ctx.name },
-    };
+    return (await branchContext(this.mongo.db, this.sessions, ctx, new ObjectId(header))).ctx;
   }
 
   async canActivate(ec: ExecutionContext): Promise<boolean> {

@@ -350,7 +350,8 @@ function stripTopology(v: unknown, router: boolean): unknown {
  * place to change it.
  */
 export function hideTopology<T>(ctx: AuthContext, value: T, router = false): T {
-  if (hasScope(ctx.integration!.scopes, 'staff')) return value;
+  const scopes = ctx.integration!.scopes;
+  if (hasScope(scopes, 'staff') || scopes.has('reseller')) return value;
   return stripTopology(value, router) as T;
 }
 

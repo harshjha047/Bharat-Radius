@@ -4,6 +4,7 @@ import { hashIntegrationSecret, type IntegrationClientDoc, type MongoHandle } fr
 import type { FastifyRequest } from 'fastify';
 import type { AuditService } from '../audit/audit.js';
 import type { RateLimiter } from '../auth/rate-limit.js';
+import type { SessionUsers } from '../auth/session-users.js';
 import type { Config } from '../config.js';
 import { AppError } from '../errors.js';
 import type { EndpointOptions } from '../http/endpoint.js';
@@ -61,6 +62,7 @@ function setup(docs: IntegrationClientDoc[]) {
     config,
     limiter as unknown as RateLimiter,
     audit as unknown as AuditService,
+    {} as SessionUsers,
   );
   return { auth, col, limiter, audit };
 }
@@ -236,5 +238,66 @@ describe('integration limiter (in memory)', () => {
       `integration:sensitive-hour:${id}`,
       `integration:sensitive:${id}`,
     ]);
+  });
+
+  describe('reseller routes (no lookup needed)', () => {
+    const plans = '/api/v1/integrations/reseller/plans';
+    const o = (mode: 'read' | 'write'): Opts => ({
+      integration: { scope: 'reseller', actor: true, reseller: mode },
+      permission: 'plans.read',
+    });
+    const reqR = (doc: IntegrationClientDoc, rid?: string) => {
+      const r = req(doc, plans, { actor: 'a1' });
+      if (rid !== undefined) r.headers['x-reseller-id'] = rid;
+      return r;
+    };
+
+    it('X-Reseller-Id: 24-hex, required for reseller keys and for every write; staff reads without it ISP-wide', async () => {
+      const reseller = keyDoc({ scopes: ['reseller'] });
+      const staff = keyDoc({ keyId: '1111111111111111', scopes: ['staff'] });
+      const { auth } = setup([reseller, staff]);
+      expect((await refused(auth.authenticate(reqR(reseller), o('read')))).status).toBe(400);
+      expect((await refused(auth.authenticate(reqR(reseller, 'R-0001'), o('read')))).status).toBe(400);
+      expect((await refused(auth.authenticate(reqR(staff), o('write')))).status).toBe(400);
+      const ctx = await auth.authenticate(reqR(staff), o('read'));
+      expect(ctx.scope.kind).toBe('tenant');
+      expect([...ctx.permissions].sort()).toEqual([
+        'nas.read',
+        'plans.read',
+        'reports.view',
+        'resellers.read',
+        'sessions.read',
+        'subscribers.password.reveal',
+        'subscribers.read',
+      ]);
+    });
+
+    it('customer and ops keys are refused (403); a reseller key on a customer route too', async () => {
+      const customer = keyDoc({ scopes: ['customer'] });
+      const ops = keyDoc({ keyId: '2222222222222222', scopes: ['ops'] });
+      const reseller = keyDoc({ keyId: '3333333333333333', scopes: ['reseller'] });
+      const { auth } = setup([customer, ops, reseller]);
+      const rid = new ObjectId().toHexString();
+      expect((await refused(auth.authenticate(reqR(customer, rid), o('read')))).status).toBe(403);
+      expect((await refused(auth.authenticate(reqR(ops, rid), o('read')))).status).toBe(403);
+      expect(
+        (await refused(auth.authenticate(req(reseller, CUSTOMER_ROUTE, { id: rid }), customerRead))).status,
+      ).toBe(403);
+    });
+
+    it('20 a second per reseller per route, counted before any lookup; another reseller unaffected', async () => {
+      const doc = keyDoc({ scopes: ['staff'] });
+      const { auth } = setup([doc]);
+      // Staff key, header given: the bucket is taken before resellerContext reads the database (which fails here).
+      const a = new ObjectId().toHexString();
+      for (let i = 0; i < 20; i++) await auth.authenticate(reqR(doc, a), o('read')).catch(() => 0);
+      const e = await refused(auth.authenticate(reqR(doc, a), o('read')));
+      expect(e).toMatchObject({ status: 429, code: 'TOO_MANY_ATTEMPTS' });
+      const other = await auth
+        .authenticate(reqR(doc, new ObjectId().toHexString()), o('read'))
+        .catch((x: unknown) => x);
+      expect((other as AppError).status).not.toBe(429);
+      expect(renderMetrics()).toMatch(/scope="reseller",reason="reseller"\} [1-9]/);
+    });
   });
 });

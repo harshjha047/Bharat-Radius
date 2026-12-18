@@ -22,7 +22,9 @@ sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
 ```
 
 Scopes: `staff` includes `customer`. `ops` is separate both ways: an ops-only key reads nothing (403 on every
-read route), and a staff key cannot act (403 on kick and mac-reset).
+read route), and a staff key cannot act (403 on kick and mac-reset). `reseller` (`--scopes reseller`) reaches only
+the reseller app routes below (`integrations/reseller/…`); `staff` keys reach them too. `reseller` and `ops` are
+separate, and a reseller key gets 403 on every customer, staff and ops route.
 
 The key (`brk_<id>_<secret>`) and the webhook signing secret (`whsec_…`) are printed once; put them in the app's
 secret store. Only a SHA-256 of the key is kept.
@@ -50,6 +52,7 @@ Other commands (same `docker compose run --rm --no-deps api node dist/cli.js …
 | List | `integration-list [--tenant <slug>]` (id, scopes, IPs (`(ignored)` while the lock is off) or `any address`, expiry, webhook, last use) |
 | New key (leak, staff change) | `integration-rotate --id <id>`; the old key stops within 30 s |
 | Webhook URL / new secret | `integration-webhook --id <id> --webhook <https url>` or `--remove` |
+| Router secrets in the reseller app API | `integration-setting --tenant <slug> --reseller-nas-secret on\|off` (at once) |
 | Key's own rate limit | `integration-limits --id <id> --rps <n> --burst <n>`, or `--default` to go back to the env defaults; applies within 30 s |
 | Stop / resume | `integration-disable --id <id>` / `integration-enable --id <id>` |
 
@@ -99,7 +102,62 @@ X-Actor-Name: <app user name>
 | `POST customers/:id/mac-reset` | ops + actor | Clear the MAC binding, bind to the next device that logs in; returns the `customers/:id` profile. Audited `subscriber.mac_reset`; 30 a minute per key; 409 for static-IP customers |
 | `GET events?after=<id>&types=a,b` | staff | Replay, oldest first, kept 7 days |
 
-Router topology is staff-only: for a key without `staff`, every response leaves out `nasIp` and `nasName`, and the `ip` of a router object (`nas.ip` in snapshot and outages, `ip` in `nas/:id/status`).
+Router topology is for staff and reseller keys: for a key with neither, every response leaves out `nasIp` and `nasName`, and the `ip` of a router object (`nas.ip` in snapshot and outages, `ip` in `nas/:id/status`).
+
+## Reseller app API (Drishyam)
+
+The panel's own routes for a reseller, under `/api/v1/integrations/reseller/`, with the same services, checks,
+audit entries and response shapes as the panel. Headers on every call:
+
+| Header | Rule |
+|---|---|
+| `X-Reseller-Id` | The reseller the app user works for (24 hex characters, else 400; unknown or other ISP: 404). Required for `reseller` keys. `staff` keys may leave it out on reads (then: ISP-wide reads only) but must send it on every change (400 without) |
+| `X-Actor-Id`, `X-Actor-Name` | The app user, required (400 without); audited as `<key id>:<actor id>`, name `<key> · <actor> (as <reseller code>)` |
+
+With `X-Reseller-Id` the call gets exactly what the panel's "open reseller panel" (view-as) gives: the reseller
+permissions its chain allows it (level-1-only rights such as delete and export only for a level-1 reseller that has
+them ticked), scoped to its branch: its customers and those of resellers below it, never a sibling's or anything
+above it. **Trust is the header** (owner decision D1): whoever holds the key can name any reseller of the ISP; the key
+is the boundary, so keep it on the app server, rotate it if exposed.
+
+- A suspended reseller, or one below a suspended reseller: 403 `RESELLER_SUSPENDED` on every route, reads included.
+- 20 calls a second per reseller per route (`X-Reseller-Id`), in memory per API replica; over it 429.
+- Sensitive reads (PPPoE password, KYC list, router secret) count toward the key's sensitive limits and bulk alert,
+  and each writes an access-log row with the app user, the reseller (`reseller.id`, `reseller.code`) and the
+  customer or router. Revealed values are never written to the audit or access log.
+- Router secrets: on by default; `integration-setting --tenant <slug> --reseller-nas-secret off` turns them off for
+  that ISP at once (read on every call, no restart), `on` turns them back on. Off: 403 on `nas/:id/secret`.
+- KYC: the reseller API lists documents and uploads them; it cannot open document files (the panel's file view
+  needs `kyc.view`, which resellers do not hold).
+
+| Method and path | Permission | Panel route it wraps |
+|---|---|---|
+| `GET customers` | `subscribers.read` | `GET /subscribers` (one access-log row per customer returned) |
+| `GET customers/export` | `subscribers.export` (level 1) | `GET /subscribers/export` |
+| `POST customers` | `subscribers.write` | `POST /subscribers` |
+| `GET customers/:id` | `subscribers.read` | `GET /subscribers/:id` |
+| `PATCH customers/:id` | `subscribers.write` | `PATCH /subscribers/:id` |
+| `POST customers/:id/suspend`, `…/activate` | `subscribers.write` | `POST /subscribers/:id/suspend`, `…/activate` |
+| `DELETE customers/:id` | `subscribers.delete` (level 1) | `DELETE /subscribers/:id` |
+| `POST customers/:id/kick` | `subscribers.kick` | `POST /subscribers/:id/kick` |
+| `POST customers/:id/mac-reset` | `subscribers.write` | `POST /subscribers/:id/mac-reset` |
+| `GET customers/:id/password` | `subscribers.password.reveal` | `GET /subscribers/:id/password` |
+| `POST customers/:id/password` `{pppoePassword}` | `subscribers.write` | `PATCH /subscribers/:id` (password only) |
+| `GET customers/:id/sessions` | `sessions.read` | `GET /subscribers/:id/sessions` |
+| `GET customers/:id/kyc` | `subscribers.read` | `GET /subscribers/:id/kyc` |
+| `POST customers/:id/kyc/documents` | `kyc.upload` | `POST /subscribers/:id/kyc/documents` |
+| `GET sessions/live` | `sessions.read` | `GET /sessions/live` |
+| `GET nas`, `GET nas/:id` | `nas.read` | `GET /nas`, `GET /nas/:id` |
+| `POST nas`, `PATCH nas/:id` | `nas.write` | `POST /nas`, `PATCH /nas/:id` |
+| `GET nas/:id/secret` | `nas.write` | `GET /nas/:id/secret` |
+| `GET plans` | `plans.read` | `GET /plans` |
+| `GET resellers`, `GET resellers/:id` | `resellers.read` | `GET /resellers`, `GET /resellers/:id` |
+| `POST resellers`, `PATCH resellers/:id` | `resellers.write` | `POST /resellers`, `PATCH /resellers/:id` |
+| `GET resellers/:id/branding` | `resellers.read` | `GET /resellers/:id/branding` |
+| `PUT resellers/:id/branding` | `branding.manage` | `PUT /resellers/:id/branding` |
+| `GET reports/:name`, `…/download` | `reports.view` | `GET /reports/:name`, `…/download` |
+
+Stop a key at once: `integration-disable --id <id>`; it is refused within 30 s (the API caches a key for 30 s).
 
 ## Limits, audit and alerts (every key)
 
@@ -123,7 +181,7 @@ keeps at most `INTEGRATION_LIMITER_MAX_ENTRIES` (100 000) buckets and drops one 
 
 Refusals are counted on the API's `/metrics` (not under `/api`, so not reachable through Caddy; scraped by the
 monitoring stack as `isp-api`): `isp_integration_rate_limited_total{scope, reason}` with reason `key`, `route`,
-`customer`, `cooldown`, `sensitive` or `verify`. No key id or customer is a label.
+`customer`, `cooldown`, `sensitive`, `verify` or `reseller`. No key id or customer is a label.
 
 Each alert fires at most once per key per hour (`integration.alert` in the audit log). The API stamps the key; the
 workers export `isp_integration_alert_timestamp_seconds{client, kind}` and Prometheus raises the alert for an

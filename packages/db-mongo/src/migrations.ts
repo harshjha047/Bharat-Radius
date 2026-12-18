@@ -1410,6 +1410,18 @@ const integrationRateLimit: Migration = {
   },
 };
 
+/** Integration keys may hold the `reseller` scope (reseller app API). Only the scope enum changes. */
+const integrationResellerScope: Migration = {
+  id: '030_integration_reseller_scope',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'integration_clients',
+      integrationClientsSchema(['customer', 'staff', 'ops', 'reseller'], keyLimits),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1440,4 +1452,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationKeysAnyIp,
   integrationCustomerApi,
   integrationRateLimit,
+  integrationResellerScope,
 ];

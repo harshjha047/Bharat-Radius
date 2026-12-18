@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { Inject, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
+import { ObjectId } from 'mongodb';
 import {
   hashIntegrationSecret,
   integrationClients,
@@ -10,11 +11,14 @@ import {
   type IntegrationClientDoc,
   type IntegrationScope,
   type MongoHandle,
+  type ResellerDoc,
 } from '@isp/db-mongo';
-import type { Permission } from '@isp/shared';
+import { RESELLER_PERMISSIONS, type Permission } from '@isp/shared';
 import { AuditService } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { RateLimiter } from '../auth/rate-limit.js';
+import { SessionUsers } from '../auth/session-users.js';
+import { branchContext } from '../auth/view-as.js';
 import { CONFIG, type Config } from '../config.js';
 import { AppError, forbidden, tooMany, unauthenticated } from '../errors.js';
 import type { EndpointOptions } from '../http/endpoint.js';
@@ -24,6 +28,20 @@ import { TokenBuckets, type Cooldown, type Rate, type Take } from './token-bucke
 
 export const ACTOR_ID_HEADER = 'x-actor-id';
 export const ACTOR_NAME_HEADER = 'x-actor-name';
+/** Reseller app API: the reseller whose branch the call acts in (headers only, owner decision D1). */
+export const RESELLER_ID_HEADER = 'x-reseller-id';
+/** Reseller app API: calls per second per reseller (X-Reseller-Id) per route, in memory. */
+export const RESELLER_PER_SEC = 20;
+/** A staff key on the reseller routes without X-Reseller-Id: reads across the ISP, nothing else. */
+export const STAFF_ISP_READS: readonly Permission[] = [
+  'subscribers.read',
+  'subscribers.password.reveal',
+  'sessions.read',
+  'nas.read',
+  'plans.read',
+  'resellers.read',
+  'reports.view',
+];
 
 /**
  * What a key may do inside its ISP. The integration routes check scope and actor themselves; these permissions
@@ -42,6 +60,8 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
   ],
   // Only the action routes (kick, mac-reset) ask for these; ops holds no read permission.
   ops: ['subscribers.kick', 'subscribers.write'],
+  // Nothing on the customer/staff routes; the reseller routes derive rights per X-Reseller-Id (resellerContext).
+  reseller: [],
 };
 
 /** Routes guarded by these are "sensitive": their own per-key limit and bulk alert (plus KYC file opens). */
@@ -72,9 +92,12 @@ interface Cached {
   allow: BlockList | null;
 }
 
-/** `staff` includes `customer`; `ops` is separate both ways (it neither implies nor is implied by another scope). */
+/**
+ * `staff` includes `customer` and reaches the reseller routes; `ops` and `reseller` are separate from each other and
+ * imply nothing else (a reseller key cannot call the customer/staff routes, an ops key reads nothing).
+ */
 export const hasScope = (scopes: ReadonlySet<IntegrationScope>, need: IntegrationScope) =>
-  scopes.has(need) || (need === 'customer' && scopes.has('staff'));
+  scopes.has(need) || ((need === 'customer' || need === 'reseller') && scopes.has('staff'));
 
 /** CIDR list ("203.0.113.7/32", "2001:db8::/48", or a bare address) → BlockList; throws on a bad entry. */
 export function allowList(cidrs: readonly string[]): BlockList {
@@ -128,16 +151,27 @@ const header = (req: FastifyRequest, name: string) => {
 export class IntegrationAuth {
   private readonly cache = new Map<string, Cached>();
   /** In-memory layers (no database write per call), separate so one layer's churn cannot evict another's. */
-  readonly buckets: { key: TokenBuckets; route: TokenBuckets; customer: TokenBuckets };
+  readonly buckets: {
+    key: TokenBuckets;
+    route: TokenBuckets;
+    customer: TokenBuckets;
+    reseller: TokenBuckets;
+  };
 
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SessionUsers) private readonly sessions: SessionUsers,
   ) {
     const o = { maxEntries: config.INTEGRATION_LIMITER_MAX_ENTRIES, idleMs: LIMITER_IDLE_MS };
-    this.buckets = { key: new TokenBuckets(o), route: new TokenBuckets(o), customer: new TokenBuckets(o) };
+    this.buckets = {
+      key: new TokenBuckets(o),
+      route: new TokenBuckets(o),
+      customer: new TokenBuckets(o),
+      reseller: new TokenBuckets(o),
+    };
   }
 
   private get col() {
@@ -357,11 +391,17 @@ export class IntegrationAuth {
       throw new AppError(400, 'VALIDATION_FAILED', 'Name the signed-in user: X-Actor-Id and X-Actor-Name');
     const actor = actorId && actorName ? { id: actorId, name: actorName } : undefined;
 
-    await this.admit(c.doc, req, opts.permission !== undefined && SENSITIVE.has(opts.permission), need);
+    const sensitive =
+      opts.integration?.sensitive === true ||
+      (opts.permission !== undefined && SENSITIVE.has(opts.permission));
+    await this.admit(c.doc, req, sensitive, need);
     if (opts.integration) await this.routeLimits(c.doc, req, opts.integration);
+    const reseller = opts.integration?.reseller
+      ? this.resellerHeader(c.doc, req, opts.integration)
+      : undefined;
     await this.seen(c, ip, req);
 
-    return {
+    const base: AuthContext = {
       userId: c.doc._id,
       tenantId: c.doc.tenantId,
       type: 'staff',
@@ -377,5 +417,57 @@ export class IntegrationAuth {
         ...(actor ? { actor } : {}),
       },
     };
+    return opts.integration?.reseller ? this.resellerContext(base, reseller) : base;
+  }
+
+  /**
+   * X-Reseller-Id of a reseller route: 24-hex or 400; required for reseller keys, and for every write (staff too).
+   * Counted per reseller per route (RESELLER_PER_SEC) before any lookup. undefined: a staff key reading ISP-wide.
+   */
+  private resellerHeader(
+    doc: IntegrationClientDoc,
+    req: FastifyRequest,
+    o: NonNullable<EndpointOptions['integration']>,
+  ): ObjectId | undefined {
+    const raw = header(req, RESELLER_ID_HEADER);
+    if (raw !== undefined && !OBJECT_ID.test(raw))
+      throw new AppError(400, 'VALIDATION_FAILED', 'Bad X-Reseller-Id');
+    if (raw === undefined) {
+      if (!doc.scopes.includes('staff') || o.reseller === 'write')
+        throw new AppError(400, 'VALIDATION_FAILED', 'Name the reseller: X-Reseller-Id');
+      return undefined;
+    }
+    const route = `${req.method} ${req.routeOptions.url ?? req.url}`;
+    const r = this.buckets.reseller.take(`${doc.tenantId.toHexString()}:${raw.toLowerCase()}:${route}`, {
+      perSecond: RESELLER_PER_SEC,
+      burst: RESELLER_PER_SEC,
+    });
+    if (!r.ok) throw this.limited(o.scope, 'reseller', r.retryAfterSecs);
+    return new ObjectId(raw);
+  }
+
+  /**
+   * The reseller routes' context. With X-Reseller-Id: the panel's view-as derivation (reseller rights ∩ what the
+   * reseller's chain allows; scope = its branch), refused when it or any reseller above it is not active (D4).
+   * Without (staff key, reads only): ISP-wide reads.
+   */
+  private async resellerContext(base: AuthContext, id: ObjectId | undefined): Promise<AuthContext> {
+    if (!id) return { ...base, permissions: new Set(STAFF_ISP_READS) };
+    const { ctx, reseller } = await branchContext(
+      this.mongo.db,
+      this.sessions,
+      { ...base, permissions: new Set(RESELLER_PERMISSIONS) },
+      id,
+    );
+    const blocked = await this.mongo.db.collection<ResellerDoc>('resellers').findOne(
+      {
+        _id: { $in: [reseller._id, ...reseller.ancestors] },
+        tenantId: base.tenantId!,
+        status: { $ne: 'active' },
+      },
+      { projection: { _id: 1 } },
+    );
+    if (blocked) throw new AppError(403, 'RESELLER_SUSPENDED', 'This reseller or one above it is suspended');
+    return ctx;
   }
 }

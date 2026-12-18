@@ -35,6 +35,7 @@ import {
   parseScopes,
   rotateIntegrationKey,
   setIntegrationRateLimit,
+  setResellerNasSecret,
   setIntegrationStatus,
   setIntegrationWebhook,
 } from './integrations/clients.js';
@@ -60,13 +61,14 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
-  integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops>[,...] [--ip <cidr,...>] [--expires <date>]
+  integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops|reseller>[,...] [--ip <cidr,...>] [--expires <date>]
                       [--rps <n> --burst <n>] [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)
   integration-list    [--tenant <slug>]
   integration-rotate  --id <id>          new key; the old one stops working within 30 s
   integration-limits  --id <id> (--rps <n> --burst <n> | --default)   the key's own limit, applied within 30 s
+  integration-setting --tenant <slug> --reseller-nas-secret <on|off>   router secrets in the reseller app API (at once)
   integration-webhook --id <id> (--webhook <https url> | --remove)   new signing secret printed once
   integration-disable --id <id>   |   integration-enable --id <id>`;
 
@@ -129,6 +131,7 @@ async function main() {
         'webhook',
         'rps',
         'burst',
+        'reseller-nas-secret',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -387,6 +390,15 @@ async function main() {
         console.log(ANY_ADDRESS_WARNING);
         console.log(`key (shown once, store it in the app's secret store): ${r.key}`);
         if (r.webhookSecret) console.log(`webhook signing secret (shown once): ${r.webhookSecret}`);
+        return;
+      }
+      if (cmd === 'integration-setting') {
+        need(v, 'tenant', 'reseller-nas-secret');
+        const on = v['reseller-nas-secret'];
+        if (on !== 'on' && on !== 'off') throw new Error('--reseller-nas-secret must be on or off');
+        const t = await tenantBySlug(v.tenant!);
+        await setResellerNasSecret(db, t._id, on === 'on');
+        console.log(`router secrets in the reseller app API: ${on} for ${t.name}`);
         return;
       }
       if (cmd === 'integration-list') {

@@ -50,6 +50,15 @@ describe('integration keys', () => {
     expect(hasScope(new Set(['staff', 'ops']), 'customer')).toBe(true);
   });
 
+  it('reseller: reached by reseller and staff keys; a reseller key reaches nothing else; separate from ops', () => {
+    expect(hasScope(new Set(['reseller']), 'reseller')).toBe(true);
+    expect(hasScope(new Set(['staff']), 'reseller')).toBe(true);
+    for (const need of ['customer', 'staff', 'ops'] as const)
+      expect(hasScope(new Set(['reseller']), need)).toBe(false);
+    expect(hasScope(new Set(['customer']), 'reseller')).toBe(false);
+    expect(hasScope(new Set(['ops']), 'reseller')).toBe(false);
+  });
+
   it('IP allow-lists take CIDRs and bare addresses (v4, v6) and refuse junk', () => {
     const b = allowList(['203.0.113.0/24', '198.51.100.7', '2001:db8::/48']);
     expect(b.check('203.0.113.200', 'ipv4')).toBe(true);
@@ -146,7 +155,7 @@ describe('ipAllowEnforced (CLI view of INTEGRATION_IP_ALLOW_ENFORCED)', () => {
 });
 
 describe('hideTopology', () => {
-  const ctx = (scopes: ('customer' | 'staff')[]) =>
+  const ctx = (scopes: ('customer' | 'staff' | 'reseller')[]) =>
     ({ integration: { scopes: new Set(scopes) } }) as unknown as Parameters<typeof hideTopology>[0];
   const item = { id: '1', nasIp: '198.18.0.1', nasName: 'POP-A', mac: null };
 
@@ -154,6 +163,7 @@ describe('hideTopology', () => {
     expect(hideTopology(ctx(['customer']), item)).toEqual({ id: '1', mac: null });
     expect(hideTopology(ctx(['staff']), item)).toBe(item);
     expect(hideTopology(ctx(['customer', 'staff']), item)).toBe(item);
+    expect(hideTopology(ctx(['reseller']), item)).toBe(item);
     expect(item).toHaveProperty('nasIp');
   });
 

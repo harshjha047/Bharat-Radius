@@ -7,6 +7,7 @@ import {
   type AuditLogDoc,
   type IntegrationClientDoc,
   type IntegrationScope,
+  type TenantDoc,
 } from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 import { allowList } from './integration-auth.js';
@@ -222,6 +223,26 @@ export async function setIntegrationRateLimit(
     rateLimit ? { $set: { ...set, rateLimit } } : { $set: set, $unset: { rateLimit: '' } },
   );
   await audit(db, c, 'integration.rate_limit', { rateLimit });
+}
+
+/** Router secrets in the reseller app API (default on). Read per call, so it applies at once. Audited. */
+export async function setResellerNasSecret(db: Db, tenantId: ObjectId, on: boolean) {
+  const now = new Date();
+  await db
+    .collection<TenantDoc>('tenants')
+    .updateOne(
+      { _id: tenantId },
+      { $set: { 'integration.resellerNasSecret': on, updatedAt: now, updatedBy: 'cli' } },
+    );
+  await db.collection<AuditLogDoc>('audit_logs').insertOne({
+    _id: new ObjectId(),
+    tenantId,
+    actor: ACTOR,
+    action: 'integration.setting',
+    entity: { type: 'tenant', id: tenantId.toHexString() },
+    after: { resellerNasSecret: on },
+    createdAt: now,
+  });
 }
 
 export async function listIntegrationClients(db: Db, tenantId?: ObjectId) {

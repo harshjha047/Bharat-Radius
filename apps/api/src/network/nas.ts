@@ -70,7 +70,7 @@ const fields = {
   location,
   description: z.string().trim().max(500),
 };
-const createBody = z.object({
+export const createBody = z.object({
   name: fields.name,
   ip: fields.ip,
   radiusSecret: NAS_SECRET.optional(),
@@ -83,7 +83,7 @@ const createBody = z.object({
   /** Owner from the start (staff: any reseller; resellers: themselves or one below). Absent = the creator's. */
   resellerId: hexId.nullable().optional(),
 });
-const updateBody = z
+export const updateBody = z
   .object({
     name: fields.name.optional(),
     ip: fields.ip.optional(),
@@ -101,7 +101,7 @@ const updateBody = z
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change')
   .refine((b) => !(b.radiusSecret && b.rotateSecret), 'give a secret or ask to rotate, not both');
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   q: z.string().trim().max(64).optional(),
   status: z.enum(['active', 'disabled']).optional(),
   /** Routers not set up from the panel yet, or whose setup never reported back. */
@@ -113,7 +113,13 @@ const listQuery = pageQuery.extend({
   resellerId: hexId.optional(),
 });
 
-const nasView = z.object({
+export const nasSecretView = z.object({
+  radiusSecret: z.string(),
+  apiPassword: z.string().nullable(),
+  fallbackSecret: z.string().nullable(),
+});
+
+export const nasView = z.object({
   id: z.string(),
   name: z.string(),
   ip: z.string(),
@@ -762,11 +768,7 @@ export class NasController {
     audit: 'nas.secret_reveal',
     permission: 'nas.write',
     params: idParams,
-    response: z.object({
-      radiusSecret: z.string(),
-      apiPassword: z.string().nullable(),
-      fallbackSecret: z.string().nullable(),
-    }),
+    response: nasSecretView,
   })
   secret(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.nas.revealSecret(ctx, p.id);

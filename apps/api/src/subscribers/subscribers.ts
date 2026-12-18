@@ -66,7 +66,7 @@ const username = z
   .trim()
   .regex(/^[A-Za-z0-9._@-]{3,64}$/, '3-64 letters, digits, . _ @ -');
 /** Printable ASCII without spaces: CHAP/MS-CHAP need the exact bytes the router sends. */
-const pppoePassword = z.string().regex(/^[\x21-\x7e]{4,64}$/, '4-64 characters, no spaces');
+export const pppoePassword = z.string().regex(/^[\x21-\x7e]{4,64}$/, '4-64 characters, no spaces');
 export const mac = z
   .string()
   .trim()
@@ -132,7 +132,7 @@ export const createBody = z
     const problem = connectionProblem(b.connectionType, b.network ?? {});
     if (problem) c.addIssue({ code: 'custom', path: ['network'], message: problem });
   });
-const updateBody = z
+export const updateBody = z
   .object({
     connectionType: connectionType.optional(),
     pppoePassword: pppoePassword.optional(),
@@ -223,7 +223,7 @@ const expiringQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
-const subscriberView = z.object({
+export const subscriberView = z.object({
   id: z.string(),
   customerNo: z.string(),
   username: z.string(),

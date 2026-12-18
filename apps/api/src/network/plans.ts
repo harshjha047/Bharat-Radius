@@ -99,13 +99,13 @@ export const updateBody = z
     status: z.enum(['active', 'archived']).optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
-const listQuery = pageQuery.extend({
+export const listQuery = pageQuery.extend({
   status: z.enum(['active', 'archived']).optional(),
   q: z.string().trim().max(64).optional(),
 });
 
 const ownerRef = z.object({ id: z.string(), code: z.string(), name: z.string() });
-const planView = z.object({
+export const planView = z.object({
   id: z.string(),
   /** A top-level reseller's own plan (sold only in its branch); null = ISP plan. */
   reseller: ownerRef.nullable(),

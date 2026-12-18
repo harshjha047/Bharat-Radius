@@ -40,8 +40,8 @@ export const REPORTS = {
 type ReportName = keyof typeof REPORTS;
 const NAMES = Object.keys(REPORTS) as [ReportName, ...ReportName[]];
 
-const downloadQuery = rangeQuery.extend({ format: z.enum(['xlsx', 'pdf']).default('xlsx') });
-const nameParams = z.object({ name: z.enum(NAMES) });
+export const downloadQuery = rangeQuery.extend({ format: z.enum(['xlsx', 'pdf']).default('xlsx') });
+export const nameParams = z.object({ name: z.enum(NAMES) });
 const monthQuery = z.object({
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'must be YYYY-MM'),
   /** An L1 reseller's own GSTR-1 (documents it issued); leave out for the ISP's. */
@@ -64,7 +64,7 @@ const tableView = z.object({
   rows: z.array(z.record(z.string(), cell)),
   totals: z.record(z.string(), cell).optional(),
 });
-const reportView = z.object({
+export const reportView = z.object({
   name: z.string(),
   title: z.string(),
   from: z.string(),
@@ -109,6 +109,23 @@ export class ReportsService {
       .collection<TenantDoc>('tenants')
       .findOne({ _id: requireTenant(ctx) }, { projection: { legalName: 1, name: 1 } });
     return t?.legalName ?? t?.name ?? '';
+  }
+
+  /** The report as an Excel or PDF download (panel and the reseller app API). */
+  async send(ctx: AuthContext, name: ReportName, q: z.output<typeof downloadQuery>, reply: FastifyReply) {
+    const r = await this.build(ctx, name, q);
+    const file = `${name}-${r.from}-to-${r.to}.${q.format}`;
+    const data = q.format === 'pdf' ? await toPdf(r, await this.ispName(ctx)) : await toXlsx(r);
+    void reply
+      .header(
+        'content-type',
+        q.format === 'pdf'
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      )
+      .header('content-disposition', `attachment; filename="${file}"`)
+      .header('cache-control', 'private, no-store')
+      .send(data);
   }
 
   async build(ctx: AuthContext, name: ReportName, q: z.output<typeof rangeQuery>): Promise<Report> {
@@ -1044,18 +1061,6 @@ export class ReportsController {
     @Query() q: z.output<typeof downloadQuery>,
     @Res() reply: FastifyReply,
   ) {
-    const r = await this.s.build(ctx, p.name, q);
-    const file = `${p.name}-${r.from}-to-${r.to}.${q.format}`;
-    const data = q.format === 'pdf' ? await toPdf(r, await this.s.ispName(ctx)) : await toXlsx(r);
-    void reply
-      .header(
-        'content-type',
-        q.format === 'pdf'
-          ? 'application/pdf'
-          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      )
-      .header('content-disposition', `attachment; filename="${file}"`)
-      .header('cache-control', 'private, no-store')
-      .send(data);
+    await this.s.send(ctx, p.name, q, reply);
   }
 }

@@ -24,6 +24,7 @@ import { buildOpenApi } from './http/openapi.js';
 import { ValidationInterceptor } from './http/validation.interceptor.js';
 import { InfraModule } from './infra/infra.module.js';
 import { IntegrationAuth } from './integrations/integration-auth.js';
+import { ResellerApiController } from './integrations/reseller-api.js';
 import { createLogger, NestPinoLogger } from './logger.js';
 import { NasController, NasService } from './network/nas.js';
 import { PLANS_IMPORT_PATH, PlanExcel, PlanExcelController } from './network/plans-excel.js';
@@ -131,6 +132,7 @@ class AppModule {
         PortalTicketsController,
         ReportsController,
         IntegrationsController,
+        ResellerApiController,
       ],
       providers: [
         Tokens,

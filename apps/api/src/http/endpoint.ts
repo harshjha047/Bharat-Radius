@@ -25,7 +25,7 @@ export interface EndpointOptions {
    * Personal-data read log (DPDP): records who opened which customer's data, kept 3 years in `access_logs`.
    * Value = entity type; the id comes from the :id route param. For views, not changes (those use `audit`).
    */
-  access?: 'subscriber';
+  access?: 'subscriber' | 'nas';
   /** Super-admin only; anyone else gets 404 so tenant staff cannot even see the route's records exist. */
   platformOnly?: boolean;
   /**
@@ -33,6 +33,8 @@ export interface EndpointOptions {
    * actor: the app must name its signed-in user (X-Actor-Id / X-Actor-Name) for the audit log.
    * perMinute / perSecond: this route's own limit per key (429 + Retry-After), on top of the key-wide one.
    * bulk: calls count toward the key's customer-search alert window (password/KYC calls have their own).
+   * reseller: a reseller app route (X-Reseller-Id; 'write' requires it for staff keys too).
+   * sensitive: counted like password/KYC calls (sensitive limits and their bulk alert).
    */
   integration?: {
     scope: IntegrationScope;
@@ -40,6 +42,8 @@ export interface EndpointOptions {
     perMinute?: number;
     perSecond?: number;
     bulk?: boolean;
+    reseller?: 'read' | 'write';
+    sensitive?: boolean;
   };
   /** Origin + CSRF checks for unsafe methods. Off only for server-to-server routes (webhooks). */
   csrf?: boolean;
