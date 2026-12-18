@@ -42,3 +42,25 @@ export function MenuItem({
     />
   );
 }
+
+/** A menu row with a check box (multi-select); keeps the menu open when toggled. */
+export function MenuCheckboxItem({ className, children, ...p }: ComponentProps<typeof M.CheckboxItem>) {
+  return (
+    <M.CheckboxItem
+      onSelect={(e) => e.preventDefault()}
+      className={cn(
+        'flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-foreground outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent',
+        className,
+      )}
+      {...p}
+    >
+      <span
+        aria-hidden
+        className="flex size-4 shrink-0 items-center justify-center rounded border border-input text-[11px] leading-none"
+      >
+        <M.ItemIndicator>✓</M.ItemIndicator>
+      </span>
+      <span className="min-w-0">{children}</span>
+    </M.CheckboxItem>
+  );
+}
