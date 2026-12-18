@@ -48,7 +48,7 @@ import { CONFIG, type Config } from '../config.js';
 import { KycService } from '../documents/kyc.js';
 import { AppError, notFound, tooMany } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
-import { hexId, idParams, objectId, page, phone } from '../http/schemas.js';
+import { hexId, idParams, objectId, okResponse, page, phone } from '../http/schemas.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
 import { PortalService, planView } from '../portal/portal.js';
 import {
@@ -74,6 +74,8 @@ const WINDOW_SECS = 15 * 60;
 const VERIFY_LIMITS = { phone: 10, device: 20, ip: 30 } as const;
 /** Customer search per key per minute (also counts toward the bulk-access alert). */
 export const SEARCH_PER_MIN = 30;
+/** Each action (kick, mac-reset) per key per minute. */
+export const ACTION_PER_MIN = 30;
 const SNAPSHOT_TTL_MS = 30_000;
 const SNAPSHOT_CACHE_MAX = 5_000;
 const LAST_SESSION_DAYS = 45;
@@ -776,6 +778,19 @@ export class IntegrationsService {
     return this.recharges.list(ctx, { ...q, subscriberId: id.toHexString() });
   }
 
+  // Actions (ops keys, named app user): the internal services unchanged, audited by the route.
+
+  async kick(ctx: AuthContext, id: ObjectId) {
+    await this.subs.kick(ctx, id);
+    return { ok: true as const };
+  }
+
+  /** The integration profile, not the panel's subscriber view (that one carries tags, notes, syncStatus). */
+  async macReset(ctx: AuthContext, id: ObjectId) {
+    await this.subs.resetMac(ctx, id);
+    return this.get(ctx, id);
+  }
+
   async nas(ctx: AuthContext, id: ObjectId) {
     const n = await this.scoped(ctx)
       .collection<NasDeviceDoc>('nas_devices')
@@ -881,6 +896,12 @@ type Id = { id: ObjectId };
 const customer = { auth: 'integration', integration: { scope: 'customer' } } as const;
 const staff = { auth: 'integration', integration: { scope: 'staff' } } as const;
 const staffActor = { auth: 'integration', integration: { scope: 'staff', actor: true } } as const;
+/** Write routes: ops scope only, a named app user, their own per-key limit; server-to-server, so no CSRF. */
+const opsAction = {
+  auth: 'integration',
+  csrf: false,
+  integration: { scope: 'ops', actor: true, perMinute: ACTION_PER_MIN },
+} as const;
 const tags = ['integrations'];
 
 /** API for the ISP's own apps (Samadhan support first). Bearer server key; see docs/runbooks/integrations.md. */
@@ -1179,6 +1200,39 @@ export class IntegrationsController {
   })
   rechargeList(@Ctx() ctx: AuthContext, @Param() p: Id, @Query() q: z.output<typeof rechargesQuery>) {
     return this.s.rechargeList(ctx, p.id, q);
+  }
+
+  @Post('customers/:id/kick')
+  @HttpCode(200)
+  @Endpoint({
+    ...opsAction,
+    access: 'subscriber',
+    permission: 'subscribers.kick',
+    summary: 'Disconnect the live session (ops key + X-Actor-Id/X-Actor-Name; audited; 30 a minute per key)',
+    tags,
+    audit: 'subscriber.kick',
+    params: idParams,
+    response: okResponse,
+  })
+  kick(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.kick(ctx, p.id);
+  }
+
+  @Post('customers/:id/mac-reset')
+  @HttpCode(200)
+  @Endpoint({
+    ...opsAction,
+    access: 'subscriber',
+    permission: 'subscribers.write',
+    summary:
+      'Reset MAC ID: clear the MAC binding and bind to the next device that logs in (ops key + actor; audited; 30 a minute per key). Returns the customer profile',
+    tags,
+    audit: 'subscriber.mac_reset',
+    params: idParams,
+    response: profileView,
+  })
+  macReset(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.s.macReset(ctx, p.id);
   }
 
   @Get('nas/:id/status')

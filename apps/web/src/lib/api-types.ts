@@ -18224,6 +18224,169 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/integrations/customers/{id}/kick': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Disconnect the live session (ops key + X-Actor-Id/X-Actor-Name; audited; 30 a minute per key) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/customers/{id}/mac-reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset MAC ID: clear the MAC binding and bind to the next device that logs in (ops key + actor; audited; 30 a minute per key). Returns the customer profile */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              subscriberId: string;
+              tenantId: string;
+              customerNo: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                line1: string;
+                line2: string | null;
+                city: string;
+                district: string | null;
+                state: string;
+                pincode: string;
+                lat: number | null;
+                lng: number | null;
+              };
+              popName: string | null;
+              username: string | null;
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              status: 'active' | 'suspended' | 'disabled' | 'deleted';
+              suspendReason: string | null;
+              expired: boolean;
+              expiresAt: string | null;
+              plan: {
+                id: string;
+                name: string;
+                downloadKbps: number;
+                uploadKbps: number;
+                validityDays: number;
+              } | null;
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              staticIp: string | null;
+              macLock: string | null;
+              kyc: {
+                /** @enum {string} */
+                status: 'pending' | 'verified' | 'rejected';
+                cafNo: string | null;
+                aadhaar: string | null;
+              };
+              activatedAt: string | null;
+              createdAt: string;
+              updatedAt: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/integrations/nas/{id}/status': {
     parameters: {
       query?: never;

@@ -58,7 +58,7 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
-  integration-create  --tenant <slug> --name <n> --scopes <staff|customer> [--ip <cidr,...>] [--expires <date>]
+  integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops>[,...] [--ip <cidr,...>] [--expires <date>]
                       [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
                  (FIELD_ENCRYPTION_KEY needed with --webhook)

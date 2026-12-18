@@ -40002,6 +40002,348 @@
         }
       }
     },
+    "/api/v1/integrations/customers/{id}/kick": {
+      "post": {
+        "summary": "Disconnect the live session (ops key + X-Actor-Id/X-Actor-Name; audited; 30 a minute per key)",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.kick",
+        "x-integration": {
+          "scope": "ops",
+          "actor": true,
+          "perMinute": 30
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/customers/{id}/mac-reset": {
+      "post": {
+        "summary": "Reset MAC ID: clear the MAC binding and bind to the next device that logs in (ops key + actor; audited; 30 a minute per key). Returns the customer profile",
+        "tags": ["integrations"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "x-integration": {
+          "scope": "ops",
+          "actor": true,
+          "perMinute": 30
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "subscriberId": {
+                      "type": "string"
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "properties": {
+                        "line1": {
+                          "type": "string"
+                        },
+                        "line2": {
+                          "type": ["string", "null"]
+                        },
+                        "city": {
+                          "type": "string"
+                        },
+                        "district": {
+                          "type": ["string", "null"]
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "pincode": {
+                          "type": "string"
+                        },
+                        "lat": {
+                          "type": ["number", "null"]
+                        },
+                        "lng": {
+                          "type": ["number", "null"]
+                        }
+                      },
+                      "required": ["line1", "line2", "city", "district", "state", "pincode", "lat", "lng"],
+                      "additionalProperties": false
+                    },
+                    "popName": {
+                      "type": ["string", "null"]
+                    },
+                    "username": {
+                      "type": ["string", "null"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "suspended", "disabled", "deleted"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "expired": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "plan": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "downloadKbps": {
+                              "type": "number"
+                            },
+                            "uploadKbps": {
+                              "type": "number"
+                            },
+                            "validityDays": {
+                              "type": "number"
+                            }
+                          },
+                          "required": ["id", "name", "downloadKbps", "uploadKbps", "validityDays"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "staticIp": {
+                      "type": ["string", "null"]
+                    },
+                    "macLock": {
+                      "type": ["string", "null"]
+                    },
+                    "kyc": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": ["pending", "verified", "rejected"]
+                        },
+                        "cafNo": {
+                          "type": ["string", "null"]
+                        },
+                        "aadhaar": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "cafNo", "aadhaar"],
+                      "additionalProperties": false
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "subscriberId",
+                    "tenantId",
+                    "customerNo",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "popName",
+                    "username",
+                    "connectionType",
+                    "billingType",
+                    "status",
+                    "suspendReason",
+                    "expired",
+                    "expiresAt",
+                    "plan",
+                    "reseller",
+                    "staticIp",
+                    "macLock",
+                    "kyc",
+                    "activatedAt",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/integrations/nas/{id}/status": {
       "get": {
         "summary": "Router health from RADIUS: up, likely_down (silent with customers online) or unknown",

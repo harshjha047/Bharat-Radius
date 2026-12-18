@@ -33,6 +33,16 @@ describe('integration keys', () => {
     expect(hasScope(new Set(['customer']), 'customer')).toBe(true);
   });
 
+  it('ops is separate: it implies no read scope, and no read scope implies it', () => {
+    expect(hasScope(new Set(['ops']), 'ops')).toBe(true);
+    expect(hasScope(new Set(['ops']), 'customer')).toBe(false);
+    expect(hasScope(new Set(['ops']), 'staff')).toBe(false);
+    expect(hasScope(new Set(['staff']), 'ops')).toBe(false);
+    expect(hasScope(new Set(['customer']), 'ops')).toBe(false);
+    expect(hasScope(new Set(['staff', 'ops']), 'ops')).toBe(true);
+    expect(hasScope(new Set(['staff', 'ops']), 'customer')).toBe(true);
+  });
+
   it('IP allow-lists take CIDRs and bare addresses (v4, v6) and refuse junk', () => {
     const b = allowList(['203.0.113.0/24', '198.51.100.7', '2001:db8::/48']);
     expect(b.check('203.0.113.200', 'ipv4')).toBe(true);
@@ -71,6 +81,7 @@ describe('integration keys', () => {
 
   it('checks scopes and webhook URLs given on the command line', () => {
     expect(parseScopes('staff,customer,staff')).toEqual(['staff', 'customer']);
+    expect(parseScopes('staff,ops')).toEqual(['staff', 'ops']);
     expect(() => parseScopes('admin')).toThrow();
     expect(checkWebhookUrl('https://samadhan.example.in/hooks/br')).toBe(
       'https://samadhan.example.in/hooks/br',

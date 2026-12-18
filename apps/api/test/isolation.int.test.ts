@@ -151,6 +151,9 @@ const NOT_RECORD_ROUTES = new Set([
   '/api/v1/integrations/customers/:id/invoices/:invoiceId/pdf',
   '/api/v1/integrations/customers/:id/payments-list',
   '/api/v1/integrations/customers/:id/recharges',
+  // Ops key actions: another ISP's key gets 404 and changes nothing, in integration-ops.int.test.ts.
+  '/api/v1/integrations/customers/:id/kick',
+  '/api/v1/integrations/customers/:id/mac-reset',
 ]);
 
 const BODIES: Record<string, unknown> = {

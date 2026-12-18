@@ -16,7 +16,13 @@ sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
   --webhook https://samadhan.example.in/hooks/bharatradius
 sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
   --tenant <isp-slug> --name "Samadhan app" --scopes customer --ip 203.0.113.7/32
+# ops: the two actions only (disconnect, MAC reset); combine with staff for a NOC app that also reads
+sudo docker compose run --rm --no-deps api node dist/cli.js integration-create \
+  --tenant <isp-slug> --name "Drishyam NOC" --scopes staff,ops --expires 2027-06-30
 ```
+
+Scopes: `staff` includes `customer`. `ops` is separate both ways: an ops-only key reads nothing (403 on every
+read route), and a staff key cannot act (403 on kick and mac-reset).
 
 The key (`brk_<id>_<secret>`) and the webhook signing secret (`whsec_…`) are printed once; put them in the app's
 secret store. Only a SHA-256 of the key is kept.
@@ -58,7 +64,7 @@ as they were; check `integration-list` first, since an outdated list will lock t
 
 ```
 Authorization: Bearer brk_…
-X-Actor-Id: <app user id>        # required on password and KYC routes, recommended everywhere
+X-Actor-Id: <app user id>        # required on password, KYC, kick and mac-reset; recommended everywhere
 X-Actor-Name: <app user name>
 ```
 
@@ -85,6 +91,8 @@ X-Actor-Name: <app user name>
 | `GET nas/:id/status` | customer | `up`, `likely_down`, `unknown` |
 | `GET incidents?status=open\|resolved\|all`, `GET incidents/:id` | customer | Outages; detail lists affected customers |
 | `GET resellers/:id`, `GET resellers/:id/subscribers?q=` | staff | Reseller and its branch's customers |
+| `POST customers/:id/kick` | ops + actor | Disconnect the live session; `{ok: true}`. Audited `subscriber.kick` with the app user; 30 a minute per key |
+| `POST customers/:id/mac-reset` | ops + actor | Clear the MAC binding, bind to the next device that logs in; returns the `customers/:id` profile. Audited `subscriber.mac_reset`; 30 a minute per key; 409 for static-IP customers |
 | `GET events?after=<id>&types=a,b` | staff | Replay, oldest first, kept 7 days |
 
 Router topology is staff-only: for a key without `staff`, every response leaves out `nasIp` and `nasName`, and the `ip` of a router object (`nas.ip` in snapshot and outages, `ip` in `nas/:id/status`).
@@ -95,6 +103,7 @@ Router topology is staff-only: for a key without `staff`, every response leaves 
 |---|---|
 | All calls | `INTEGRATION_RATE_PER_MIN` (600) per key per minute; over it: 429 with `Retry-After` |
 | Customer search `GET customers` | 30 per key per minute (429 with `Retry-After`); every call also counts toward the bulk-access alert below |
+| Actions `POST customers/:id/kick`, `POST customers/:id/mac-reset` | 30 per key per minute for each action (429 with `Retry-After`); `X-Actor-Id` and `X-Actor-Name` required (400 without) |
 | Sensitive calls: `GET customers/:id/password`, `GET customers/:id/kyc`, each open of a KYC file link | `INTEGRATION_SENSITIVE_PER_MIN` (30) per key per minute and `INTEGRATION_SENSITIVE_PER_HOUR` (300) per key per hour; over either: 429 with `Retry-After`; the first refusal in each window is audited `integration.sensitive_limited` (`perMinute` / `perHour`) |
 | Audit of sensitive calls | `subscriber.password_reveal`, `kyc.links_issue`, `kyc.view`: key name and app user, client address, subscriber id; never the password or the document |
 | New address | Each key keeps the 50 addresses it was used from most recently (`seen`); IPv6 counts by /64 (`2001:db8:1:2::/64`), so one host rotating inside its /64 is one address. A new one is audited `integration.new_address` (at most 10 entries per key per hour) and alerts (`IntegrationKeyNewAddress`, warning) |

@@ -1316,40 +1316,43 @@ const ipPools: Migration = {
   },
 };
 
+/** integration_clients validator; `scopes` is the scope enum as of the migration that applies it. */
+const integrationClientsSchema = (scopes: readonly string[]) => ({
+  bsonType: 'object',
+  required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
+  properties: {
+    tenantId: oid,
+    name: str,
+    keyId: { bsonType: 'string', pattern: '^[0-9a-f]{16}$' },
+    keyHash: { bsonType: 'string', pattern: '^[0-9a-f]{64}$' },
+    scopes: { bsonType: 'array', minItems: 1, items: { enum: [...scopes] } },
+    ipAllow: { bsonType: 'array', items: str },
+    expiresAt: date,
+    seen: {
+      bsonType: 'array',
+      maxItems: 50,
+      items: {
+        bsonType: 'object',
+        required: ['ip', 'firstAt', 'lastAt'],
+        properties: { ip: str, firstAt: date, lastAt: date },
+      },
+    },
+    alerts: { bsonType: 'object', properties: { new_address: date, bulk_sensitive: date } },
+    webhook: {
+      bsonType: 'object',
+      required: ['url', 'secret'],
+      properties: { url: str, secret: encrypted, cursor: oid },
+    },
+    status: { enum: ['active', 'disabled'] },
+    ...standard,
+  },
+});
+
 /** Integration keys: no IP lock needed (empty ipAllow = any address), optional expiry, seen addresses, alerts. */
 const integrationKeysAnyIp: Migration = {
   id: '027_integration_keys_any_ip',
   async up(db) {
-    await ensureCollection(db, 'integration_clients', {
-      bsonType: 'object',
-      required: ['tenantId', 'name', 'keyId', 'keyHash', 'scopes', 'ipAllow', 'status', ...standardRequired],
-      properties: {
-        tenantId: oid,
-        name: str,
-        keyId: { bsonType: 'string', pattern: '^[0-9a-f]{16}$' },
-        keyHash: { bsonType: 'string', pattern: '^[0-9a-f]{64}$' },
-        scopes: { bsonType: 'array', minItems: 1, items: { enum: ['customer', 'staff'] } },
-        ipAllow: { bsonType: 'array', items: str },
-        expiresAt: date,
-        seen: {
-          bsonType: 'array',
-          maxItems: 50,
-          items: {
-            bsonType: 'object',
-            required: ['ip', 'firstAt', 'lastAt'],
-            properties: { ip: str, firstAt: date, lastAt: date },
-          },
-        },
-        alerts: { bsonType: 'object', properties: { new_address: date, bulk_sensitive: date } },
-        webhook: {
-          bsonType: 'object',
-          required: ['url', 'secret'],
-          properties: { url: str, secret: encrypted, cursor: oid },
-        },
-        status: { enum: ['active', 'disabled'] },
-        ...standard,
-      },
-    });
+    await ensureCollection(db, 'integration_clients', integrationClientsSchema(['customer', 'staff']));
   },
 };
 
@@ -1367,11 +1370,16 @@ const macBind: Migration = {
   },
 };
 
-/** Integration per-customer lists: invoices newest first by subscriber (payments and recharges already have it). */
+/**
+ * Integration per-customer API: invoices newest first by subscriber (payments and recharges already have it), and
+ * the `ops` key scope.
+ */
 const integrationCustomerApi: Migration = {
   id: '028_integration_customer_api',
   async up(db) {
     await ensureIndexes(db, 'invoices', [{ key: { tenantId: 1, subscriberId: 1, _id: -1 } }]);
+    // Keys may hold the `ops` scope (kick, MAC reset). Only the scope enum changes.
+    await ensureCollection(db, 'integration_clients', integrationClientsSchema(['customer', 'staff', 'ops']));
   },
 };
 

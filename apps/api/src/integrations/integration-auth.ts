@@ -38,6 +38,8 @@ const PERMISSIONS: Record<IntegrationScope, readonly Permission[]> = {
     'billing.read',
     'resellers.read',
   ],
+  // Only the action routes (kick, mac-reset) ask for these; ops holds no read permission.
+  ops: ['subscribers.kick', 'subscribers.write'],
 };
 
 /** Routes guarded by these are "sensitive": their own per-key limit and the bulk alert (plus KYC file opens). */
@@ -61,6 +63,7 @@ interface Cached {
   allow: BlockList | null;
 }
 
+/** `staff` includes `customer`; `ops` is separate both ways (it neither implies nor is implied by another scope). */
 export const hasScope = (scopes: ReadonlySet<IntegrationScope>, need: IntegrationScope) =>
   scopes.has(need) || (need === 'customer' && scopes.has('staff'));
 

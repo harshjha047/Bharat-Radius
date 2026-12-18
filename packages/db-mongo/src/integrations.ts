@@ -7,9 +7,10 @@ import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
  * Server-to-server access for the ISP's own apps (Samadhan support, Drishyam monitoring). A client belongs to one
  * ISP; its key is shown once and stored as a SHA-256 hash (the key is 256 random bits, so no salt or KDF is needed).
  * `customer` keys serve the customer app (verify, profile, live status); `staff` keys also reach staff-only data
- * (login failures, PPPoE password, KYC files, payments, resellers, events).
+ * (login failures, PPPoE password, KYC files, payments, resellers, events). `ops` keys may act on a customer
+ * (disconnect, MAC reset) and nothing else: ops grants no read, and no other scope grants ops.
  */
-export const INTEGRATION_SCOPES = ['customer', 'staff'] as const;
+export const INTEGRATION_SCOPES = ['customer', 'staff', 'ops'] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 /** new_address: the key was used from an address not seen before; bulk_sensitive: many password/KYC calls. */
 export const INTEGRATION_ALERT_KINDS = ['new_address', 'bulk_sensitive'] as const;
