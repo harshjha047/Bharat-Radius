@@ -63,7 +63,7 @@ const schema = z
     },
     {
       path: ['validity'],
-      message: `Between ${VALIDITY_DAYS.min} and ${VALIDITY_DAYS.max} days (${VALIDITY_DAYS.max / 365} years)`,
+      message: `Between ${VALIDITY_DAYS.min} and ${VALIDITY_DAYS.max} days`,
     },
   );
 type Values = z.infer<typeof schema>;
