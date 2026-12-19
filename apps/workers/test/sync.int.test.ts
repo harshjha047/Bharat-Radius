@@ -4,6 +4,7 @@ import pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  changePasswords,
   connectMongo,
   insertSubscriber,
   migrate,
@@ -998,6 +999,65 @@ describe('password learning (docs/design/password-learning.md)', () => {
         [u],
       ),
     ).toEqual({ n: '0' });
+  });
+
+  it('a pending subscriber changed by the bulk password change is never overwritten by a later learn', async () => {
+    const u = `lb${run}`;
+    const id = await pendingSub(u);
+    const cur = (await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id }))!;
+    // The same writer the Excel bulk change (POST /subscribers/passwords/import) uses.
+    await changePasswords(client, db, crypto, {
+      tenantId: t,
+      actor: { id: 'tester', type: 'staff', name: 'Tester' },
+      items: [{ cur, password: 'Bulk-Pass-1' }],
+    });
+    const after = (await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id }))!;
+    expect(after.passwordState).toBeUndefined();
+    expect(after.learnEpoch).toBe(1);
+    // Before the sync reaches RADIUS: a trust_first login still learns there (PostgreSQL says pending, epoch 0) …
+    expect(await learn(u, 'Learned-Later-9')).toBe('learned');
+    // … and a confirm candidate is confirmed for the old epoch; the copy-back refuses both (no longer pending).
+    await admin.query(
+      `INSERT INTO password_learn (tenant_id, subscriber_id, username, nas, mode, epoch, pw_enc, state, decided_at, external_id)
+       SELECT tenant_id, id, username, $2, 'confirm', 0, radius_encrypt_password('Confirmed-Later-8', $3), 'confirmed',
+              now(), external_id
+         FROM subscribers WHERE username = $1`,
+      [u, nasIp, PW_KEY],
+    );
+    await new PasswordLearnCopy(pool, client, db, crypto, PW_KEY).run();
+    let doc = (await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id }))!;
+    expect(crypto.decrypt(doc.pppoePassword!, `subscribers.pppoe:${id.toHexString()}`)).toBe('Bulk-Pass-1');
+    expect(doc.passwordState).toBeUndefined();
+    // The sync then writes the staff password and voids every learn row of the old epoch in the same transaction.
+    await lw.drain();
+    expect(
+      await one<{ pw_state: string; learn_epoch: number }>(
+        'SELECT pw_state, learn_epoch FROM subscribers WHERE username = $1',
+        [u],
+      ),
+    ).toEqual({ pw_state: 'set', learn_epoch: 1 });
+    const pass = await withKey(
+      async (c) =>
+        (
+          await c.query<{ value: string }>(
+            `SELECT value FROM radius_check($1, $2, NULL) WHERE attribute = 'Cleartext-Password'`,
+            [nasIp, u],
+          )
+        ).rows[0]?.value,
+    );
+    expect(pass).toBe('Bulk-Pass-1');
+    expect(
+      await one<{ n: string }>(
+        `SELECT count(*)::text AS n FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id
+          WHERE s.username = $1 AND (pl.state NOT IN ('discarded') OR pl.pw_enc IS NOT NULL) AND pl.copied_at IS NULL`,
+        [u],
+      ),
+    ).toEqual({ n: '0' });
+    // Later logins never learn again, and nothing more is copied.
+    expect(await learn(u, 'Learned-Even-Later-7')).toBe('ineligible');
+    await new PasswordLearnCopy(pool, client, db, crypto, PW_KEY).run();
+    doc = (await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id }))!;
+    expect(crypto.decrypt(doc.pppoePassword!, `subscribers.pppoe:${id.toHexString()}`)).toBe('Bulk-Pass-1');
   });
 
   it('confirm: every printable ASCII character survives the hex hand-over; limits stop a fourth attempt a minute', async () => {

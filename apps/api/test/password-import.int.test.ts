@@ -161,6 +161,30 @@ describe('bulk PPPoE password change (Excel)', () => {
     expect(all).not.toMatch(/Commit-Pass|Fresh-Pass|Good-Pass/);
   });
 
+  it('ends password learning exactly like one edit: state set, learned cleared, epoch bumped', async () => {
+    const col = h.db.collection<SubscriberDoc>('subscribers');
+    const viaBulk = await seedSubscriber(h, tenant, 'pwi.end.bulk');
+    const viaEdit = await seedSubscriber(h, tenant, 'pwi.end.edit');
+    const learnedState = {
+      passwordState: 'learned' as const,
+      learnEpoch: 2,
+      learned: { at: new Date(), mac: 'AA:BB:CC:00:00:01', mode: 'trust_first' as const },
+    };
+    await col.updateMany({ _id: { $in: [viaBulk, viaEdit] } }, { $set: learnedState });
+    const bulk = await upload(admin, await xlsx([['pwi.end.bulk', 'Bulk-End-1']]));
+    expect(bulk.body.status, JSON.stringify(bulk.body)).toBe('done');
+    const one = await admin.req('PATCH', `/api/v1/subscribers/${viaEdit.toHexString()}`, {
+      pppoePassword: 'Edit-End-1',
+    });
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    const [b, e] = await Promise.all([col.findOne({ _id: viaBulk }), col.findOne({ _id: viaEdit })]);
+    for (const d of [b!, e!]) {
+      expect(d.passwordState).toBeUndefined();
+      expect(d.learned).toBeUndefined();
+      expect(d.learnEpoch).toBe(3);
+    }
+  });
+
   it('needs the same permission as a password change (subscribers.write)', async () => {
     expect((await upload(accountant, await xlsx([['pwi.c', 'Denied-Pass-1']]), true)).status).toBe(403);
   });
