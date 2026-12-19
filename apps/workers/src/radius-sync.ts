@@ -245,7 +245,7 @@ export class RadiusSync {
                     pw_state = CASE WHEN ${keep} THEN 'learned' ELSE $14 END,
                     plan_id = $6, status = $7, expires_at = $8, static_ip = $9::inet, mac_lock = $10, sim_use = $11,
                     fup_active = $12, conn_type = $13, learn_epoch = $15, reseller_ext = $16, updated_at = now()`;
-      return upsert(tx, [
+      const pgId = await upsert(tx, [
         { sql: `UPDATE subscribers SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
           sql: `UPDATE subscribers SET external_id = $1, ${cols}
@@ -262,6 +262,17 @@ export class RadiusSync {
           params: p,
         },
       ]);
+      // Same transaction: learn rows not applied yet are void once the password is set by staff (state no longer
+      // pending) or reset (newer epoch), so a candidate or a trust_first learn can never overwrite it later.
+      await tx.query(
+        `UPDATE password_learn SET state = 'discarded', reason = 'reset', decided_at = now(), lease_until = NULL,
+                                   pw_enc = NULL, pw_digest = NULL
+          WHERE subscriber_id = $1 AND copied_at IS NULL
+            AND state IN ('candidate', 'checking', 'confirmed', 'learned')
+            AND (epoch <> $2 OR $3 <> 'pending')`,
+        [pgId, s.learnEpoch ?? 0, pwState],
+      );
+      return pgId;
     });
     // Only the version we wrote is marked synced; a newer edit keeps "pending" until its own row runs.
     await col.updateOne({ _id: id, version: s.version }, { $set: { syncStatus: 'synced', radiusId: pgId } });

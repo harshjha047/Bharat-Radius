@@ -35,7 +35,7 @@ const upload = (c: Client, file: Buffer, dryRun = false) =>
   c.req('POST', `${PATH}?dryRun=${dryRun}`, file, { 'content-type': XLSX_MIME, 'x-file-name': 'pw.xlsx' });
 const passwordOf = async (id: ObjectId) => {
   const s = await h.db.collection<SubscriberDoc>('subscribers').findOne({ _id: id });
-  return h.crypto.decrypt(s!.pppoePassword, `subscribers.pppoe:${id.toHexString()}`);
+  return h.crypto.decrypt(s!.pppoePassword!, `subscribers.pppoe:${id.toHexString()}`);
 };
 const outboxRows = (id: ObjectId) => h.db.collection<OutboxDoc>('outbox').countDocuments({ entityId: id });
 

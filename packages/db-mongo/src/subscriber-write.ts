@@ -1,6 +1,6 @@
 import { ObjectId, type ClientSession, type Db, type MongoClient } from 'mongodb';
 import type { FieldCrypto } from '@isp/shared';
-import type { OutboxDoc, SubscriberDoc } from './types.js';
+import type { AuditLogDoc, OutboxDoc, SubscriberDoc } from './types.js';
 
 /** Lower-case prefix tokens for the indexed search (name words, username, phone, customer number). */
 export function searchTokens(s: {
@@ -162,4 +162,94 @@ export async function insertSubscriber(
     }),
   );
   return doc!;
+}
+
+/**
+ * A password set by staff (one edit, or the Excel bulk change) ends password learning, the same way for both:
+ * the state goes back to `set` and the learn epoch is bumped, so a candidate or a learn still in flight for the old
+ * epoch is never applied (the worker's copy-back and the RADIUS sync both check it). Null when nothing to end.
+ */
+export function endPasswordLearning(cur: Pick<SubscriberDoc, 'passwordState' | 'learnEpoch'>) {
+  if (!cur.passwordState) return null;
+  return {
+    set: { learnEpoch: (cur.learnEpoch ?? 0) + 1 },
+    unset: { passwordState: '', learned: '' } as Record<string, ''>,
+  };
+}
+
+export class PasswordChangeConflict extends Error {}
+
+/**
+ * Many PPPoE password changes at once (Excel bulk change), as a single edit makes them: encrypted under the same
+ * AAD, version bumped, password learning ended (endPasswordLearning), RADIUS sync queued (no CoA) and one audit
+ * entry per subscriber (never the value), all in one transaction. A subscriber changed meanwhile aborts the whole
+ * batch with PasswordChangeConflict. `items` must come from the caller's scope.
+ */
+export async function changePasswords(
+  client: MongoClient,
+  db: Db,
+  crypto: FieldCrypto,
+  p: {
+    tenantId: ObjectId;
+    actor: AuditLogDoc['actor'];
+    items: { cur: SubscriberDoc; password: string }[];
+    audit?: { change: string; fileName: string; ip?: string; requestId?: string; userAgent?: string };
+  },
+): Promise<void> {
+  if (!p.items.length) return;
+  const now = new Date();
+  await client.withSession((session) =>
+    session.withTransaction(async () => {
+      const r = await db.collection<SubscriberDoc>('subscribers').bulkWrite(
+        p.items.map(({ cur, password }) => {
+          const end = endPasswordLearning(cur);
+          return {
+            updateOne: {
+              filter: {
+                _id: cur._id,
+                tenantId: p.tenantId,
+                version: cur.version,
+                status: { $ne: 'deleted' },
+              },
+              update: {
+                $set: {
+                  pppoePassword: crypto.encrypt(password, pppoeAad(cur._id)),
+                  ...end?.set,
+                  syncStatus: 'pending',
+                  updatedAt: now,
+                  updatedBy: p.actor.id,
+                },
+                $inc: { version: 1 },
+                ...(end ? { $unset: end.unset } : {}),
+              },
+            },
+          };
+        }),
+        { session, ordered: false },
+      );
+      if (r.matchedCount !== p.items.length) throw new PasswordChangeConflict();
+      await db.collection<OutboxDoc>('outbox').insertMany(
+        p.items.map(({ cur }) => subscriberOutboxRow(p.tenantId, cur._id, now)),
+        { session },
+      );
+      if (p.audit) {
+        const a = p.audit;
+        await db.collection<AuditLogDoc>('audit_logs').insertMany(
+          p.items.map(({ cur }) => ({
+            _id: new ObjectId(),
+            tenantId: p.tenantId,
+            actor: p.actor,
+            action: 'subscriber.password_change',
+            entity: { type: 'subscriber', id: cur._id.toHexString() },
+            after: { change: a.change, fileName: a.fileName },
+            ...(a.ip ? { ip: a.ip } : {}),
+            ...(a.requestId ? { requestId: a.requestId } : {}),
+            ...(a.userAgent ? { userAgent: a.userAgent.slice(0, 300) } : {}),
+            createdAt: now,
+          })),
+          { session },
+        );
+      }
+    }),
+  );
 }

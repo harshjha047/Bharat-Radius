@@ -24,7 +24,6 @@ import {
   type ConnectionType,
   ScopedDb,
   type NewSubscriber,
-  type AuditLogDoc,
   type CoaLogDoc,
   type MongoHandle,
   type OutboxDoc,
@@ -37,6 +36,9 @@ import {
   NOT_SELLABLE,
   planSellableIn,
   LIVE_SUBSCRIBER_STATUSES,
+  changePasswords,
+  endPasswordLearning,
+  PasswordChangeConflict,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
@@ -791,10 +793,11 @@ export class SubscribersService {
     if (problem) throw new AppError(400, 'VALIDATION_FAILED', problem);
     if (b.pppoePassword) {
       set.pppoePassword = this.crypto.encrypt(b.pppoePassword, pwAad(id));
-      // A password set by staff ends pending / learned (password learning).
-      if (cur.passwordState) {
-        unset.passwordState = '';
-        unset.learned = '';
+      // A password set by staff ends password learning (the bulk change does the same: endPasswordLearning).
+      const end = endPasswordLearning(cur);
+      if (end) {
+        Object.assign(set, end.set);
+        Object.assign(unset, end.unset);
       }
     }
     if (moving) {
@@ -816,10 +819,8 @@ export class SubscribersService {
   }
 
   /**
-   * Many PPPoE password changes at once (Excel), as PATCH does them: encrypted under the same AAD, version bumped,
-   * RADIUS sync queued (a password change needs no CoA). One transaction: a subscriber changed meanwhile, or any
-   * other failure, leaves every password as it was. `items` come from this caller's scope (col(ctx)).
-   * `audit`: one "password changed" entry per subscriber (never the value), written in the same transaction.
+   * Many PPPoE password changes at once (Excel): the shared writer (changePasswords) does exactly what update()
+   * does for one: same encryption, password learning ended, RADIUS sync, audit without the value, one transaction.
    */
   async setPasswords(
     ctx: AuthContext,
@@ -827,54 +828,18 @@ export class SubscribersService {
     audit?: { change: string; fileName: string; ip?: string; requestId?: string; userAgent?: string },
   ) {
     if (!ctx.tenantId || !items.length) return;
-    const tenantId = ctx.tenantId;
-    const now = new Date();
-    const by = ctx.userId.toHexString();
-    await this.outbox.tx(async (session) => {
-      const r = await this.mongo.db.collection<SubscriberDoc>('subscribers').bulkWrite(
-        items.map(({ cur, password }) => ({
-          updateOne: {
-            filter: { _id: cur._id, tenantId, version: cur.version, status: { $ne: 'deleted' } },
-            update: {
-              $set: {
-                pppoePassword: this.crypto.encrypt(password, pwAad(cur._id)),
-                syncStatus: 'pending',
-                updatedAt: now,
-                updatedBy: by,
-              },
-              $inc: { version: 1 },
-            },
-          },
-        })),
-        { session, ordered: false },
-      );
-      if (r.matchedCount !== items.length)
+    try {
+      await changePasswords(this.mongo.client, this.mongo.db, this.crypto, {
+        tenantId: ctx.tenantId,
+        actor: actorOf(ctx),
+        items,
+        ...(audit ? { audit } : {}),
+      });
+    } catch (e) {
+      if (e instanceof PasswordChangeConflict)
         throw conflict('Some subscribers were changed at the same time. Nothing was changed; try again.');
-      await this.outbox.enqueueMany(
-        session,
-        tenantId,
-        'subscriber',
-        items.map((i) => i.cur._id),
-      );
-      if (audit) {
-        const actor = actorOf(ctx);
-        await this.mongo.db.collection<AuditLogDoc>('audit_logs').insertMany(
-          items.map(({ cur }) => ({
-            _id: new ObjectId(),
-            tenantId,
-            actor,
-            action: 'subscriber.password_change',
-            entity: { type: 'subscriber', id: cur._id.toHexString() },
-            after: { change: audit.change, fileName: audit.fileName },
-            ...(audit.ip ? { ip: audit.ip } : {}),
-            ...(audit.requestId ? { requestId: audit.requestId } : {}),
-            ...(audit.userAgent ? { userAgent: audit.userAgent.slice(0, 300) } : {}),
-            createdAt: now,
-          })),
-          { session },
-        );
-      }
-    });
+      throw e;
+    }
   }
 
   async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
