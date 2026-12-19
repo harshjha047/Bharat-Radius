@@ -10875,6 +10875,186 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/recharges/bulk/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk renewal preview: per subscriber eligible (plan, price, GST, expiry) or skipped (reason); totals, wallet, shortfall */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            subscriberIds: string[];
+            /** @enum {string} */
+            payment?: 'cash' | 'none';
+            note?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                subscriber: {
+                  id: string;
+                  name: string;
+                  username: string | null;
+                  customerNo: string;
+                };
+                /** @enum {string} */
+                status: 'eligible' | 'skipped';
+                reason:
+                  | (
+                      | 'deleted'
+                      | 'postpaid'
+                      | 'no_plan'
+                      | 'plan_archived'
+                      | 'plan_not_sellable'
+                      | 'branch_suspended'
+                      | 'rate_inactive'
+                    )
+                  | null;
+                plan: {
+                  id: string;
+                  name: string;
+                } | null;
+                walletPricePaise: number;
+                customerPricePaise: number;
+                taxPaise: number;
+                customerTotalPaise: number;
+                currentExpiresAt: string | null;
+                newExpiresAt: string | null;
+              }[];
+              eligible: number;
+              skipped: number;
+              /** @enum {string} */
+              payment: 'wallet' | 'cash' | 'none';
+              walletTotalPaise: number;
+              customerTotalPaise: number;
+              totalPaise: number;
+              walletBalancePaise: number | null;
+              walletUnlimited: boolean;
+              shortfallPaise: number;
+              previewHash: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/recharges/bulk': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk renewal, all or nothing (same plan, one invoice each). Send the preview total and hash; Idempotency-Key required */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            subscriberIds: string[];
+            /** @enum {string} */
+            payment?: 'cash' | 'none';
+            note?: string;
+            previewTotalPaise: number;
+            previewHash: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              batchId: string;
+              renewed: number;
+              skipped: number;
+              recharges: {
+                subscriberId: string;
+                rechargeId: string;
+                invoiceId: string | null;
+                newExpiresAt: string;
+              }[];
+              amountPaise: number;
+              totalPaise: number;
+              replayed: boolean;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/recharges/quote': {
     parameters: {
       query?: never;
@@ -19712,6 +19892,186 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/recharges/bulk/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk renewal preview: per subscriber eligible (plan, price, GST, expiry) or skipped (reason); totals, wallet, shortfall (panel POST /recharges/bulk/preview) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            subscriberIds: string[];
+            /** @enum {string} */
+            payment?: 'cash' | 'none';
+            note?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                subscriber: {
+                  id: string;
+                  name: string;
+                  username: string | null;
+                  customerNo: string;
+                };
+                /** @enum {string} */
+                status: 'eligible' | 'skipped';
+                reason:
+                  | (
+                      | 'deleted'
+                      | 'postpaid'
+                      | 'no_plan'
+                      | 'plan_archived'
+                      | 'plan_not_sellable'
+                      | 'branch_suspended'
+                      | 'rate_inactive'
+                    )
+                  | null;
+                plan: {
+                  id: string;
+                  name: string;
+                } | null;
+                walletPricePaise: number;
+                customerPricePaise: number;
+                taxPaise: number;
+                customerTotalPaise: number;
+                currentExpiresAt: string | null;
+                newExpiresAt: string | null;
+              }[];
+              eligible: number;
+              skipped: number;
+              /** @enum {string} */
+              payment: 'wallet' | 'cash' | 'none';
+              walletTotalPaise: number;
+              customerTotalPaise: number;
+              totalPaise: number;
+              walletBalancePaise: number | null;
+              walletUnlimited: boolean;
+              shortfallPaise: number;
+              previewHash: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/recharges/bulk': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk renewal, all or nothing (same plan, one invoice each). Send the preview total and hash; Idempotency-Key required (panel POST /recharges/bulk) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            subscriberIds: string[];
+            /** @enum {string} */
+            payment?: 'cash' | 'none';
+            note?: string;
+            previewTotalPaise: number;
+            previewHash: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              batchId: string;
+              renewed: number;
+              skipped: number;
+              recharges: {
+                subscriberId: string;
+                rechargeId: string;
+                invoiceId: string | null;
+                newExpiresAt: string;
+              }[];
+              amountPaise: number;
+              totalPaise: number;
+              replayed: boolean;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

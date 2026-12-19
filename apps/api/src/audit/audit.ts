@@ -26,6 +26,8 @@ interface Note {
   after?: object | null;
   entityId?: ObjectId | string;
   tenantId?: ObjectId;
+  /** Default: the route's audit action (a bulk route notes each item under the single item's action). */
+  action?: string;
 }
 
 const store = new AsyncLocalStorage<{ notes: Note[] }>();
@@ -142,7 +144,7 @@ export class AuditInterceptor implements NestInterceptor {
                 .record({
                   tenantId: n.tenantId ?? ctx.tenantId,
                   actor: actorOf(ctx),
-                  action,
+                  action: n.action ?? action,
                   entity: { type: entityType, id: id == null ? null : String(id) },
                   ...(d.before ? { before: d.before } : {}),
                   ...(d.after && Object.keys(d.after).length ? { after: d.after } : {}),

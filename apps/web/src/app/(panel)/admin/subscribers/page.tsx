@@ -1,9 +1,10 @@
 'use client';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { BulkRenewDialog } from '@/components/bulk-renew';
 import { SubscriberState, SyncState } from '@/components/status';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -131,6 +132,14 @@ function SubscribersList() {
     placeholderData: (prev) => prev,
   });
   const rows = list.data?.pages.flatMap((p) => p.items);
+  // Ticked rows for bulk renewal: only the rows on screen; a new filter starts a new selection.
+  const filterKey = JSON.stringify([dq, status, planId, expiry, kyc, staticIp, conn]);
+  const [sel, setSel] = useState<{ k: string; ids: Set<string> }>({ k: '', ids: new Set() });
+  const picked = sel.k === filterKey ? sel.ids : new Set<string>();
+  const pick = (ids: Set<string>) => setSel({ k: filterKey, ids });
+  const [renewing, setRenewing] = useState(false);
+  const canRenew = can('recharges.create');
+  const allPicked = !!rows?.length && rows.every((r) => picked.has(r.id));
 
   return (
     <>
@@ -251,6 +260,29 @@ function SubscribersList() {
             </Button>
           ) : null}
         </div>
+        {picked.size ? (
+          <div
+            role="region"
+            aria-label="Selected subscribers"
+            className="mx-4 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-accent-border bg-accent px-4 py-2.5 text-sm"
+          >
+            <span className="mr-auto font-semibold">{picked.size} selected</span>
+            <Button variant="ghost" size="sm" onClick={() => pick(new Set())}>
+              Clear
+            </Button>
+            <Button size="sm" onClick={() => setRenewing(true)}>
+              <RefreshCw /> Renew
+            </Button>
+          </div>
+        ) : null}
+        {renewing ? (
+          <BulkRenewDialog
+            ids={[...picked]}
+            open={renewing}
+            onOpenChange={setRenewing}
+            onDone={() => pick(new Set())}
+          />
+        ) : null}
         {list.isError ? (
           <ErrorState error={list.error} onRetry={() => void list.refetch()} />
         ) : (
@@ -271,6 +303,38 @@ function SubscribersList() {
                 : 'No subscribers yet.'
             }
             columns={[
+              ...(canRenew
+                ? [
+                    {
+                      key: 'pick',
+                      className: 'w-10',
+                      header: (
+                        <input
+                          type="checkbox"
+                          aria-label="Select all on this page"
+                          checked={allPicked}
+                          disabled={!rows?.length}
+                          onChange={(e) => pick(new Set(e.target.checked ? rows!.map((r) => r.id) : []))}
+                        />
+                      ),
+                      cell: (s: Subscriber) => (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${s.name}`}
+                          checked={picked.has(s.id)}
+                          // The row itself opens the subscriber.
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            const next = new Set(picked);
+                            if (e.target.checked) next.add(s.id);
+                            else next.delete(s.id);
+                            pick(next);
+                          }}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
               {
                 key: 'name',
                 header: 'Subscriber',

@@ -63,7 +63,9 @@ export class MoneyCapInterceptor implements NestInterceptor {
     const req = ec.switchToHttp().getRequest<FastifyRequest>();
     const ctx = req.ctx;
     if (!kind || !ctx?.integration) return next.handle();
-    return from(this.auth.moneyBefore(ctx, req, opts.integration!.scope)).pipe(
+    // A bulk renewal states its total up front (the service refuses it unless it equals the real total).
+    const ahead = num((req.body as Result)?.previewTotalPaise);
+    return from(this.auth.moneyBefore(ctx, req, opts.integration!.scope, ahead)).pipe(
       mergeMap(() => next.handle()),
       mergeMap(async (body: unknown) => {
         await this.auth.moneyAfter(ctx, await MONEY_OF[kind](this.mongo.db, body as Result));
