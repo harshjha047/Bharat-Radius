@@ -271,6 +271,59 @@ first="$(q -c "SELECT sum(packets) FROM radius_events WHERE kind = 'bad_secret' 
 check "  re-running the ingester does not count lines twice" \
   eq "$(q -c "SELECT sum(packets) FROM radius_events WHERE kind = 'bad_secret' AND src_ip = '$NAS_A'")" "$first"
 
+echo "[password learning] (docs/design/password-learning.md)"
+# Generated config: FreeRADIUS never logs passwords, and the site hands PAP passwords to SQL only as hex.
+check "radiusd.conf: auth_badpass = no" grep -Eq '^[[:space:]]*auth_badpass[[:space:]]*=[[:space:]]*no' "$RADDB/radiusd.conf"
+check "radiusd.conf: auth_goodpass = no" grep -Eq '^[[:space:]]*auth_goodpass[[:space:]]*=[[:space:]]*no' "$RADDB/radiusd.conf"
+check "site passes the PAP password as hex only" grep -q '%{hex:User-Password}' "$RADDB/sites-available/isp"
+check "site never expands the clear PAP password" bash -c "! grep -q '%{User-Password}' '$RADDB/sites-available/isp'"
+check "sql module writes no query log file" bash -c "! grep -Eq '^[[:space:]]*logfile[[:space:]]*=' '$RADDB/mods-available/sql'"
+R1=aaaaaaaaaaaaaaaaaaaaaaa1
+R2=aaaaaaaaaaaaaaaaaaaaaaa2
+q -v ta="$TA" -v r1="$R1" -v r2="$R2" <<'SQL' >/dev/null
+UPDATE nas SET reseller_ext = :'r1' WHERE tenant_id = :ta;
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, expires_at, pw_state, reseller_ext)
+SELECT :ta, u, NULL, (SELECT id FROM plans WHERE tenant_id = :ta AND name = 'p50'), 'active', now() + interval '30 days',
+       'pending', r
+  FROM (VALUES ('e2e-learn-c', :'r1'), ('e2e-learn-chap', :'r1'), ('e2e-learn-t', :'r1'), ('e2e-learn-ms', :'r1'),
+               ('e2e-learn-other', :'r2'), ('e2e-learn-late', :'r1'), ('e2e-learn-lim', :'r1')) v(u, r);
+INSERT INTO learn_windows (reseller_ext, tenant_id, mode, until) VALUES (:'r1', :ta, 'confirm', now() + interval '14 days');
+SQL
+LOGFILE=/var/log/freeradius/radius.log
+[[ "$INSTANCE" == staging ]] && LOGFILE=/var/log/freeradius-staging/radius.log
+nlearn() { q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = '$1' AND pl.state = '$2'"; }
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-c,User-Password=Learn-Me-1,Calling-Station-Id=AA-BB-CC-00-00-01')"
+check "confirm: PAP from the reseller's router gets no reply (old RADIUS answers)" lacks "$r" "Received Access"
+check "  an encrypted candidate with a digest is stored" eq "$(q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c' AND pl.state = 'candidate' AND pl.pw_enc IS NOT NULL AND pl.pw_digest IS NOT NULL AND pl.calling = 'AA-BB-CC-00-00-01'")" "1"
+check "  it decrypts to the PAP password" eq "$(q -v key="$RADIUS_PW_KEY" -c "SELECT pgp_sym_decrypt(pl.pw_enc, :'key') FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c'")" "Learn-Me-1"
+check "  the subscriber still has no password" eq "$(q -c "SELECT pw_state || coalesce(password_enc::text, '-') FROM subscribers WHERE username = 'e2e-learn-c'")" "pending-"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-chap,CHAP-Password=Learn-Me-2')"
+check "confirm: CHAP gets no reply" lacks "$r" "Received Access"
+check "  and is never learned" eq "$(nlearn e2e-learn-chap candidate)" "0"
+python3 "$DIR/mschapv2.py" "$NAS_A" "$AUTH_PORT" "$SECRET_A" e2e-learn-ms Learn-Me-3 >/dev/null 2>&1 || true
+check "confirm: MS-CHAPv2 is never learned" eq "$(nlearn e2e-learn-ms candidate)" "0"
+for i in 1 2 3 4; do auth "$NAS_A" "$SECRET_A" "User-Name=e2e-learn-lim,User-Password=Limit-Me-$i" >/dev/null; done
+check "rate limit: at most 3 candidates a minute per subscriber, then refused" eq "$(nlearn e2e-learn-lim candidate)/$(nlearn e2e-learn-lim limited)" "3/1"
+q -c "UPDATE learn_windows SET mode = 'trust_first' WHERE reseller_ext = '$R1'" >/dev/null
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Trust-Me-1,Calling-Station-Id=AA-BB-CC-00-00-02')"
+check "trust_first: first PAP login accepted with plan speed" has "$(tr '\n' ' ' <<<"$r")" 'Access-Accept.*Mikrotik-Rate-Limit = "50M/50M"'
+check "  password learned with MAC and time" eq "$(q -c "SELECT s.pw_state || '/' || pl.state || '/' || pl.calling || '/' || (pl.created_at IS NOT NULL) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-t'")" "learned/learned/AA-BB-CC-00-00-02/true"
+auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Other-Pass-9' >/dev/null
+check "  one learn per subscriber: another password is now a wrong password" eq "$(reason "$TA" e2e-learn-t)" "Wrong password"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Trust-Me-1')"
+check "  the learned password logs in normally" has "$r" "Received Access-Accept"
+r="$(python3 "$DIR/mschapv2.py" "$NAS_A" "$AUTH_PORT" "$SECRET_A" e2e-learn-ms Learn-Me-3 2>&1)"
+check "trust_first: MS-CHAPv2 rejected" has "$r" "REJECT"
+check "  and never learned" eq "$(nlearn e2e-learn-ms learned)" "0"
+auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-other,User-Password=Other-Me-1' >/dev/null
+check "another reseller's pending subscriber on this router: Password not set" eq "$(reason "$TA" e2e-learn-other)" "Password not set"
+q -c "DELETE FROM learn_windows WHERE reseller_ext = '$R1'" >/dev/null
+auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-late,User-Password=Late-Me-1' >/dev/null
+check "after the window: pending subscriber rejected with Password not set" eq "$(reason "$TA" e2e-learn-late)" "Password not set"
+check "no test password in the FreeRADIUS log" bash -c "! grep -qE 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me' '$LOGFILE' 2>/dev/null"
+check "no test password in the auth log table" eq "$(q -c "SELECT count(*) FROM radpostauth WHERE reason ~ 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me'")" "0"
+q -c "UPDATE nas SET reseller_ext = NULL WHERE tenant_id = $TA" >/dev/null
+
 if [[ "${DB_OUTAGE_TEST:-0}" == 1 ]]; then
   echo "[database outage] (stops PostgreSQL briefly; CI/lab only)"
   PGV="$(sed -n 's/^PG_VER=//p' /etc/isp-radius/install.env)"; PGV="${PGV:-16}"

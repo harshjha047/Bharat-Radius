@@ -180,6 +180,9 @@ const summaryView = z.object({
   new: z.number(),
   suspended: z.number(),
   disabled: z.number(),
+  /** Password learning: no password yet / learned at login. */
+  pendingPasswords: z.number(),
+  learnedPasswords: z.number(),
   /** Active, but validity has run out. */
   expired: z.number(),
   /** Expired since the start of this IST month and not renewed yet. */
@@ -245,6 +248,8 @@ export const subscriberView = z.object({
   activatedAt: z.string().nullable(),
   status: z.enum(LIVE_SUBSCRIBER_STATUSES),
   suspendReason: z.string().nullable(),
+  /** set: by staff or import; pending: learned at the next login (password learning); learned: it was. */
+  passwordState: z.enum(['set', 'pending', 'learned']),
   radiusState: z.enum(['blocked', 'expired', 'fup', 'active']),
   network: z.object({
     staticIp: z.string().nullable(),
@@ -291,6 +296,7 @@ const toView = (
   activatedAt: s.activatedAt?.toISOString() ?? null,
   status: s.status === 'deleted' ? 'disabled' : s.status,
   suspendReason: s.suspendReason ?? null,
+  passwordState: s.passwordState ?? 'set',
   radiusState: radiusState(s),
   network: {
     staticIp: s.network.staticIp ?? null,
@@ -328,13 +334,14 @@ export const coaLogView = z.object({
 /** Validated create input → the shared writer's input (also used by the Excel import). */
 export function toNewSubscriber(
   b: z.output<typeof createBody>,
-  password: string,
+  /** undefined: a pending password (password learning, Excel import only). */
+  password: string | undefined,
   tenantStateCode: string | undefined,
 ): NewSubscriber {
   const net = compact(b.network ?? {});
   return {
     username: b.username,
-    pppoePassword: password,
+    ...(password !== undefined ? { pppoePassword: password } : {}),
     name: b.name,
     phone: b.phone,
     altPhone: b.altPhone,
@@ -536,6 +543,8 @@ export class SubscribersService {
         activeAll: number;
         inactive: number;
         new: number;
+        pendingPw: number;
+        learnedPw: number;
         suspended: number;
         disabled: number;
         expired: number;
@@ -557,6 +566,8 @@ export class SubscribersService {
             activeAll: when(isActive),
             inactive: when({ $eq: ['$status', 'inactive'] }),
             new: when({ $eq: ['$status', 'new'] }),
+            pendingPw: when({ $eq: ['$passwordState', 'pending'] }),
+            learnedPw: when({ $eq: ['$passwordState', 'learned'] }),
             suspended: when({ $eq: ['$status', 'suspended'] }),
             disabled: when({ $eq: ['$status', 'disabled'] }),
             expired: when(isActive, hasExpiry, { $lte: ['$expiresAt', now] }),
@@ -611,6 +622,8 @@ export class SubscribersService {
       new: sum('new'),
       suspended: sum('suspended'),
       disabled: sum('disabled'),
+      pendingPasswords: sum('pendingPw'),
+      learnedPasswords: sum('learnedPw'),
       expired: sum('expired'),
       expiredThisMonth: sum('expMonth'),
       expiringToday: sum('today'),
@@ -775,7 +788,14 @@ export class SubscribersService {
       macLock: pick('macLock'),
     });
     if (problem) throw new AppError(400, 'VALIDATION_FAILED', problem);
-    if (b.pppoePassword) set.pppoePassword = this.crypto.encrypt(b.pppoePassword, pwAad(id));
+    if (b.pppoePassword) {
+      set.pppoePassword = this.crypto.encrypt(b.pppoePassword, pwAad(id));
+      // A password set by staff ends pending / learned (password learning).
+      if (cur.passwordState) {
+        unset.passwordState = '';
+        unset.learned = '';
+      }
+    }
     if (moving) {
       if (b.resellerId === null && ctx.scope.kind === 'branch') {
         throw forbidden('A reseller cannot make a direct ISP customer');
@@ -862,6 +882,7 @@ export class SubscribersService {
 
   async revealPassword(ctx: AuthContext, id: ObjectId) {
     const s = await this.find(ctx, id);
+    if (!s.pppoePassword) throw conflict('No password yet: it is learned at the first login, or set one.');
     noteChange({ after: { username: s.username }, entityId: id });
     return { pppoePassword: this.crypto.decrypt(s.pppoePassword, pwAad(s._id)) };
   }

@@ -38,6 +38,12 @@ import {
 } from './network/plans-excel.js';
 import { PlansController, PlansService } from './network/plans.js';
 import { PincodesController } from './pincodes/pincodes.js';
+import { PasswordLearnSweep } from './resellers/password-learn-sweep.js';
+import {
+  PasswordLearningController,
+  PasswordLearningService,
+  PasswordResetPendingController,
+} from './resellers/password-learning.js';
 import { ResellersController, ResellersService } from './resellers/resellers.js';
 import { InvoicesController, InvoicesService } from './billing/invoices.js';
 import { PaymentsController, PaymentsService, WebhooksService } from './billing/payments.js';
@@ -114,6 +120,8 @@ class AppModule {
         PlansController,
         PincodesController,
         ResellersController,
+        PasswordLearningController,
+        PasswordResetPendingController,
         WalletsController,
         TopupRequestsController,
         KycController,
@@ -171,6 +179,8 @@ class AppModule {
         BillingSettingsService,
         SubscribersService,
         MacBindService,
+        PasswordLearningService,
+        PasswordLearnSweep,
         SessionsService,
         RadiusLogService,
         RouterLiveService,

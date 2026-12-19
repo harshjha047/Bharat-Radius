@@ -16,6 +16,8 @@ GRANT EXECUTE ON FUNCTION
   radius_reply(inet, text),
   radius_online_count(inet, text),
   radius_log_auth(inet, text, text, text, text),
+  -- Password learning: the only write FreeRADIUS gets on subscribers, through this SECURITY DEFINER function.
+  radius_learn(inet, text, text, text),
   radius_acct(text, inet, text, text, text, text, text, text, text, text, text, text, text, text, text, text,
               text, text, text, text, text, text, text, text, text, text, text)
   TO :"fr_role";
@@ -28,6 +30,10 @@ GRANT SELECT, UPDATE ON radacct TO :"app_role";
 GRANT SELECT ON radpostauth TO :"app_role";
 -- F-17: unusable packets (unknown address, firewall, wrong secret), written by log-events.sh as postgres.
 GRANT SELECT ON radius_events TO :"app_role";
+-- Password learning: windows are synced by the worker; the API confirms candidates, the worker copies them back.
+GRANT SELECT, INSERT, UPDATE, DELETE ON learn_windows TO :"app_role";
+GRANT SELECT, UPDATE ON password_learn TO :"app_role";
+GRANT EXECUTE ON FUNCTION pgp_sym_decrypt(bytea, text) TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON usage_daily, usage_seen TO :"app_role";
 GRANT EXECUTE ON FUNCTION
   radius_encrypt_password(text, text),

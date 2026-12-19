@@ -24,6 +24,7 @@ import { UsageJob } from '../src/usage.js';
 import { ImportJob } from '../src/imports.js';
 import { OutboxWorker } from '../src/outbox-worker.js';
 import { RadiusSync } from '../src/radius-sync.js';
+import { PasswordLearnCopy } from '../src/password-learn.js';
 
 let client: MongoClient;
 let db: Db;
@@ -689,7 +690,7 @@ describe('outbox → RADIUS', () => {
     ]);
     const a = await db.collection<SubscriberDoc>('subscribers').findOne({ tenantId: t, username: 'imp-a' });
     expect(a).toMatchObject({ importBatchId: batchId, syncStatus: 'pending', createdBy: 'tester' });
-    expect(crypto.decrypt(a!.pppoePassword, `subscribers.pppoe:${a!._id.toHexString()}`)).toBe('pw-imp-a');
+    expect(crypto.decrypt(a!.pppoePassword!, `subscribers.pppoe:${a!._id.toHexString()}`)).toBe('pw-imp-a');
     expect(await db.collection('outbox').countDocuments({ entityId: a!._id })).toBe(1);
     const left = await db.collection<ImportRowDoc>('import_rows').find({ batchId }).toArray();
     expect(left.every((r) => r.status !== 'pending' && !('input' in r))).toBe(true);
@@ -816,5 +817,244 @@ describe('outbox → RADIUS', () => {
     await loop;
     expect(seen).toBe(true);
     expect(ms).toBeLessThan(2000);
+  });
+});
+
+describe('password learning (docs/design/password-learning.md)', () => {
+  // Synthetic data only. The admin pool calls radius_learn as FreeRADIUS would (key from the session setting).
+  let admin: pg.Pool;
+  let t: ObjectId;
+  let r: ObjectId;
+  let p: ObjectId;
+  const nasIp = ip(80);
+  beforeAll(async () => {
+    admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+    t = await tenant();
+    p = await plan(t, 'Learn plan');
+    r = new ObjectId();
+    await db.collection('resellers').insertOne({
+      _id: r,
+      tenantId: t,
+      parentId: null,
+      ancestors: [],
+      level: 1,
+      code: `R-${run}`,
+      name: 'Learning reseller',
+      ownerName: 'Owner',
+      status: 'active',
+      passwordLearning: {
+        mode: 'trust_first',
+        until: new Date(Date.now() + 14 * 86_400_000),
+        openedBy: 'test',
+        openedAt: new Date(),
+      },
+      version: 0,
+      ...std(),
+    });
+    const n = await nas(t, nasIp);
+    await db.collection<NasDeviceDoc>('nas_devices').updateOne({ _id: n }, { $set: { resellerId: r } });
+    await enqueue(t, 'nas', n);
+    await enqueue(t, 'learn_window', r);
+    await worker.drain();
+  });
+  afterAll(async () => {
+    await admin?.end();
+  });
+
+  const pendingSub = async (username: string) => {
+    const _id = new ObjectId();
+    await db.collection<SubscriberDoc>('subscribers').insertOne({
+      _id,
+      tenantId: t,
+      resellerId: r,
+      ancestors: [r],
+      customerNo: `L-${username}`,
+      username,
+      passwordState: 'pending',
+      learnEpoch: 0,
+      name: 'Synthetic Learner',
+      phone: '+919000000000',
+      address: { line1: 'x', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
+      billingType: 'prepaid',
+      planId: p,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      status: 'active',
+      network: {},
+      kyc: { status: 'pending' },
+      tags: [],
+      search: [],
+      syncStatus: 'pending',
+      version: 0,
+      ...std(),
+    });
+    await enqueue(t, 'subscriber', _id);
+    await worker.drain();
+    return _id;
+  };
+  /** One FreeRADIUS session: the key is a session setting, as on the FreeRADIUS role. */
+  const withKey = async <T>(fn: (c: pg.PoolClient) => Promise<T>) => {
+    const c = await admin.connect();
+    try {
+      await c.query(`SELECT set_config('app.pw_key', $1, false)`, [PW_KEY]);
+      return await fn(c);
+    } finally {
+      c.release();
+    }
+  };
+  const learn = (u: string, pw: string, mac = 'AA-BB-CC-00-00-0A') =>
+    withKey(
+      async (c) =>
+        (
+          await c.query<{ r: string }>('SELECT radius_learn($1, $2, $3, $4) AS r', [
+            nasIp,
+            u,
+            Buffer.from(pw, 'utf8').toString('hex'),
+            mac,
+          ])
+        ).rows[0]!.r,
+    );
+  const check = (u: string) =>
+    withKey(
+      async (c) =>
+        (
+          await c.query<{ attribute: string; value: string }>(
+            'SELECT attribute, value FROM radius_check($1, $2, NULL)',
+            [nasIp, u],
+          )
+        ).rows,
+    );
+  const setMode = async (mode: 'confirm' | 'trust_first') => {
+    await db.collection('resellers').updateOne({ _id: r }, { $set: { 'passwordLearning.mode': mode } });
+    await enqueue(t, 'learn_window', r);
+    await worker.drain();
+  };
+
+  it('syncs the window, the router owner and the pending state; pending never gets a password', async () => {
+    expect(
+      await one<{ mode: string }>('SELECT mode FROM learn_windows WHERE reseller_ext = $1', [
+        r.toHexString(),
+      ]),
+    ).toEqual({ mode: 'trust_first' });
+    expect(
+      await one<{ reseller_ext: string }>('SELECT reseller_ext FROM nas WHERE nasname = $1', [nasIp]),
+    ).toEqual({ reseller_ext: r.toHexString() });
+    const u = `lp${run}`;
+    await pendingSub(u);
+    expect(
+      await one<{ pw_state: string; enc: boolean }>(
+        'SELECT pw_state, password_enc IS NOT NULL AS enc FROM subscribers WHERE username = $1',
+        [u],
+      ),
+    ).toEqual({ pw_state: 'pending', enc: false });
+    const rows = await check(u);
+    expect(rows).toEqual([{ attribute: 'Tmp-String-1', value: 'learn-trust' }]);
+    expect(rows.some((x) => x.attribute === 'Cleartext-Password')).toBe(false);
+  });
+
+  it('trust_first: two attempts at once, exactly one learns; the sync keeps it until copied; the copy-back is audited without the value', async () => {
+    const u = `lr${run}`;
+    const id = await pendingSub(u);
+    const results = await Promise.all([learn(u, 'Race-One-1'), learn(u, 'Race-Two-2')]);
+    // The loser waits on the row lock ('taken'), or reads after the winner committed ('ineligible').
+    expect(results.filter((x) => x === 'learned')).toHaveLength(1);
+    expect(results.filter((x) => x !== 'learned')[0]).toMatch(/^(taken|ineligible)$/);
+    const winner = await withKey(
+      async (c) =>
+        (
+          await c.query<{ value: string }>(
+            `SELECT value FROM radius_check($1, $2, NULL) WHERE attribute = 'Cleartext-Password'`,
+            [nasIp, u],
+          )
+        ).rows[0]!.value,
+    );
+    expect(['Race-One-1', 'Race-Two-2']).toContain(winner);
+    // MongoDB still says pending (not copied yet): a sync of this epoch keeps the learned password.
+    await enqueue(t, 'subscriber', id);
+    await worker.drain();
+    expect(
+      await one<{ pw_state: string }>('SELECT pw_state FROM subscribers WHERE username = $1', [u]),
+    ).toEqual({ pw_state: 'learned' });
+    const copy = new PasswordLearnCopy(pool, client, db, crypto, PW_KEY);
+    expect((await copy.run()).copied).toBeGreaterThanOrEqual(1);
+    const doc = await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id });
+    expect(doc).toMatchObject({
+      passwordState: 'learned',
+      learned: { mode: 'trust_first', mac: 'AA:BB:CC:00:00:0A' },
+    });
+    expect(crypto.decrypt(doc!.pppoePassword!, `subscribers.pppoe:${id.toHexString()}`)).toBe(winner);
+    const audit = await db
+      .collection('audit_logs')
+      .findOne({ action: 'subscriber.password_learned', 'entity.id': id.toHexString() });
+    expect(audit?.after).toMatchObject({ mode: 'trust_first', mac: 'AA:BB:CC:00:00:0A' });
+    expect(JSON.stringify(audit)).not.toMatch(/Race-One|Race-Two/);
+    expect(
+      await one<{ n: string }>(
+        'SELECT count(*)::text AS n FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = $1 AND pl.pw_enc IS NOT NULL',
+        [u],
+      ),
+    ).toEqual({ n: '0' });
+  });
+
+  it('confirm: every printable ASCII character survives the hex hand-over; limits stop a fourth attempt a minute', async () => {
+    await setMode('confirm');
+    const printable = Array.from({ length: 0x7e - 0x21 + 1 }, (_, i) => String.fromCharCode(0x21 + i)).join(
+      '',
+    );
+    for (const [i, pw] of [printable.slice(0, 64), printable.slice(64)].entries()) {
+      const u = `lh${i}${run}`;
+      await pendingSub(u);
+      expect(await learn(u, pw)).toBe('stored');
+      const back = await one<{ pw: string }>(
+        `SELECT pgp_sym_decrypt(pl.pw_enc, $2) AS pw FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id
+          WHERE s.username = $1`,
+        [u, PW_KEY],
+      );
+      expect(back).toEqual({ pw });
+    }
+    const u = `ll${run}`;
+    await pendingSub(u);
+    const got = [];
+    for (let i = 1; i <= 4; i++) got.push(await learn(u, `Limit-Me-${i}`));
+    expect(got).toEqual(['stored', 'stored', 'stored', 'limited']);
+    expect(await learn(`ls${run}`, 'x y')).toBe('ineligible');
+  });
+
+  it('a confirmed candidate is copied only while MongoDB is still pending at that epoch', async () => {
+    const u = `le${run}`;
+    const id = await pendingSub(u);
+    expect(await learn(u, 'Epoch-Pass-1')).toBe('stored');
+    await admin.query(
+      `UPDATE password_learn SET state = 'confirmed', decided_at = now()
+        WHERE subscriber_id = (SELECT id FROM subscribers WHERE username = $1)`,
+      [u],
+    );
+    await db.collection<SubscriberDoc>('subscribers').updateOne({ _id: id }, { $set: { learnEpoch: 1 } });
+    await new PasswordLearnCopy(pool, client, db, crypto, PW_KEY).run();
+    expect(await db.collection<SubscriberDoc>('subscribers').findOne({ _id: id })).toMatchObject({
+      passwordState: 'pending',
+    });
+    expect(
+      await one<{ reason: string }>(
+        'SELECT pl.reason FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = $1',
+        [u],
+      ),
+    ).toEqual({ reason: 'reset' });
+  });
+
+  it('after the window: pending is refused with "Password not set"', async () => {
+    const u = `lw${run}`;
+    await pendingSub(u);
+    await db
+      .collection('resellers')
+      .updateOne({ _id: r }, { $set: { 'passwordLearning.endedAt': new Date() } });
+    await enqueue(t, 'learn_window', r);
+    await worker.drain();
+    expect(
+      await one('SELECT 1 AS x FROM learn_windows WHERE reseller_ext = $1', [r.toHexString()]),
+    ).toBeUndefined();
+    expect(await check(u)).toEqual([
+      { attribute: 'Auth-Type', value: 'Reject' },
+      { attribute: 'Tmp-String-0', value: 'Password not set' },
+    ]);
   });
 });

@@ -39,7 +39,42 @@ server isp {
 		if (&control:Auth-Type == Reject) {
 			reject
 		}
-		pap
+		# Password learning (docs/design/password-learning.md): radius_check marks a pending subscriber whose
+		# request came from one of its reseller's own routers during an open window. Only PAP is ever learned.
+		if (&control:Tmp-String-1 == "learn-confirm" || &control:Tmp-String-1 == "learn-trust") {
+			if (!&User-Password || &CHAP-Password || &MS-CHAP-Challenge) {
+				if (&control:Tmp-String-1 == "learn-confirm") {
+					# The reseller's old RADIUS (listed after ours) keeps serving CHAP / MS-CHAP.
+					do_not_respond
+				}
+				update control {
+					&Tmp-String-0 := "Password not set yet (PAP only)"
+				}
+				reject
+			}
+			# Hex: no SQL escaping can alter the password, and the query text never holds it in clear.
+			update control {
+				&Tmp-String-2 := "%{sql:SELECT radius_learn('%{Packet-Src-IP-Address}', '%{SQL-User-Name}', '%{hex:User-Password}', '%{Calling-Station-Id}')}"
+			}
+			if (&control:Tmp-String-1 == "learn-confirm") {
+				# Candidate stored (or refused): the old RADIUS answers; the API confirms against the router.
+				do_not_respond
+			}
+			if (&control:Tmp-String-2 == "learned") {
+				update control {
+					&Auth-Type := Accept
+				}
+			}
+			else {
+				update control {
+					&Tmp-String-0 := "Password not learned (%{control:Tmp-String-2})"
+				}
+				reject
+			}
+		}
+		else {
+			pap
+		}
 	}
 
 	authenticate {
