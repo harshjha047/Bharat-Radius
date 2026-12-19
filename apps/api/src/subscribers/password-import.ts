@@ -43,7 +43,13 @@ export class PasswordImport {
   ) {}
 
   /** Parses and checks the whole file; any problem rejects it. Commits only a clean file, in one transaction. */
-  async run(ctx: AuthContext, file: Buffer, fileName: string, dryRun: boolean): Promise<Result> {
+  async run(
+    ctx: AuthContext,
+    file: Buffer,
+    fileName: string,
+    dryRun: boolean,
+    meta: { ip?: string; requestId?: string; userAgent?: string } = {},
+  ): Promise<Result> {
     if (!ctx.tenantId) throw new AppError(400, 'VALIDATION_FAILED', 'Password imports are done by an ISP');
     let data: unknown[][];
     try {
@@ -123,15 +129,10 @@ export class PasswordImport {
     }
 
     const items = valid.map((r) => ({ cur: found.get(r.username.toLowerCase())!, password: r.password }));
-    await this.subs.setPasswords(ctx, items);
+    // Per-subscriber audit entries go in the same transaction (one insertMany); the batch entry via the route.
+    await this.subs.setPasswords(ctx, items, { change: 'password changed by import', fileName, ...meta });
     counts.changed = items.length;
     noteChange({ after: { fileName, status: 'done', counts } });
-    for (const { cur } of items)
-      noteChange({
-        action: 'subscriber.password_change',
-        entityId: cur._id,
-        after: { change: 'password changed by import', fileName },
-      });
     return result('done');
   }
 }
@@ -157,6 +158,11 @@ export class PasswordImportController {
       throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', `Send the file with Content-Type ${XLSX_MIME}`);
     const raw = req.headers['x-file-name'];
     const fileName = (typeof raw === 'string' ? decodeURIComponent(raw) : 'upload.xlsx').slice(0, 120);
-    return this.imp.run(ctx, req.body, fileName, q.dryRun);
+    const ua = req.headers['user-agent'];
+    return this.imp.run(ctx, req.body, fileName, q.dryRun, {
+      ip: req.ip,
+      requestId: String(req.id),
+      ...(typeof ua === 'string' ? { userAgent: ua } : {}),
+    });
   }
 }
