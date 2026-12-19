@@ -148,7 +148,9 @@ BEGIN
     JOIN subscribers sub ON sub.tenant_id = n.tenant_id AND lower(sub.username) = lower(p_user)
     JOIN learn_windows w ON w.reseller_ext = sub.reseller_ext AND w.until > now()
    WHERE n.nasname = p_nas AND n.reseller_ext IS NOT NULL AND n.reseller_ext = sub.reseller_ext
-     AND sub.pw_state = 'pending' AND sub.conn_type <> 'static';
+     AND sub.pw_state = 'pending' AND sub.conn_type <> 'static'
+     -- Only accounts that may log in at all: new (not activated), suspended and disabled never learn.
+     AND sub.status IN ('active', 'inactive');
   IF NOT FOUND THEN
     RETURN 'ineligible';
   END IF;

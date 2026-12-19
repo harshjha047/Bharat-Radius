@@ -210,6 +210,35 @@ describe('password learning window (ISP admins only; default 14 days, at most 30
     expect((await up('?dryRun=true')).body.errors).toEqual([]);
   });
 
+  it('strict import: with pendingPasswords any problem (a shared phone too) still rejects the whole file', async () => {
+    const xlsx = (rows: (string | number | null)[][]) =>
+      writeXlsxFile([COLUMNS.map((c) => c.key), ...rows] as SheetData).toBuffer();
+    const row = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
+    const base = {
+      name: 'Strict Pending',
+      address_line1: 'x',
+      city: 'Noida',
+      state: 'UP',
+      pincode: '201301',
+    };
+    const before = await h.db.collection('import_rows').countDocuments();
+    const r = await admin.req(
+      'POST',
+      '/api/v1/subscribers/import?pendingPasswords=true&skipInvalid=true',
+      await xlsx([
+        row({ ...base, username: 'pwl.strict1', phone: '9000000201', reseller_code: code }),
+        row({ ...base, username: 'pwl.strict2', phone: '9000000201', reseller_code: code }),
+        row({ ...base, username: 'pwl.strict3', phone: '9000000202', reseller_code: code }),
+      ]),
+      { 'content-type': XLSX_MIME, 'x-file-name': 'p.xlsx' },
+    );
+    expect(r.body).toMatchObject({ status: 'rejected', id: null });
+    expect(r.body.errors).toEqual([
+      { row: 2, column: 'phone', message: 'Phone +919000000201 is on rows 2, 3' },
+    ]);
+    expect(await h.db.collection('import_rows').countDocuments()).toBe(before);
+  });
+
   it('ending the window closes it; pending stays listed; reset then needs an open window', async () => {
     const r = await admin.req('DELETE', W());
     expect(r.status).toBe(200);

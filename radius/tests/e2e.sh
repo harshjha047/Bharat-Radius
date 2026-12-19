@@ -295,6 +295,13 @@ LOGFILE=/var/log/freeradius/radius.log
 nlearn() { q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = '$1' AND pl.state = '$2'"; }
 # The function on its own (as FreeRADIUS calls it; the key is the FreeRADIUS role's session setting).
 check "radius_learn stores a candidate when called directly" eq "$(q -v key="$RADIUS_PW_KEY" -v ip="$NAS_A" <<<"SELECT set_config('app.pw_key', :'key', false) IS NOT NULL; SELECT radius_learn(:'ip', 'e2e-learn-sql', encode(convert_to('Direct-Pass-1', 'UTF8'), 'hex'), 'AA-BB-CC-00-00-09')" | tail -1)" "stored"
+q -v ta="$TA" -v r1="$R1" <<'SQL' >/dev/null
+INSERT INTO subscribers (tenant_id, username, password_enc, status, pw_state, reseller_ext)
+VALUES (:ta, 'e2e-learn-new', NULL, 'new', 'pending', :'r1');
+SQL
+auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-new,User-Password=New-Me-1' >/dev/null
+check "new and pending: Account not activated wins over learning" eq "$(reason "$TA" e2e-learn-new)" "Account not activated"
+check "  nothing stored for it" eq "$(nlearn e2e-learn-new candidate)" "0"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-c,User-Password=Learn-Me-1,Calling-Station-Id=AA-BB-CC-00-00-01')"
 check "confirm: PAP from the reseller's router gets no reply (old RADIUS answers)" lacks "$r" "Received Access"
 check "  an encrypted candidate with a digest is stored" eq "$(q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c' AND pl.state = 'candidate' AND pl.pw_enc IS NOT NULL AND pl.pw_digest IS NOT NULL AND pl.calling = 'AA-BB-CC-00-00-01'")" "1"
@@ -325,7 +332,7 @@ check "another reseller's pending subscriber on this router: Password not set" e
 q -c "DELETE FROM learn_windows WHERE reseller_ext = '$R1'" >/dev/null
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-late,User-Password=Late-Me-1' >/dev/null
 check "after the window: pending subscriber rejected with Password not set" eq "$(reason "$TA" e2e-learn-late)" "Password not set"
-check "no test password in the FreeRADIUS log" bash -c "! grep -qE 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me' '$LOGFILE' 2>/dev/null"
+check "no test password in the FreeRADIUS log" bash -c "! grep -qE 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me|New-Me' '$LOGFILE' 2>/dev/null"
 check "no test password in the auth log table" eq "$(q -c "SELECT count(*) FROM radpostauth WHERE reason ~ 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me'")" "0"
 q -c "UPDATE nas SET reseller_ext = NULL WHERE tenant_id = $TA" >/dev/null
 
