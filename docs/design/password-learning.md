@@ -1,6 +1,6 @@
 # Password learning at login (design note)
 
-Status: **proposal, for review. Nothing here is built.** Every lab or timing claim is marked NOT RUN.
+Status: **reviewed; decisions recorded below and built.** Every lab or timing claim is marked NOT RUN.
 
 ## Problem
 
@@ -11,9 +11,10 @@ first time that router dials one of the reseller's own routers, under strict lim
 
 ## Scope and switches
 
-- **Per-reseller learning window**, default off. Set only by ISP staff with a new permission
+- **Per-reseller learning window**, default off. Opened, extended or ended only by ISP staff with a new permission
   `password_learning.manage` (ISP Admin role only; never in reseller roles or the reseller app API).
-  Fields: `mode` (`confirm` | `trust_first`), `until` (end date, at most 60 days ahead), `enabledBy/At`, `endedAt`.
+  Fields: `mode` (`confirm` | `trust_first`, per reseller), `until` (**default 14 days, at most 30 days** from when it
+  is opened or extended), `openedBy/At`, `endedAt`.
 - **Import** may create subscribers with password state `pending` (no password) only for an owner reseller with
   an open window, and only for PPPoE / Hotspot rows with an empty `pppoe_password` cell (a new import option
   `pendingPasswords=true`; static IP rows log in by MAC and never need it).
@@ -39,18 +40,17 @@ first time that router dials one of the reseller's own routers, under strict lim
 1. Same eligibility checks as above.
 2. The first eligible PAP login is **accepted**; the password is stored encrypted, with the Calling-Station-Id MAC
    and the time. **One learn per subscriber** (until staff reset it to pending).
-3. Risk accepted by the ISP admin when choosing this mode: whoever dials first with that username on the reseller's
-   network sets the password. Mitigation: only the reseller's own routers, MAC recorded and shown, rate limits,
-   reset-to-pending in the panel, and the window has an end date.
+3. Decided: **no extra check**. Whoever dials first with that username on the reseller's own routers sets the
+   password; the MAC (Calling-Station-Id) and time are recorded and shown in the panel, with reset-to-pending,
+   rate limits and the window's end date as the controls.
 
 ## Eligibility (all must hold, else no learning)
 
 - Subscriber `pending`, window open (`now < until`, not ended) for the subscriber's **owning reseller**
   (`resellerId`, not an ancestor) and the subscriber's learn epoch matches (see Races).
-- The request's router is one of that reseller's own routers. We match the **authenticated packet source**
-  (`Packet-Src-IP-Address`, which the shared secret protects; it is what `radius_check` already uses), not the
-  `NAS-IP-Address` attribute, which the router can set to anything. Proposal: also require `NAS-IP-Address`,
-  when present, to equal the source, and count a mismatch as `nas_mismatch`.
+- The request's router is one of that reseller's own routers, matched by the **RADIUS packet's real source
+  address** (`Packet-Src-IP-Address`, which the shared secret protects; it is what `radius_check` already uses).
+  The `NAS-IP-Address` attribute is not used: the router can set it to anything.
 - **PAP only**: `User-Password` present and no `CHAP-Password` / `MS-CHAP-Challenge`. **CHAP and MS-CHAP never
   learn**: we never see the password. In `confirm` mode they get `do_not_respond` (the old RADIUS keeps serving
   them, as today); in `trust_first` mode they get Reject "Password not set yet (PAP only)".
@@ -60,10 +60,11 @@ first time that router dials one of the reseller's own routers, under strict lim
 ## How pending subscribers are kept out of normal auth
 
 - `radius_check` **never returns `Cleartext-Password` for `pending`** (PostgreSQL `password_enc` is NULL for them, by a
-  CHECK constraint). It returns either a learn marker (eligible) or the decision for the ineligible case:
-  - `confirm` window open → `do_not_respond` (old RADIUS serves them);
-  - `trust_first` window open → Reject "Password not set yet (PAP only)" for CHAP/MS-CHAP or a non-own router;
-  - window closed or ended → Reject "Password not set (learning window closed)".
+  CHECK constraint). It returns either a learn marker (eligible: window open, request from one of the owning
+  reseller's routers) or Reject **"Password not set"** (any other router, or no open window: in particular
+  **after the window ends**). Pending subscribers stay listed in the panel until staff set a password or reopen.
+- With a learn marker, a CHAP / MS-CHAP request is never learned: `confirm` → `do_not_respond` (the old RADIUS
+  keeps serving it); `trust_first` → Reject "Password not set yet (PAP only)".
 - `radius_static_user` (static IP by MAC) ignores password state; static subscribers are never imported as pending.
 - The panel refuses "Show PPPoE password" for `pending` (409 "No password yet").
 
@@ -74,7 +75,8 @@ first time that router dials one of the reseller's own routers, under strict lim
   Exactly one wins; the loser gets `taken` → Reject; the router redials and passes normal auth if its password
   matches the learned one.
 - **Two attempts (confirm)**: both become candidates. The sweep confirms only if every candidate in the 30 s window
-  for that subscriber decrypts to the **same** password; otherwise all are discarded (`ambiguous`).
+  for that subscriber has the **same password digest** (`hmac(password, key)`, computed in PostgreSQL, so the API
+  never decrypts); otherwise all are discarded (`ambiguous`).
 - **Mongo ↔ PostgreSQL**: Mongo stays the source of truth, but trust_first learns inside PostgreSQL first.
   Every subscriber carries `learnEpoch` (Mongo, synced to `learn_epoch`). Reset-to-pending increments it.
   The RADIUS sync never overwrites a PostgreSQL `learned` password with Mongo's `pending` **for the same epoch**
@@ -131,7 +133,7 @@ if (&control:Tmp-String-1 == "learn-confirm" || &control:Tmp-String-1 == "learn-
 		reject
 	}
 	update control {
-		&Tmp-String-2 := "%{sql:SELECT radius_learn('%{Packet-Src-IP-Address}', '%{SQL-User-Name}', '%{hex:User-Password}', '%{Calling-Station-Id}', '%{NAS-IP-Address}')}"
+		&Tmp-String-2 := "%{sql:SELECT radius_learn('%{Packet-Src-IP-Address}', '%{SQL-User-Name}', '%{hex:User-Password}', '%{Calling-Station-Id}')}"
 	}
 	if (&control:Tmp-String-1 == "learn-confirm") {
 		do_not_respond
@@ -166,7 +168,7 @@ gets the plan's rate limit as usual. `radiusd.conf`: the three `log` settings ab
   ('candidate','checking','confirmed','learned','discarded')), reason text, lease_until timestamptz,
   created_at, decided_at, copied_at)` with indexes `(subscriber_id, created_at)`, `(state, created_at)`,
   `(nas, created_at)`.
-- `radius_learn(inet, text, text, text, text) RETURNS text`: **SECURITY DEFINER**, `SET search_path = public`,
+- `radius_learn(inet, text, text, text) RETURNS text` (router source, username, hex password, Calling-Station-Id): **SECURITY DEFINER**, `SET search_path = public`,
   owned by the admin role. It checks eligibility and limits, then inserts the candidate
   (`pgp_sym_encrypt(convert_from(decode($3,'hex'),'UTF8'), radius_pw_key())`) or, for trust_first, runs the guarded
   `UPDATE subscribers` and adds a `learned` row. Returns `stored | learned | taken | limited | ineligible | error`.
@@ -193,10 +195,15 @@ gets the plan's rate limit as usual. `radiusd.conf`: the three `log` settings ab
   pending → set.
 - Excel import: `pendingPasswords=true` (rows with an empty password become pending; only for owners with an open window).
 - Summary: `pendingPasswords`, `learnedPasswords` counts (dashboard).
-- `PasswordLearnService` (like `MacBindService`: every 5 s on each instance, leased claims):
-  - confirm sweep: `RouterLiveService.command(nas, ['/ppp/active/print', '?name=<u>', '=.proplist=name,caller-id,uptime'], 5_000)`;
-  - copy-back: decrypt the candidate with the app's copy of the key, encrypt it into Mongo with `FieldCrypto`, queue the outbox;
-  - discards, wipes and metrics.
+- Split so that the API never holds the RADIUS password key:
+  - **API `PasswordLearnService`** (like `MacBindService`: every 5 s on each instance, leased claims with
+    `FOR UPDATE SKIP LOCKED`): confirm sweep via
+    `RouterLiveService.command(nas, ['/ppp/active/print', '?name=<u>', '=.proplist=name,caller-id,uptime'], 5_000)`,
+    digest comparison, window and epoch re-check against Mongo, then marks rows `confirmed` / `discarded`;
+    also the metrics gauges.
+  - **Worker `PasswordLearnCopy`** (already holds the key and `FieldCrypto`): copies `confirmed` and trust-`learned`
+    rows into Mongo (guarded by `passwordState: 'pending'` and the epoch), with the outbox row and the audit entry in
+    one transaction, marks them copied, and wipes candidate ciphertext.
 
 ### Panel (web)
 
@@ -209,7 +216,7 @@ gets the plan's rate limit as usual. `radiusd.conf`: the three `log` settings ab
 
 - Counters:
   - `pw_learn_candidates_total{mode}`, `pw_learn_confirmed_total`, `pw_learn_learned_total{mode}`;
-  - `pw_learn_discarded_total{reason}`, with reason one of `expired`, `ambiguous`, `router_api`, `reset`, `window_closed`, `mac_mismatch`, `nas_mismatch`;
+  - `pw_learn_discarded_total{reason}`, with reason one of `expired`, `ambiguous`, `router_api`, `reset`, `window_closed`, `mac_mismatch`;
   - `pw_learn_limited_total{scope=subscriber|router}`.
 - Gauge: `pw_learn_pending{tenant}` (from the sweep).
 - Histogram: `pw_learn_confirm_seconds` (candidate → decision).
@@ -257,10 +264,10 @@ FreeRADIUS in the lab standing in for the old billing system (synthetic users on
   pending, confirm/discard/ambiguous/router-down, copy-back and sync epoch guard, reset, audit without values, metrics.
 - Web: card, list, reset, end window, dashboard tile.
 
-## Open questions for review
+## Decisions (review of the first draft)
 
-1. Mode per reseller (as asked) or per router (a reseller can have routers with and without the old RADIUS)?
-   Proposal: per reseller now; the panel warns when a router's discovered `/radius` list disagrees with the mode.
-2. Should trust_first require a second factor (e.g. the MAC from the old system's export, when available)?
-3. After the window: reject pending (proposed) or keep `do_not_respond` for confirm-mode resellers until staff act?
-4. Maximum window length (proposed 60 days) and who may extend it.
+1. Mode is **per reseller**.
+2. Eligibility is the RADIUS packet's **real source address** being one of that reseller's routers.
+3. trust_first has **no extra check**; the MAC and time are recorded and shown.
+4. After the window, pending subscribers are **rejected with "Password not set"** and listed in the panel.
+5. Window **default 14 days, maximum 30**; only ISP admins open or extend it.
