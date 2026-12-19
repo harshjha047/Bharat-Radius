@@ -53,8 +53,9 @@ server isp {
 				reject
 			}
 			# Hex: no SQL escaping can alter the password, and the query text never holds it in clear.
+			# User-Name (the sql xlat escapes it), not SQL-User-Name: that one is only set inside the sql module call.
 			update control {
-				&Tmp-String-2 := "%{sql:SELECT radius_learn('%{Packet-Src-IP-Address}', '%{SQL-User-Name}', '%{hex:User-Password}', '%{Calling-Station-Id}')}"
+				&Tmp-String-2 := "%{sql:SELECT radius_learn('%{Packet-Src-IP-Address}', '%{User-Name}', '%{hex:User-Password}', '%{Calling-Station-Id}')}"
 			}
 			if (&control:Tmp-String-1 == "learn-confirm") {
 				# Candidate stored (or refused): the old RADIUS answers; the API confirms against the router.
