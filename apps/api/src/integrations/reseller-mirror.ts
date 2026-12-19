@@ -22,6 +22,7 @@ import { PortalAdminController } from '../portal/portal.js';
 import { PrivacyController } from '../portal/privacy.js';
 import { ReportsController } from '../reports/reports.js';
 import { BrandingController } from '../resellers/branding.js';
+import { PasswordLearningController } from '../resellers/password-learning.js';
 import { ResellersController } from '../resellers/resellers.js';
 import { SessionsController } from '../sessions/sessions.js';
 import { SubscribersController } from '../subscribers/subscribers.js';
@@ -109,6 +110,9 @@ export const MIRRORS: readonly Mirror[] = [
   { c: PlanExcelController, m: 'import' },
   // Resellers and branding
   { c: ResellersController, m: 'activity' },
+  // Password learning: window and lists are readable (never a password); opening it is ISP staff only.
+  { c: PasswordLearningController, m: 'view' },
+  { c: PasswordLearningController, m: 'list' },
   { c: ResellersController, m: 'suspend', highImpact: true },
   { c: ResellersController, m: 'activate', highImpact: true },
   { c: ResellersController, m: 'move', highImpact: true },

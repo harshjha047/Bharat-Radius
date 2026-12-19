@@ -57,12 +57,14 @@ DECLARE
 BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.status AS sstatus, sub.mac_lock, sub.password_enc, sub.conn_type,
          coalesce(sub.sim_use, pl.sim_use, 1) AS sim, t.id AS tid, t.status AS tstatus, t.interim_interval AS interim,
-         t.expired_mode = 'reject' AND (sub.plan_id IS NULL OR sub.expires_at <= now()) AS expired
+         t.expired_mode = 'reject' AND (sub.plan_id IS NULL OR sub.expires_at <= now()) AS expired,
+         sub.pw_state, sub.reseller_ext AS sub_reseller, n.reseller_ext AS nas_reseller, w.mode AS learn_mode
     INTO s
     FROM nas n
     JOIN tenants t ON t.id = n.tenant_id
     JOIN subscribers sub ON sub.tenant_id = n.tenant_id AND lower(sub.username) = lower(coalesce(v_static, p_user))
     LEFT JOIN plans pl ON pl.id = sub.plan_id
+    LEFT JOIN learn_windows w ON w.reseller_ext = sub.reseller_ext AND w.until > now()
    WHERE n.nasname = p_nas;
 
   IF NOT FOUND THEN
@@ -108,9 +110,90 @@ BEGIN
     attribute := 'Auth-Type'; value := 'Accept'; RETURN NEXT;
     RETURN;
   END IF;
+  -- No password yet (docs/design/password-learning.md): never a Cleartext-Password. During the owning reseller's
+  -- window, from one of that reseller's own routers (the packet's real source), the site learns it (PAP only);
+  -- anything else, including after the window, is refused.
+  IF s.pw_state = 'pending' THEN
+    IF s.learn_mode IS NOT NULL AND s.nas_reseller IS NOT NULL AND s.nas_reseller = s.sub_reseller THEN
+      attribute := 'Tmp-String-1';
+      value := CASE s.learn_mode WHEN 'confirm' THEN 'learn-confirm' ELSE 'learn-trust' END;
+      RETURN NEXT;
+      RETURN;
+    END IF;
+    attribute := 'Auth-Type';    value := 'Reject';           RETURN NEXT;
+    attribute := 'Tmp-String-0'; value := 'Password not set'; RETURN NEXT;
+    RETURN;
+  END IF;
   attribute := 'Cleartext-Password'; value := pgp_sym_decrypt(s.password_enc, radius_pw_key()); RETURN NEXT;
 END $$;
 COMMIT;
+
+-- Password learning (docs/design/password-learning.md), called by the FreeRADIUS site for a PAP request that
+-- radius_check marked learn-confirm / learn-trust. p_pw_hex = %{hex:User-Password}: no SQL escaping can alter it.
+-- confirm: stores an encrypted candidate (the API confirms it against the router within 30 s);
+-- trust_first: the first eligible login sets the password (one learn per subscriber and epoch).
+-- Returns stored | learned | taken | limited | ineligible | error. Never raises: a raised error would put the
+-- statement (with the password) in the server log.
+CREATE OR REPLACE FUNCTION radius_learn(p_nas inet, p_user text, p_pw_hex text, p_calling text)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  s record;
+  v_pw text;
+  v_key text;
+BEGIN
+  SELECT sub.id, sub.tenant_id, sub.username, sub.external_id, sub.learn_epoch, w.mode
+    INTO s
+    FROM nas n
+    JOIN subscribers sub ON sub.tenant_id = n.tenant_id AND lower(sub.username) = lower(p_user)
+    JOIN learn_windows w ON w.reseller_ext = sub.reseller_ext AND w.until > now()
+   WHERE n.nasname = p_nas AND n.reseller_ext IS NOT NULL AND n.reseller_ext = sub.reseller_ext
+     AND sub.pw_state = 'pending' AND sub.conn_type <> 'static';
+  IF NOT FOUND THEN
+    RETURN 'ineligible';
+  END IF;
+  BEGIN
+    v_pw := convert_from(decode(p_pw_hex, 'hex'), 'UTF8');
+  EXCEPTION WHEN others THEN
+    RETURN 'ineligible';
+  END;
+  IF v_pw IS NULL OR v_pw !~ '^[\x21-\x7e]{4,64}$' THEN
+    RETURN 'ineligible';
+  END IF;
+  -- Limits count real attempts only (refusals are recorded for metrics but do not extend a block).
+  IF (SELECT count(*) FROM password_learn
+       WHERE subscriber_id = s.id AND state <> 'limited' AND created_at > now() - interval '60 seconds') >= 3
+     OR (SELECT count(*) FROM password_learn
+          WHERE subscriber_id = s.id AND state <> 'limited' AND created_at > now() - interval '1 day') >= 20
+     OR (SELECT count(*) FROM password_learn
+          WHERE nas = p_nas AND state <> 'limited' AND created_at > now() - interval '1 minute') >= 200 THEN
+    INSERT INTO password_learn (tenant_id, subscriber_id, external_id, username, nas, mode, epoch, calling, state, reason)
+    VALUES (s.tenant_id, s.id, s.external_id, s.username, p_nas, s.mode, s.learn_epoch,
+            nullif(upper(p_calling), ''), 'limited', 'limited');
+    RETURN 'limited';
+  END IF;
+  v_key := radius_pw_key();
+  IF s.mode = 'trust_first' THEN
+    -- One winner per subscriber and epoch: a concurrent attempt waits on the row lock, then finds it learned.
+    UPDATE subscribers SET pw_state = 'learned', password_enc = radius_encrypt_password(v_pw, v_key), updated_at = now()
+     WHERE id = s.id AND pw_state = 'pending' AND learn_epoch = s.learn_epoch;
+    IF NOT FOUND THEN
+      RETURN 'taken';
+    END IF;
+    INSERT INTO password_learn (tenant_id, subscriber_id, external_id, username, nas, mode, epoch, pw_enc, calling,
+                                state, decided_at)
+    VALUES (s.tenant_id, s.id, s.external_id, s.username, p_nas, s.mode, s.learn_epoch,
+            radius_encrypt_password(v_pw, v_key), nullif(upper(p_calling), ''), 'learned', now());
+    RETURN 'learned';
+  END IF;
+  INSERT INTO password_learn (tenant_id, subscriber_id, external_id, username, nas, mode, epoch, pw_enc, pw_digest,
+                              calling, state)
+  VALUES (s.tenant_id, s.id, s.external_id, s.username, p_nas, s.mode, s.learn_epoch,
+          radius_encrypt_password(v_pw, v_key), hmac(v_pw, v_key, 'sha256'), nullif(upper(p_calling), ''),
+          'candidate');
+  RETURN 'stored';
+EXCEPTION WHEN others THEN
+  RETURN 'error';
+END $$;
 
 CREATE OR REPLACE FUNCTION radius_reply(p_nas inet, p_user text)
 RETURNS TABLE (id bigint, username text, attribute text, value text, op text)

@@ -449,7 +449,8 @@ export interface PlanDoc extends Standard {
   version: number;
 }
 
-export type OutboxEntity = 'tenant' | 'nas' | 'plan' | 'subscriber';
+/** `learn_window`: a reseller's password learning window (entityId = the reseller). */
+export type OutboxEntity = 'tenant' | 'nas' | 'plan' | 'subscriber' | 'learn_window';
 
 /**
  * A change that must reach PostgreSQL. The worker reads the entity's current MongoDB state when it processes the
@@ -524,10 +525,30 @@ export interface ResellerDoc extends Standard {
   branding?: { name?: string; logo?: { key: string; mimeType: string; sha256: string } };
   /** Suspended blocks the reseller's panel and new recharges in its whole branch; customers stay online. */
   status: ResellerStatus;
+  /**
+   * Password learning window (docs/design/password-learning.md): its pending customers' passwords are learned at
+   * login from its own routers until `until` (or `endedAt`). Opened, extended and ended by ISP admins only.
+   */
+  passwordLearning?: PasswordLearningWindow;
   suspendReason?: string;
   deletedAt?: Date;
   version: number;
 }
+
+export type PasswordLearningMode = 'confirm' | 'trust_first';
+export const PASSWORD_LEARNING_MODES: readonly PasswordLearningMode[] = ['confirm', 'trust_first'];
+export interface PasswordLearningWindow {
+  mode: PasswordLearningMode;
+  until: Date;
+  openedBy: string;
+  openedAt: Date;
+  endedAt?: Date;
+}
+/** Open now: not ended and not past its end date. */
+export const learningOpen = (
+  w: PasswordLearningWindow | undefined,
+  now = new Date(),
+): w is PasswordLearningWindow => !!w && !w.endedAt && w.until > now;
 
 export type SubscriberStatus = 'active' | 'suspended' | 'disabled' | 'deleted';
 
@@ -550,7 +571,13 @@ export interface SubscriberDoc extends Standard {
   /** Login username (PPPoE / Hotspot; account id for static IP); moved to deletedUsername on delete. */
   username?: string;
   deletedUsername?: string;
-  pppoePassword: EncryptedField;
+  /** Absent only while `passwordState` is `pending` (password learning). */
+  pppoePassword?: EncryptedField;
+  /** Absent = set by staff or import. `pending`: no password yet; `learned`: learned at login. */
+  passwordState?: 'pending' | 'learned';
+  /** Bumped by "reset to pending": a learn for an older epoch is ignored. */
+  learnEpoch?: number;
+  learned?: { at: Date; mac?: string; mode: PasswordLearningMode; nas?: string };
   name: string;
   phone: string;
   altPhone?: string;
@@ -738,9 +765,9 @@ export interface ImportRowDoc {
   resellerId?: ObjectId;
   /** Root → owner, owner included. */
   ancestors?: ObjectId[];
-  /** Validated input; the PPPoE password is field-encrypted while it waits. */
+  /** Validated input; the PPPoE password is field-encrypted while it waits (absent for a pending password). */
   input: Omit<import('./subscriber-write.js').NewSubscriber, 'pppoePassword'> & {
-    pppoePassword: EncryptedField;
+    pppoePassword?: EncryptedField;
   };
   status: 'pending' | 'done' | 'failed';
   error?: string;

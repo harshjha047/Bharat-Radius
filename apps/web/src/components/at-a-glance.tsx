@@ -190,6 +190,19 @@ export function useGlanceCards(
           href: '/admin/subscribers?status=suspended',
         }),
     },
+    // Password learning: shown while any imported customer still waits for a password.
+    subsOk &&
+      (s?.pendingPasswords ?? 0) > 0 && {
+        id: `${p}pending-passwords`,
+        label: 'Passwords pending',
+        render: () =>
+          card(subs, {
+            label: 'Passwords pending',
+            value: fmtNum(s?.pendingPasswords ?? 0),
+            tone: 'warning',
+            href: '/admin/resellers',
+          }),
+      },
     subsOk && {
       id: `${p}disabled`,
       label: 'Disabled subscribers',

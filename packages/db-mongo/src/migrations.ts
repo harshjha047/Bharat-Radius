@@ -1544,6 +1544,57 @@ const rechargeBatches: Migration = {
   },
 };
 
+/**
+ * Password learning (docs/design/password-learning.md): a pending subscriber has no PPPoE password yet. The current
+ * validator is patched, not rewritten, so it composes with other validator migrations in either order.
+ */
+const passwordLearning: Migration = {
+  id: '035_password_learning',
+  async up(db) {
+    const [info] = await db.listCollections({ name: 'subscribers' }).toArray();
+    const current = (
+      info as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
+    )?.options?.validator?.$jsonSchema;
+    if (current) {
+      const schema = structuredClone(current) as {
+        required?: string[];
+        properties?: Record<string, unknown>;
+        anyOf?: unknown[];
+      };
+      schema.required = (schema.required ?? []).filter((k) => k !== 'pppoePassword');
+      schema.properties = {
+        ...schema.properties,
+        passwordState: { enum: ['pending', 'learned'] },
+        learnEpoch: int,
+        learned: { bsonType: 'object', required: ['at', 'mode'] },
+      };
+      schema.anyOf = [
+        { required: ['pppoePassword'] },
+        { required: ['passwordState'], properties: { passwordState: { enum: ['pending'] } } },
+      ];
+      await ensureCollection(db, 'subscribers', schema);
+    }
+    // Outbox: a new entity, learn_window (a reseller's window, synced to RADIUS learn_windows).
+    const [ob] = await db.listCollections({ name: 'outbox' }).toArray();
+    const obSchema = (
+      ob as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
+    )?.options?.validator?.$jsonSchema;
+    const entity = (obSchema?.properties as Record<string, { enum?: string[] }> | undefined)?.entity;
+    if (obSchema && entity?.enum && !entity.enum.includes('learn_window')) {
+      const next = structuredClone(obSchema) as { properties: Record<string, { enum: string[] }> };
+      next.properties.entity!.enum.push('learn_window');
+      await ensureCollection(db, 'outbox', next);
+    }
+    await ensureIndexes(db, 'subscribers', [
+      {
+        key: { tenantId: 1, resellerId: 1, passwordState: 1 },
+        name: 'tenantId_1_resellerId_1_passwordState_1',
+        partialFilterExpression: { passwordState: { $type: 'string' } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1578,4 +1629,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationMoneyEvents,
   integrationMoneyControls,
   rechargeBatches,
+  passwordLearning,
 ];

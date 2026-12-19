@@ -103,7 +103,7 @@ describe('Excel import / export', () => {
       .toArray();
     expect(rows.map((x) => x.row)).toEqual([2, 3]);
     expect(JSON.stringify(rows)).not.toContain('plain-secret-1');
-    expect(h.crypto.decrypt(rows[0]!.input.pppoePassword, `import_rows:${rows[0]!._id.toHexString()}`)).toBe(
+    expect(h.crypto.decrypt(rows[0]!.input.pppoePassword!, `import_rows:${rows[0]!._id.toHexString()}`)).toBe(
       'plain-secret-1',
     );
 
