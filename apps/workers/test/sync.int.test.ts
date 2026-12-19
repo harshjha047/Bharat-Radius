@@ -1049,14 +1049,17 @@ describe('password learning (docs/design/password-learning.md)', () => {
   it('a row this key cannot read (e.g. before a key rotation) is dropped alone; the others still copy', async () => {
     const u = `lk${run}`;
     await pendingSub(u);
-    const { id } = (await one<{ id: string }>(
-      `INSERT INTO password_learn (tenant_id, subscriber_id, username, nas, mode, epoch, pw_enc, state, decided_at)
+    // The app role cannot insert here (only FreeRADIUS' radius_learn does): seed as admin.
+    const { id } = (
+      await admin.query<{ id: string }>(
+        `INSERT INTO password_learn (tenant_id, subscriber_id, username, nas, mode, epoch, pw_enc, state, decided_at)
        SELECT tenant_id, id, username, $2, 'confirm', 0, radius_encrypt_password('Old-Key-Pass-1', 'another-key-123456'),
               'confirmed', now()
          FROM subscribers WHERE username = $1
        RETURNING id::text`,
-      [u, nasIp],
-    ))!;
+        [u, nasIp],
+      )
+    ).rows[0]!;
     await new PasswordLearnCopy(pool, client, db, crypto, PW_KEY).run();
     expect(
       await one<{ state: string; reason: string; gone: boolean }>(
