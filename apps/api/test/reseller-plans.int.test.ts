@@ -3,9 +3,11 @@ import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PlanDoc, WalletDoc } from '@isp/db-mongo';
 import { L1_ONLY_PERMISSIONS, RESELLER_PERMISSIONS } from '@isp/shared';
+import { createIntegrationClient } from '../src/integrations/clients.js';
 import { PLAN_COLUMNS } from '../src/network/plans-excel.js';
 import { XLSX_MIME } from '../src/subscribers/excel.js';
 import {
+  HOST,
   roleId,
   seedTenant,
   seedUser,
@@ -188,6 +190,37 @@ describe('reseller plans', () => {
     expect(String(made!.resellerId)).toBe(id.l1);
     const isp = await h.db.collection<PlanDoc>('plans').findOne({ _id: new ObjectId(id.ispPlan) });
     expect(isp!.pricePaise).toBe(50_000);
+  });
+
+  it('the reseller app API takes the same xlsx upload (mirrored plans import)', async () => {
+    const { key } = await createIntegrationClient(h.db, h.crypto, {
+      tenantId: tenant,
+      name: 'Partner app',
+      scopes: ['reseller'],
+      ipAllow: [],
+    });
+    const file = await writeXlsxFile([
+      PLAN_COLUMNS.map((c) => c.key),
+      PLAN_COLUMNS.map(
+        (c) => ({ name: 'Xtreme 200', download_mbps: 200, upload_mbps: 200, price: 999 })[c.key] ?? null,
+      ),
+    ] as SheetData).toBuffer();
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/integrations/reseller/plans/import?dryRun=true',
+      headers: {
+        host: HOST,
+        authorization: `Bearer ${key}`,
+        'x-reseller-id': id.l1,
+        'x-actor-id': 'agent-1',
+        'x-actor-name': 'Agent',
+        'content-type': XLSX_MIME,
+      },
+      payload: file,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(JSON.parse(res.body).counts).toMatchObject({ created: 0 });
+    expect(await h.db.collection<PlanDoc>('plans').countDocuments({ name: 'Xtreme 200' })).toBe(0);
   });
 
   it('unticking Manage plans stops new plans and edits; existing ones keep selling', async () => {

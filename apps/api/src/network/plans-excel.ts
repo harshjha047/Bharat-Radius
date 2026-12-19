@@ -14,6 +14,8 @@ import { XLSX_MIME } from '../subscribers/excel.js';
 import { PlansService, createBody, derive, updateBody } from './plans.js';
 
 export const PLANS_IMPORT_PATH = '/api/v1/plans/import';
+/** The same route on the reseller app API (reseller-mirror.ts). */
+export const PLANS_IMPORT_MIRROR_PATH = '/api/v1/integrations/reseller/plans/import';
 const MAX_ROWS = 1000;
 
 interface Column {
