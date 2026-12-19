@@ -332,7 +332,14 @@ function Actions({ s }: { s: Subscriber }) {
           <Ban /> Suspend
         </Button>
       ) : null}
-      {write && s.status !== 'active' ? (
+      {write && s.status === 'new' && !s.planId ? (
+        // A disabled button shows no tooltip itself; the wrapper carries it.
+        <span title="Assign a plan or recharge to activate this new subscriber" tabIndex={0}>
+          <Button variant="outline" disabled>
+            <PlayCircle /> Activate
+          </Button>
+        </span>
+      ) : write && s.status !== 'active' ? (
         <Button variant="outline" onClick={() => setOpen('activate')}>
           <PlayCircle /> Activate
         </Button>

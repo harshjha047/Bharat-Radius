@@ -797,6 +797,9 @@ export class SubscribersService {
   async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
     const cur = await this.find(ctx, id);
     if (cur.status === status) return this.view(ctx, cur);
+    // A new (imported) subscriber is activated by a plan: Activate alone needs one assigned first.
+    if (status === 'active' && cur.status === 'new' && !cur.planId)
+      throw conflict('This new subscriber has no plan yet. Assign a plan or recharge to activate it.');
     const set: Record<string, unknown> = { status };
     const unset: Record<string, ''> = {};
     if (status === 'suspended') set.suspendReason = reason ?? 'manual';

@@ -341,7 +341,15 @@ export class ReportsService {
       .collection<SubscriberDoc>('subscribers')
       .aggregate<{
         state: { _id: string; n: number }[];
-        plans: { _id: ObjectId | null; active: number; expired: number; suspended: number; total: number }[];
+        plans: {
+          _id: ObjectId | null;
+          active: number;
+          expired: number;
+          inactive: number;
+          new: number;
+          suspended: number;
+          total: number;
+        }[];
         owners: { _id: ObjectId | null; active: number; expired: number; total: number }[];
         joined: { n: number }[];
         expiring: { n: number }[];
@@ -368,6 +376,8 @@ export class ReportsService {
                     },
                   },
                   expired: { $sum: { $cond: ['$_expired', 1, 0] } },
+                  inactive: { $sum: { $cond: [{ $eq: ['$status', 'inactive'] }, 1, 0] } },
+                  new: { $sum: { $cond: [{ $eq: ['$status', 'new'] }, 1, 0] } },
                   suspended: { $sum: { $cond: [{ $eq: ['$status', 'suspended'] }, 1, 0] } },
                   total: { $sum: 1 },
                 },
@@ -417,6 +427,8 @@ export class ReportsService {
         plan: x._id ? (planName.get(x._id.toHexString()) ?? 'Deleted plan') : 'No plan',
         active: x.active,
         expired: x.expired,
+        inactive: x.inactive,
+        new: x.new,
         suspended: x.suspended,
         total: x.total,
       }))
@@ -439,6 +451,8 @@ export class ReportsService {
         rows: [
           { k: 'Active (valid)', v: state.get('active') ?? 0 },
           { k: 'Expired (prepaid, not renewed)', v: state.get('expired') ?? 0 },
+          { k: 'Inactive (can log in)', v: state.get('inactive') ?? 0 },
+          { k: 'New (activation pending)', v: state.get('new') ?? 0 },
           { k: 'Suspended', v: state.get('suspended') ?? 0 },
           { k: 'Disabled', v: state.get('disabled') ?? 0 },
           { k: 'Expiring in the next 7 days', v: f.expiring[0]?.n ?? 0 },
@@ -451,11 +465,16 @@ export class ReportsService {
           { key: 'plan', label: 'Plan' },
           { key: 'active', label: 'Active', kind: 'int' },
           { key: 'expired', label: 'Expired', kind: 'int' },
+          { key: 'inactive', label: 'Inactive', kind: 'int' },
+          { key: 'new', label: 'New', kind: 'int' },
           { key: 'suspended', label: 'Suspended', kind: 'int' },
           { key: 'total', label: 'Total', kind: 'int' },
         ],
         rows: planRows,
-        totals: { plan: 'Total', ...sumRow(planRows, ['active', 'expired', 'suspended', 'total']) },
+        totals: {
+          plan: 'Total',
+          ...sumRow(planRows, ['active', 'expired', 'inactive', 'new', 'suspended', 'total']),
+        },
       },
       {
         title: 'By owner',

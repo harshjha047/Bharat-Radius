@@ -378,6 +378,26 @@ describe('imported statuses: inactive logs in, new waits for a plan', () => {
     expect((await outbox(id)).at(-1)).toMatchObject({ status: 'pending' });
   });
 
+  it('new: Activate without a plan is refused (409); with a plan it activates', async () => {
+    const id = await make('new');
+    const r = await admin.req('POST', `/api/v1/subscribers/${id}/activate`);
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toBe(
+      'This new subscriber has no plan yet. Assign a plan or recharge to activate it.',
+    );
+    // A new row imported with a plan stays new until Activate (or a recharge).
+    await h.db
+      .collection<SubscriberDoc>('subscribers')
+      .updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { planId: new ObjectId(planA), expiresAt: new Date(future()) } },
+      );
+    expect((await admin.req('GET', `/api/v1/subscribers/${id}`)).body.status).toBe('new');
+    const ok = await admin.req('POST', `/api/v1/subscribers/${id}/activate`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ status: 'active', radiusState: 'active' });
+  });
+
   it('new: an edit without a plan keeps it new', async () => {
     const id = await make('new');
     const r = await admin.req('PATCH', `/api/v1/subscribers/${id}`, { name: 'Still New' });
