@@ -17,7 +17,6 @@ interface Row {
   calling: string | null;
   nas: string;
   decided_at: Date | null;
-  pw: string;
 }
 
 /**
@@ -38,17 +37,34 @@ export class PasswordLearnCopy {
 
   async run(): Promise<{ copied: number; stale: number; expired: number }> {
     const { rows } = await this.pool.query<Row>(
-      `SELECT id::text, external_id, epoch, mode, calling, host(nas) AS nas, decided_at,
-              pgp_sym_decrypt(pw_enc, $1) AS pw
+      `SELECT id::text, external_id, epoch, mode, calling, host(nas) AS nas, decided_at
          FROM password_learn
         WHERE state IN ('confirmed', 'learned') AND copied_at IS NULL AND pw_enc IS NOT NULL
         ORDER BY id LIMIT 200`,
-      [this.pwKey],
     );
     let copied = 0;
     let stale = 0;
     for (const r of rows) {
-      const ok = r.external_id ? await this.copy(r) : false;
+      // One row at a time: a row this key cannot read (e.g. written before a key rotation) is dropped alone.
+      let pw: string;
+      try {
+        pw = (
+          await this.pool.query<{ pw: string }>(
+            'SELECT pgp_sym_decrypt(pw_enc, $2) AS pw FROM password_learn WHERE id = $1',
+            [r.id, this.pwKey],
+          )
+        ).rows[0]!.pw;
+      } catch {
+        await this.pool.query(
+          `UPDATE password_learn SET state = 'discarded', reason = 'undecryptable', copied_at = now(),
+                                     pw_enc = NULL, pw_digest = NULL
+            WHERE id = $1`,
+          [r.id],
+        );
+        stale++;
+        continue;
+      }
+      const ok = r.external_id ? await this.copy(r, pw) : false;
       if (ok) copied++;
       else stale++;
       await this.pool.query(
@@ -71,7 +87,7 @@ export class PasswordLearnCopy {
     return { copied, stale, expired: expired.rowCount ?? 0 };
   }
 
-  private async copy(r: Row): Promise<boolean> {
+  private async copy(r: Row, pw: string): Promise<boolean> {
     const id = new ObjectId(r.external_id!);
     const now = new Date();
     const mac = learnMac(r.calling);
@@ -87,7 +103,7 @@ export class PasswordLearnCopy {
           },
           {
             $set: {
-              pppoePassword: this.crypto.encrypt(r.pw, `subscribers.pppoe:${id.toHexString()}`),
+              pppoePassword: this.crypto.encrypt(pw, `subscribers.pppoe:${id.toHexString()}`),
               passwordState: 'learned',
               learned: { at: r.decided_at ?? now, ...(mac ? { mac } : {}), mode: r.mode, nas: r.nas },
               syncStatus: 'pending',
