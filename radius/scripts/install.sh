@@ -342,6 +342,9 @@ for inst in "${INSTANCES[@]}"; do
   set_conf "$RADDB/radiusd.conf" max_spare_servers 16
   set_conf "$RADDB/radiusd.conf" max_queue_size 65536
   set_conf "$RADDB/radiusd.conf" proxy_requests no
+  # Never write passwords to the log (password learning reads PAP passwords; e2e.sh greps the result).
+  set_conf "$RADDB/radiusd.conf" auth_badpass no
+  set_conf "$RADDB/radiusd.conf" auth_goodpass no
   render "$SRC_DIR/freeradius/mods/sql" "$RADDB/mods-available/sql"
   install -m 0640 "$SRC_DIR/freeradius/mods/isp_queries.conf" "$RADDB/mods-config/sql/main/postgresql/isp_queries.conf"
   install -m 0640 "$SRC_DIR/freeradius/policy.d/isp_filter" "$RADDB/policy.d/isp_filter"

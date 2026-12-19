@@ -27,7 +27,9 @@ export const pppoeAad = (id: ObjectId) => `subscribers.pppoe:${id.toHexString()}
 /** Validated input for a new subscriber (API create and Excel import share it). */
 export interface NewSubscriber {
   username: string;
-  pppoePassword: string;
+  /** Absent only with passwordState 'pending' (password learning: the import leaves it to the first login). */
+  pppoePassword?: string;
+  passwordState?: 'pending';
   name: string;
   phone: string;
   altPhone?: string | undefined;
@@ -71,7 +73,9 @@ export function buildSubscriberDoc(
     ancestors: ctx.ancestors ?? [],
     customerNo,
     username: input.username,
-    pppoePassword: crypto.encrypt(input.pppoePassword, pppoeAad(_id)),
+    ...(input.pppoePassword !== undefined
+      ? { pppoePassword: crypto.encrypt(input.pppoePassword, pppoeAad(_id)) }
+      : { passwordState: 'pending' as const, learnEpoch: 0 }),
     name: input.name,
     phone: input.phone,
     ...(input.altPhone ? { altPhone: input.altPhone } : {}),

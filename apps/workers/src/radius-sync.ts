@@ -1,6 +1,6 @@
 import type { Db, ObjectId } from 'mongodb';
 import type pg from 'pg';
-import type { NasDeviceDoc, PlanDoc, SubscriberDoc, TenantDoc } from '@isp/db-mongo';
+import type { NasDeviceDoc, PlanDoc, ResellerDoc, SubscriberDoc, TenantDoc } from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 
 type Tx = pg.PoolClient;
@@ -110,9 +110,10 @@ export class RadiusSync {
         secret,
         n.coaPort,
         n.location?.popName ?? n.description ?? null,
+        n.resellerId?.toHexString() ?? null,
       ];
       const cols = `tenant_id = $2, nasname = $3::inet, shortname = $4, secret = $5, coa_port = $6, description = $7,
-                    updated_at = now()`;
+                    reseller_ext = $8, updated_at = now()`;
       return upsert(tx, [
         { sql: `UPDATE nas SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
@@ -120,8 +121,8 @@ export class RadiusSync {
           params: p,
         },
         {
-          sql: `INSERT INTO nas (external_id, tenant_id, nasname, shortname, secret, coa_port, description)
-                VALUES ($1, $2, $3::inet, $4, $5, $6, $7) RETURNING id`,
+          sql: `INSERT INTO nas (external_id, tenant_id, nasname, shortname, secret, coa_port, description, reseller_ext)
+                VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8) RETURNING id`,
           params: p,
         },
       ]);
@@ -211,7 +212,13 @@ export class RadiusSync {
       }
       planPgId = r.rows[0]?.id ?? null;
     }
-    const password = this.crypto.decrypt(s.pppoePassword, `subscribers.pppoe:${ext}`);
+    // Pending (password learning): no password yet. The UPDATE keeps a password PostgreSQL learned for this same
+    // epoch (trust_first learns there first) until the worker has copied it into MongoDB; a reset (newer epoch) wins.
+    const pending = s.passwordState === 'pending';
+    const password = s.pppoePassword
+      ? this.crypto.decrypt(s.pppoePassword, `subscribers.pppoe:${ext}`)
+      : null;
+    const pwState = pending ? 'pending' : s.passwordState === 'learned' ? 'learned' : 'set';
     const pgId = await inTx(this.pool, async (tx) => {
       const p = [
         ext,
@@ -227,10 +234,17 @@ export class RadiusSync {
         s.network.simUse ?? null,
         s.fup?.active === true,
         s.connectionType ?? 'pppoe',
+        pwState,
+        s.learnEpoch ?? 0,
+        s.resellerId?.toHexString() ?? null,
       ];
-      const cols = `tenant_id = $2, username = $3, password_enc = radius_encrypt_password($4, $5), plan_id = $6,
-                    status = $7, expires_at = $8, static_ip = $9::inet, mac_lock = $10, sim_use = $11,
-                    fup_active = $12, conn_type = $13, updated_at = now()`;
+      const keep = `subscribers.pw_state = 'learned' AND subscribers.learn_epoch = $15 AND $14 = 'pending'`;
+      const cols = `tenant_id = $2, username = $3,
+                    password_enc = CASE WHEN ${keep} THEN subscribers.password_enc
+                                        ELSE radius_encrypt_password($4, $5) END,
+                    pw_state = CASE WHEN ${keep} THEN 'learned' ELSE $14 END,
+                    plan_id = $6, status = $7, expires_at = $8, static_ip = $9::inet, mac_lock = $10, sim_use = $11,
+                    fup_active = $12, conn_type = $13, learn_epoch = $15, reseller_ext = $16, updated_at = now()`;
       return upsert(tx, [
         { sql: `UPDATE subscribers SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
@@ -240,8 +254,10 @@ export class RadiusSync {
         },
         {
           sql: `INSERT INTO subscribers (external_id, tenant_id, username, password_enc, plan_id, status, expires_at,
-                                         static_ip, mac_lock, sim_use, fup_active, conn_type)
-                VALUES ($1, $2, $3, radius_encrypt_password($4, $5), $6, $7, $8, $9::inet, $10, $11, $12, $13)
+                                         static_ip, mac_lock, sim_use, fup_active, conn_type, pw_state, learn_epoch,
+                                         reseller_ext)
+                VALUES ($1, $2, $3, radius_encrypt_password($4, $5), $6, $7, $8, $9::inet, $10, $11, $12, $13, $14,
+                        $15, $16)
                 RETURNING id`,
           params: p,
         },
@@ -250,5 +266,24 @@ export class RadiusSync {
     // Only the version we wrote is marked synced; a newer edit keeps "pending" until its own row runs.
     await col.updateOne({ _id: id, version: s.version }, { $set: { syncStatus: 'synced', radiusId: pgId } });
     return { result: 'synced', username: s.username, doc: s };
+  }
+
+  /** A reseller's password learning window (docs/design/password-learning.md): open → row, else no row. */
+  async learnWindow(resellerId: ObjectId): Promise<'synced' | 'gone'> {
+    const r = await this.db.collection<ResellerDoc>('resellers').findOne({ _id: resellerId });
+    const w = r?.passwordLearning;
+    const ext = resellerId.toHexString();
+    if (!r || r.status === 'deleted' || !w || w.endedAt || w.until <= new Date()) {
+      await this.pool.query('DELETE FROM learn_windows WHERE reseller_ext = $1', [ext]);
+      return 'gone';
+    }
+    await inTx(this.pool, async (tx) => {
+      await tx.query(
+        `INSERT INTO learn_windows (reseller_ext, tenant_id, mode, until) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (reseller_ext) DO UPDATE SET tenant_id = $2, mode = $3, until = $4`,
+        [ext, await this.tenantPgId(tx, r.tenantId), w.mode, w.until],
+      );
+    });
+    return 'synced';
   }
 }

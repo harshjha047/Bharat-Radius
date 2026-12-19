@@ -20,6 +20,7 @@ import {
   planSelections,
   USERNAME_COLLATION,
   LIVE_SUBSCRIBER_STATUSES,
+  learningOpen,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
@@ -188,7 +189,14 @@ interface Migrated {
   createdAt?: Date;
   activatedAt?: Date;
 }
-type ValidRow = { row: number; input: z.output<typeof createBody>; owner: Owner; migrated: Migrated };
+type ValidRow = {
+  row: number;
+  input: z.output<typeof createBody>;
+  owner: Owner;
+  migrated: Migrated;
+  /** No password: learned at the first login (pendingPasswords, open learning window). */
+  pending?: true;
+};
 const STATUSES = new Set<string>(LIVE_SUBSCRIBER_STATUSES);
 /** Status cell → stored status (case-insensitive); "new - activation pending" is `new`. Unknown → null. */
 export function importStatus(cell: string): Migrated['status'] | null {
@@ -217,6 +225,14 @@ const importQuery = z.object({
       'Ignored (always false): any problem in the file rejects the whole file and nothing is imported.',
     )
     .transform(() => false as const),
+  /**
+   * Password learning: an empty pppoe_password leaves the password pending (learned at the first login from the
+   * reseller's routers) instead of generating one. Only for customers of a reseller with an open learning window.
+   */
+  pendingPasswords: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 export const exportQuery = z.object({
   status: z.enum(LIVE_SUBSCRIBER_STATUSES).optional(),
@@ -389,6 +405,7 @@ export class SubscriberExcel {
   async validate(
     ctx: AuthContext,
     file: Buffer,
+    opts: { pendingPasswords?: boolean } = {},
   ): Promise<{ read: number; valid: ValidRow[]; issues: RowIssue[]; info: RowInfo[] }> {
     const { tenantId, reseller } = await this.importer(ctx);
     let data: unknown[][];
@@ -626,6 +643,33 @@ export class SubscriberExcel {
         }
       }
     }
+    // Pending passwords: only where the owning reseller's learning window is open (not static IP: MAC login).
+    if (opts.pendingPasswords) {
+      const want = valid.filter((r) => !r.input.pppoePassword && r.input.connectionType !== 'static');
+      const ids = [...new Set(want.flatMap((r) => (r.owner ? [r.owner.resellerId.toHexString()] : [])))];
+      const open = new Set(
+        (
+          await this.mongo.db
+            .collection<ResellerDoc>('resellers')
+            .find(
+              { _id: { $in: ids.map((i) => new ObjectId(i)) }, tenantId },
+              { projection: { passwordLearning: 1 } },
+            )
+            .toArray()
+        )
+          .filter((r) => learningOpen(r.passwordLearning))
+          .map((r) => r._id.toHexString()),
+      );
+      for (const r of want) {
+        if (r.owner && open.has(r.owner.resellerId.toHexString())) r.pending = true;
+        else
+          issues.push({
+            row: r.row,
+            column: 'pppoe_password',
+            message: 'Password learning is not open for this customer’s reseller: enter a password',
+          });
+      }
+    }
     // One issue per shared number (at its first row), listing every row that has it.
     const bad = new Set(issues.map((i) => i.row));
     for (const [num, at] of phoneRows) {
@@ -639,7 +683,9 @@ export class SubscriberExcel {
 
   async import(ctx: AuthContext, file: Buffer, fileName: string, q: z.output<typeof importQuery>) {
     const { tenantId, reseller } = await this.importer(ctx);
-    const { read, valid, issues, info } = await this.validate(ctx, file);
+    const { read, valid, issues, info } = await this.validate(ctx, file, {
+      pendingPasswords: q.pendingPasswords,
+    });
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
       .findOne({ _id: tenantId }, { projection: { stateCode: 1 } });
@@ -691,9 +737,14 @@ export class SubscriberExcel {
         valid.slice(i, i + 1000).map((r) => {
           const _id = new ObjectId();
           const input = {
-            ...toNewSubscriber(r.input, r.input.pppoePassword ?? newPassword(), tenant?.stateCode),
+            ...toNewSubscriber(
+              r.input,
+              r.pending ? undefined : (r.input.pppoePassword ?? newPassword()),
+              tenant?.stateCode,
+            ),
             ...r.migrated,
           };
+          const { pppoePassword: pw, ...rest } = input;
           return {
             _id,
             batchId: batch._id,
@@ -701,8 +752,10 @@ export class SubscriberExcel {
             row: r.row,
             ...(r.owner ? { resellerId: r.owner.resellerId, ancestors: r.owner.ancestors } : {}),
             input: {
-              ...input,
-              pppoePassword: this.crypto.encrypt(input.pppoePassword, `import_rows:${_id.toHexString()}`),
+              ...rest,
+              ...(pw !== undefined
+                ? { pppoePassword: this.crypto.encrypt(pw, `import_rows:${_id.toHexString()}`) }
+                : {}),
             },
             status: 'pending' as const,
             createdAt: now,

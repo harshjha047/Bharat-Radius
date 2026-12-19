@@ -127,6 +127,8 @@ export class PortalAuth {
   private async check(s: SubscriberDoc | null, password: string): Promise<boolean> {
     if (!s) return verifyPassword(undefined, password);
     if (s.portal?.passwordHash) return verifyPassword(s.portal.passwordHash, password);
+    // Password learning: no PPPoE password yet, so nothing to sign in with (same work as an unknown account).
+    if (!s.pppoePassword) return verifyPassword(undefined, password);
     let pppoe: string;
     try {
       pppoe = this.crypto.decrypt(s.pppoePassword, pppoeAad(s._id));

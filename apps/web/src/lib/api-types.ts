@@ -4949,6 +4949,8 @@ export interface paths {
                 status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
                 suspendReason: string | null;
                 /** @enum {string} */
+                passwordState: 'set' | 'pending' | 'learned';
+                /** @enum {string} */
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
@@ -5085,6 +5087,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -5172,6 +5176,8 @@ export interface paths {
               new: number;
               suspended: number;
               disabled: number;
+              pendingPasswords: number;
+              learnedPasswords: number;
               expired: number;
               expiredThisMonth: number;
               expiringToday: number;
@@ -5270,6 +5276,8 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
                 suspendReason: string | null;
+                /** @enum {string} */
+                passwordState: 'set' | 'pending' | 'learned';
                 /** @enum {string} */
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
@@ -5375,6 +5383,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -5548,6 +5558,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -5654,6 +5666,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -5758,6 +5772,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -5861,6 +5877,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -6157,6 +6175,7 @@ export interface paths {
         query?: {
           dryRun?: 'true' | 'false';
           skipInvalid?: 'true' | 'false';
+          pendingPasswords?: 'true' | 'false';
         };
         header?: never;
         path?: never;
@@ -6536,6 +6555,8 @@ export interface paths {
                 status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
                 suspendReason: string | null;
                 /** @enum {string} */
+                passwordState: 'set' | 'pending' | 'learned';
+                /** @enum {string} */
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
@@ -6671,6 +6692,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -6826,6 +6849,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -6999,6 +7024,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -7105,6 +7132,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -7208,6 +7237,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -7370,6 +7401,8 @@ export interface paths {
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
               /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
@@ -7519,6 +7552,8 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
               suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
               /** @enum {string} */
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
@@ -16908,6 +16943,302 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/resellers/{id}/password-learning': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Password learning window of a reseller, with pending and learned counts */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              open: boolean;
+              mode: ('confirm' | 'trust_first') | null;
+              until: string | null;
+              openedAt: string | null;
+              endedAt: string | null;
+              counts: {
+                pending: number;
+                learned: number;
+              };
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** Open or extend password learning for a reseller (ISP staff; default 14 days, at most 30) */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @enum {string} */
+            mode: 'confirm' | 'trust_first';
+            /** @default 14 */
+            days?: number;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              open: boolean;
+              mode: ('confirm' | 'trust_first') | null;
+              until: string | null;
+              openedAt: string | null;
+              endedAt: string | null;
+              counts: {
+                pending: number;
+                learned: number;
+              };
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    /** End the password learning window now (pending subscribers are then refused: "Password not set") */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              open: boolean;
+              mode: ('confirm' | 'trust_first') | null;
+              until: string | null;
+              openedAt: string | null;
+              endedAt: string | null;
+              counts: {
+                pending: number;
+                learned: number;
+              };
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/resellers/{id}/password-learning/subscribers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pending or learned subscribers of a reseller (username, learned at, MAC, mode; never a password) */
+    get: {
+      parameters: {
+        query?: {
+          cursor?: string;
+          limit?: number;
+          state?: 'pending' | 'learned';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                username: string;
+                name: string;
+                /** @enum {string} */
+                state: 'pending' | 'learned';
+                learnedAt: string | null;
+                mac: string | null;
+                mode: ('confirm' | 'trust_first') | null;
+              }[];
+              nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/subscribers/{id}/password/reset-pending': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset a password to pending (learned again at the next login; needs an open learning window) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/users': {
     parameters: {
       query?: never;
@@ -17546,6 +17877,7 @@ export interface paths {
               | 'plans.write'
               | 'resellers.read'
               | 'resellers.write'
+              | 'password_learning.manage'
               | 'billing.read'
               | 'recharges.create'
               | 'recharges.override'
@@ -17700,6 +18032,7 @@ export interface paths {
               | 'plans.write'
               | 'resellers.read'
               | 'resellers.write'
+              | 'password_learning.manage'
               | 'billing.read'
               | 'recharges.create'
               | 'recharges.override'
@@ -17813,6 +18146,8 @@ export interface paths {
                 status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
                 suspendReason: string | null;
                 /** @enum {string} */
+                passwordState: 'set' | 'pending' | 'learned';
+                /** @enum {string} */
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
@@ -17903,6 +18238,8 @@ export interface paths {
               new: number;
               suspended: number;
               disabled: number;
+              pendingPasswords: number;
+              learnedPasswords: number;
               expired: number;
               expiredThisMonth: number;
               expiringToday: number;
@@ -21861,6 +22198,140 @@ export interface paths {
                   id: string | null;
                   label: string | null;
                 };
+              }[];
+              nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/resellers/{id}/password-learning': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Password learning window of a reseller, with pending and learned counts (panel GET /resellers/:id/password-learning) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              open: boolean;
+              mode: ('confirm' | 'trust_first') | null;
+              until: string | null;
+              openedAt: string | null;
+              endedAt: string | null;
+              counts: {
+                pending: number;
+                learned: number;
+              };
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/resellers/{id}/password-learning/subscribers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pending or learned subscribers of a reseller (username, learned at, MAC, mode; never a password) (panel GET /resellers/:id/password-learning/subscribers) */
+    get: {
+      parameters: {
+        query?: {
+          cursor?: string;
+          limit?: number;
+          state?: 'pending' | 'learned';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                username: string;
+                name: string;
+                /** @enum {string} */
+                state: 'pending' | 'learned';
+                learnedAt: string | null;
+                mac: string | null;
+                mode: ('confirm' | 'trust_first') | null;
               }[];
               nextCursor: string | null;
             };

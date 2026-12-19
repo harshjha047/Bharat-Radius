@@ -29,8 +29,8 @@ export interface Stats {
  */
 export class OutboxWorker {
   readonly stats: Stats = {
-    synced: { tenant: 0, nas: 0, plan: 0, subscriber: 0 },
-    errors: { tenant: 0, nas: 0, plan: 0, subscriber: 0 },
+    synced: { tenant: 0, nas: 0, plan: 0, subscriber: 0, learn_window: 0 },
+    errors: { tenant: 0, nas: 0, plan: 0, subscriber: 0, learn_window: 0 },
     leader: false,
     lastPassAt: 0,
   };
@@ -108,6 +108,8 @@ export class OutboxWorker {
         if (coa && this.coa) await this.coa.forPlan(row.tenantId, row.entityId.toHexString(), coa.reason);
         return r;
       }
+      case 'learn_window':
+        return this.sync.learnWindow(row.entityId);
       case 'subscriber': {
         const r = await this.sync.subscriber(row.entityId);
         if (coa && this.coa && r.username)

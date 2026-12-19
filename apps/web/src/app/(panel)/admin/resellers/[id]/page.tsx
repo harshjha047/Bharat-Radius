@@ -26,6 +26,7 @@ import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
 import { ResellerAlerts, ResellerProfileLine, initials } from '@/components/reseller-header';
+import { PasswordLearningCard } from '@/components/password-learning';
 import { ResellerOverview, type CustomerFilter } from '@/components/reseller-overview';
 import { RouterEnroll } from '@/components/router-enroll';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
@@ -178,6 +179,7 @@ function Reseller() {
           {can('nas.write') ? <RouterEnroll resellerId={id} /> : null}
           <ResellerPermissions d={d} canManage={can('resellers.write')} />
           <ResellerBranding resellerId={id} />
+          {can('subscribers.read') ? <PasswordLearningCard resellerId={id} /> : null}
         </TabsContent>
         <TabsContent value="history">
           <History id={id} />
