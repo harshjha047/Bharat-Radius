@@ -43,4 +43,22 @@ export class Outbox {
       { session },
     );
   }
+  /** One plain sync row per entity (no CoA), in one round trip: for bulk changes inside a transaction. */
+  async enqueueMany(session: ClientSession, tenantId: ObjectId, entity: OutboxEntity, ids: ObjectId[]) {
+    if (!ids.length) return;
+    const now = new Date();
+    await this.mongo.db.collection<OutboxDoc>('outbox').insertMany(
+      ids.map((entityId) => ({
+        _id: new ObjectId(),
+        tenantId,
+        entity,
+        entityId,
+        status: 'pending' as const,
+        attempts: 0,
+        nextAttemptAt: now,
+        createdAt: now,
+      })),
+      { session },
+    );
+  }
 }

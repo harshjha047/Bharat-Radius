@@ -31,6 +31,12 @@ import { ResellerMirrorController } from './integrations/reseller-mirror.js';
 import { createLogger, NestPinoLogger } from './logger.js';
 import { NasController, NasService } from './network/nas.js';
 import { PLANS_IMPORT_PATH, PlanExcel, PlanExcelController } from './network/plans-excel.js';
+import {
+  PASSWORD_IMPORT_MIRROR_PATH,
+  PASSWORD_IMPORT_PATH,
+  PasswordImport,
+  PasswordImportController,
+} from './subscribers/password-import.js';
 import { PlansController, PlansService } from './network/plans.js';
 import { PincodesController } from './pincodes/pincodes.js';
 import { ResellersController, ResellersService } from './resellers/resellers.js';
@@ -129,6 +135,7 @@ class AppModule {
         ComplianceLogsController,
         AccessLogController,
         SubscriberExcelController,
+        PasswordImportController,
         AuditController,
         PortalController,
         PayPageController,
@@ -175,6 +182,7 @@ class AppModule {
         ComplianceService,
         ComplianceLogs,
         SubscriberExcel,
+        PasswordImport,
         AuditService,
         PortalAuth,
         PortalService,
@@ -226,7 +234,12 @@ export async function createApp(
   app.enableShutdownHooks();
 
   const f = app.getHttpAdapter().getInstance();
-  const XLSX_UPLOAD_PATHS = new Set([IMPORT_PATH, PLANS_IMPORT_PATH]);
+  const XLSX_UPLOAD_PATHS = new Set([
+    IMPORT_PATH,
+    PLANS_IMPORT_PATH,
+    PASSWORD_IMPORT_PATH,
+    PASSWORD_IMPORT_MIRROR_PATH,
+  ]);
   // Excel uploads arrive as the raw file. A custom media type always needs a CORS preflight, so it is CSRF-safe.
   f.addContentTypeParser(XLSX_MIME, { parseAs: 'buffer', bodyLimit: MAX_IMPORT_BYTES }, (_req, body, done) =>
     done(null, body),

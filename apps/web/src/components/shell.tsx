@@ -147,7 +147,7 @@ const STAFF_NAV: NavGroup[] = [
         href: '/admin/import',
         label: 'Import & export',
         icon: ArrowUpDown,
-        any: ['imports.run', 'subscribers.export'],
+        any: ['imports.run', 'subscribers.export', 'subscribers.write'],
       },
       { href: '/admin/users', label: 'Staff & roles', icon: UserCog, any: ['users.read'] },
       { href: '/admin/audit', label: 'Audit log', icon: ScrollText, any: ['audit.view'] },

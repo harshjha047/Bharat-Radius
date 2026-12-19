@@ -37609,6 +37609,119 @@
         }
       }
     },
+    "/api/v1/subscribers/passwords/import": {
+      "post": {
+        "summary": "Change PPPoE passwords from Excel (columns username, pppoe_password; up to 5,000 rows). dryRun=true checks only. Any problem rejects the whole file; responses never contain a password.",
+        "tags": ["import"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "parameters": [
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": ["true", "false"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["validated", "rejected", "done"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "read": {
+                          "type": "number"
+                        },
+                        "valid": {
+                          "type": "number"
+                        },
+                        "changed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["read", "valid", "changed"],
+                      "additionalProperties": false
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "number"
+                          },
+                          "column": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["row", "message"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "errorsTruncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["status", "counts", "errors", "errorsTruncated"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "summary": "List staff accounts",
@@ -40636,6 +40749,126 @@
                     }
                   },
                   "required": ["online", "nasName", "interface", "downloadBps", "uploadBps", "note"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/customers/passwords/import": {
+      "post": {
+        "summary": "Change PPPoE passwords from Excel (columns username, pppoe_password; up to 5,000 rows). dryRun=true checks only. Any problem rejects the whole file; responses never contain a password. (panel POST /subscribers/passwords/import)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "sensitive": true,
+          "highImpact": true
+        },
+        "parameters": [
+          {
+            "name": "dryRun",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": ["true", "false"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["validated", "rejected", "done"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "read": {
+                          "type": "number"
+                        },
+                        "valid": {
+                          "type": "number"
+                        },
+                        "changed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["read", "valid", "changed"],
+                      "additionalProperties": false
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "number"
+                          },
+                          "column": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["row", "message"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "errorsTruncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["status", "counts", "errors", "errorsTruncated"],
                   "additionalProperties": false
                 }
               }
