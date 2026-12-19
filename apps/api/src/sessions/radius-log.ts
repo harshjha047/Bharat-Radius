@@ -74,6 +74,7 @@ const whyView = z.object({
     'wrong_password',
     'suspended',
     'disabled',
+    'not_activated',
     'isp_suspended',
     'mac',
     'connection_type',
@@ -264,6 +265,13 @@ export function explain(
       'Account suspended',
       'Staff or the overdue job suspended this subscriber.',
       'Clear the dues or activate the subscriber.',
+    );
+  if (r.includes('not activated'))
+    return c(
+      'not_activated',
+      'Not activated yet',
+      'The subscriber was imported as new and has no plan yet.',
+      'Recharge the customer or assign a plan; that activates the account.',
     );
   if (r.includes('disabled'))
     return c('disabled', 'Account disabled', 'The subscriber is disabled.', 'Activate the subscriber.');

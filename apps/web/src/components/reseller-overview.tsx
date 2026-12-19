@@ -20,7 +20,7 @@ type Tab = 'children' | 'customers' | 'wallet' | 'rates' | 'account' | 'history'
 
 /** A customer filter the Customers tab opens with, picked from a count on the overview. */
 export type CustomerFilter = {
-  status?: 'active' | 'expired' | 'suspended' | 'disabled';
+  status?: 'active' | 'expired' | 'inactive' | 'new' | 'suspended' | 'disabled';
   expiry?: '7d';
 };
 type OnTab = (t: Tab, filter?: CustomerFilter) => void;
@@ -186,6 +186,14 @@ function Customers({ id, onTab }: { id: string; onTab?: OnTab | undefined }) {
           dot="bg-destructive"
           onClick={open({ status: 'expired' })}
         />
+        <Cell
+          label="Inactive"
+          value={n(v?.inactive)}
+          dot="text-muted-foreground"
+          ring
+          onClick={open({ status: 'inactive' })}
+        />
+        <Cell label="New" value={n(v?.new)} dot="bg-primary" onClick={open({ status: 'new' })} />
         <Cell
           label="Suspended"
           value={n(v?.suspended)}

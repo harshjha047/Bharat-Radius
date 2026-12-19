@@ -272,6 +272,8 @@ describe('renewals summary and the expiry filter', () => {
         k in
           | 'total'
           | 'active'
+          | 'inactive'
+          | 'new'
           | 'suspended'
           | 'disabled'
           | 'expired'
@@ -286,7 +288,7 @@ describe('renewals summary and the expiry filter', () => {
     expect(b.expiring7d).toBeGreaterThanOrEqual(b.expiringToday + b.expiringTomorrow);
     expect(b.expiredThisMonth).toBeGreaterThanOrEqual(1);
     expect(b.expired).toBeGreaterThanOrEqual(b.expiredThisMonth);
-    expect(b.active + b.expired + b.suspended + b.disabled).toBe(b.total);
+    expect(b.active + b.inactive + b.new + b.expired + b.suspended + b.disabled).toBe(b.total);
     const raw = s.body as { unverified: number; staticIps: number };
     expect(raw.unverified).toBeGreaterThanOrEqual(0);
     expect(raw.unverified).toBeLessThanOrEqual(b.total);
@@ -325,5 +327,93 @@ describe('renewals summary and the expiry filter', () => {
     expect(
       (w.body.items as { username: string }[]).map((x) => x.username).filter((u) => u.startsWith('ren-')),
     ).toEqual(['ren-tomorrow']);
+  });
+});
+
+describe('imported statuses: inactive logs in, new waits for a plan', () => {
+  let n = 0;
+  const make = async (status: 'new' | 'inactive') => {
+    const r = await admin.req('POST', '/api/v1/subscribers', {
+      ...base,
+      phone: `90000${String(++n).padStart(5, '0')}`,
+      username: `imp-${status}-${n}`,
+      planId: planA,
+      expiresAt: future(),
+    });
+    expect(r.status).toBe(201);
+    // As the import worker stores them: new with no plan or expiry.
+    await h.db
+      .collection<SubscriberDoc>('subscribers')
+      .updateOne(
+        { _id: new ObjectId(r.body.id as string) },
+        status === 'new' ? { $set: { status }, $unset: { planId: '', expiresAt: '' } } : { $set: { status } },
+      );
+    return r.body.id as string;
+  };
+  const ids = (q: string) =>
+    admin
+      .req('GET', `/api/v1/subscribers?${q}&limit=200`)
+      .then((r) => r.body.items.map((x: { id: string }) => x.id));
+
+  it('inactive is shown and filtered as inactive, and RADIUS treats it like active', async () => {
+    const id = await make('inactive');
+    const r = await admin.req('GET', `/api/v1/subscribers/${id}`);
+    expect(r.body).toMatchObject({ status: 'inactive', radiusState: 'active' });
+    expect(await ids('status=inactive')).toEqual([id]);
+    expect(await ids('status=active')).not.toContain(id);
+  });
+
+  it('new is blocked; assigning a plan on edit makes it active', async () => {
+    const id = await make('new');
+    expect((await admin.req('GET', `/api/v1/subscribers/${id}`)).body).toMatchObject({
+      status: 'new',
+      radiusState: 'blocked',
+      planId: null,
+    });
+    expect(await ids('status=new')).toContain(id);
+    const r = await admin.req('PATCH', `/api/v1/subscribers/${id}`, { planId: planA, expiresAt: future() });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ status: 'active', radiusState: 'active' });
+    // Blocked → allowed: nothing to disconnect; the RADIUS sync is queued.
+    expect((await outbox(id)).at(-1)).toMatchObject({ status: 'pending' });
+  });
+
+  it('new: Activate without a plan is refused (409); with a plan it activates', async () => {
+    const id = await make('new');
+    const r = await admin.req('POST', `/api/v1/subscribers/${id}/activate`);
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toBe(
+      'This new subscriber has no plan yet. Assign a plan or recharge to activate it.',
+    );
+    // A new row imported with a plan stays new until Activate (or a recharge).
+    await h.db
+      .collection<SubscriberDoc>('subscribers')
+      .updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { planId: new ObjectId(planA), expiresAt: new Date(future()) } },
+      );
+    expect((await admin.req('GET', `/api/v1/subscribers/${id}`)).body.status).toBe('new');
+    const ok = await admin.req('POST', `/api/v1/subscribers/${id}/activate`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ status: 'active', radiusState: 'active' });
+  });
+
+  it('new: an edit without a plan keeps it new', async () => {
+    const id = await make('new');
+    const r = await admin.req('PATCH', `/api/v1/subscribers/${id}`, { name: 'Still New' });
+    expect(r.body).toMatchObject({ status: 'new', radiusState: 'blocked' });
+  });
+
+  it('new: a recharge assigns the plan and activates it', async () => {
+    const id = await make('new');
+    const r = await admin.req(
+      'POST',
+      '/api/v1/recharges',
+      { subscriberId: id, planId: planA, payment: 'none' }, // complimentary: no price in play
+      { 'idempotency-key': `new-recharge-${id}` },
+    );
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const s = await admin.req('GET', `/api/v1/subscribers/${id}`);
+    expect(s.body).toMatchObject({ status: 'active', planId: planA, radiusState: 'active' });
   });
 });

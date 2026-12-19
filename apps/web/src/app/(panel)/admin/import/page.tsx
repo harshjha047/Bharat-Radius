@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
-import { Checkbox, Select } from '@/components/ui/input';
+import { Select } from '@/components/ui/input';
 import { ErrorState, Field, PageHeader } from '@/components/ui/misc';
 import { api, authFetch, download, toApiError, unwrap, XLSX_MIME, type ApiData } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
@@ -17,8 +17,8 @@ import { fmtDateTime, fmtNum } from '@/lib/utils';
 type Batch = ApiData<'/api/v1/subscribers/imports/{id}'>;
 const MAX_BYTES = 10 * 1024 * 1024;
 
-async function upload(file: File, dryRun: boolean, skipInvalid: boolean): Promise<Batch> {
-  const qs = new URLSearchParams({ dryRun: String(dryRun), skipInvalid: String(skipInvalid) });
+async function upload(file: File, dryRun: boolean): Promise<Batch> {
+  const qs = new URLSearchParams({ dryRun: String(dryRun) });
   const res = await authFetch(
     new Request(`/api/v1/subscribers/import?${qs}`, {
       method: 'POST',
@@ -100,6 +100,13 @@ function BatchResult({ b }: { b: Batch }) {
           ) : null}
         </>
       ) : null}
+      {b.info?.length ? (
+        <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Rows left out">
+          {b.info.slice(0, 100).map((i) => (
+            <li key={i.row}>{i.message}</li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
@@ -108,16 +115,15 @@ function ImportCard({ reseller }: { reseller: boolean }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [skipInvalid, setSkipInvalid] = useState(false);
   const [checked, setChecked] = useState<Batch | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
 
   const check = useMutation({
-    mutationFn: (f: File) => upload(f, true, false),
+    mutationFn: (f: File) => upload(f, true),
     onSuccess: setChecked,
   });
   const run = useMutation({
-    mutationFn: (f: File) => upload(f, false, skipInvalid),
+    mutationFn: (f: File) => upload(f, false),
     onSuccess: (b) => {
       setChecked(b);
       if (b.id && b.status !== 'rejected') setBatchId(b.id);
@@ -151,8 +157,8 @@ function ImportCard({ reseller }: { reseller: boolean }) {
     check.mutate(f);
   };
   const invalid = checked ? checked.counts.read - checked.counts.valid : 0;
-  const canImport =
-    !!file && checked?.status === 'validated' && checked.counts.valid > 0 && (invalid === 0 || skipInvalid);
+  // All or nothing: one problem anywhere blocks the whole file.
+  const canImport = !!file && checked?.status === 'validated' && checked.counts.valid > 0 && invalid === 0;
 
   return (
     <Card>
@@ -198,10 +204,10 @@ function ImportCard({ reseller }: { reseller: boolean }) {
         {checked?.status === 'validated' ? (
           <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
             {invalid ? (
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={skipInvalid} onChange={(e) => setSkipInvalid(e.target.checked)} />
-                Skip the {fmtNum(invalid)} rows with problems
-              </label>
+              <span className="text-sm text-danger-text">
+                {fmtNum(invalid)} rows have problems. Fix them and choose the file again; nothing is imported
+                until every row is valid.
+              </span>
             ) : (
               <span className="text-sm text-success-text">Every row is valid.</span>
             )}
@@ -280,6 +286,8 @@ function ExportCard() {
           <Select id="x-status" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All</option>
             <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+            <option value="new">New</option>
             <option value="suspended">Suspended</option>
             <option value="disabled">Disabled</option>
           </Select>

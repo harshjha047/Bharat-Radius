@@ -6,7 +6,8 @@ export type RadiusState = 'blocked' | 'expired' | 'fup' | 'active';
 type Shape = Pick<SubscriberDoc, 'status' | 'planId' | 'expiresAt' | 'fup' | 'network' | 'connectionType'>;
 
 export function radiusState(s: Shape, now = new Date()): RadiusState {
-  if (s.status !== 'active') return 'blocked';
+  // `inactive` logs in like `active`; `new` waits for a plan (radius_check rejects it).
+  if (s.status !== 'active' && s.status !== 'inactive') return 'blocked';
   if (!s.planId || (s.expiresAt && s.expiresAt <= now)) return 'expired';
   return s.fup?.active ? 'fup' : 'active';
 }

@@ -4,7 +4,7 @@ import readXlsxFile from 'read-excel-file/node';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { describe, expect, it } from 'vitest';
 import { FieldCrypto } from '@isp/shared';
-import { COLUMNS, parseDayFirst, SubscriberExcel } from './excel.js';
+import { COLUMNS, importStatus, parseDayFirst, SubscriberExcel } from './excel.js';
 
 const T = new ObjectId();
 const P = new ObjectId();
@@ -47,10 +47,15 @@ const mongo = {
 const ctx = { tenantId: T, userId: new ObjectId(), scope: { kind: 'tenant', tenantId: T } } as any;
 const excel = new SubscriberExcel(mongo, new FieldCrypto(randomBytes(32).toString('base64')));
 
-const row = (o: Record<string, string | number | Date>) => COLUMNS.map((c) => o[c.key] ?? null);
+/** Each row gets its own synthetic phone unless one is given (a phone on 2+ rows rejects the file). */
+let seq = 0;
+const row = (o: Record<string, string | number | Date>) => {
+  const r: Record<string, string | number | Date> = { phone: 9876500000 + ++seq, ...o };
+  return COLUMNS.map((c) => r[c.key] ?? null);
+};
+const head = () => COLUMNS.map((c) => (c.required ? `${c.key}*` : c.key));
 const base = {
   name: 'A B',
-  phone: 9876543210,
   address_line1: 'x',
   city: 'Noida',
   state: 'UP',
@@ -97,7 +102,7 @@ describe('Excel import validation', () => {
     expect(r.valid[2]!.input.expiresAt?.toISOString()).toBe('2026-10-12T18:29:59.000Z');
     const g1 = r.valid[0]!.input;
     expect(g1).toMatchObject({
-      phone: '+919876543210',
+      phone: expect.stringMatching(/^\+91987650\d{4}$/),
       planId: P,
       network: { macLock: 'AA:BB:CC:DD:EE:FF', simUse: 2 },
       tags: ['a', 'b'],
@@ -137,5 +142,70 @@ describe('Excel import validation', () => {
       /Missing columns/,
     );
     await expect(excel.validate(ctx, Buffer.from('not a zip'))).rejects.toThrow(/readable .xlsx/);
+  });
+
+  it('maps the status column case-insensitively, including the new and inactive statuses', () => {
+    expect(importStatus('')).toBe('active');
+    expect(importStatus('Inactive')).toBe('inactive');
+    expect(importStatus('NEW')).toBe('new');
+    expect(importStatus('New - Activation Pending')).toBe('new');
+    expect(importStatus('new-activation  pending')).toBe('new');
+    expect(importStatus('Suspended')).toBe('suspended');
+    expect(importStatus('deleted')).toBeNull();
+    expect(importStatus('pending')).toBeNull();
+  });
+
+  it('a phone on 2+ rows is one issue per number listing all its rows; formats normalise to +91', async () => {
+    const data: SheetData = [
+      head(),
+      row({ ...base, username: 'userp1', phone: 9000000001 }),
+      row({ ...base, username: 'userp2', phone: '+91 90000 00001' }),
+      row({ ...base, username: 'userp3' }),
+      row({ ...base, username: 'userp4', phone: '09000000001' }),
+      row({ ...base, username: 'userp5', phone: 9000000002 }),
+      row({ ...base, username: 'userp6', phone: '919000000002' }),
+    ];
+    const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
+    const phones = r.issues.filter((i) => i.column === 'phone');
+    expect(phones).toEqual([
+      { row: 2, column: 'phone', message: 'Phone +919000000001 is on rows 2, 3, 5' },
+      { row: 6, column: 'phone', message: 'Phone +919000000002 is on rows 6, 7' },
+    ]);
+    expect(r.valid.map((v) => v.row)).toEqual([4]);
+  });
+
+  it('rows with only a plan and no username are ignored and reported as info, not errors', async () => {
+    const data: SheetData = [
+      head(),
+      row({ ...base, username: 'userok1' }),
+      COLUMNS.map((c) => (c.key === 'plan' ? 'Home 50' : null)),
+      [],
+      row({ ...base, username: '' }),
+    ];
+    const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
+    expect(r.info).toEqual([{ row: 3, message: 'Row 3 ignored: no username' }]);
+    expect(r.read).toBe(2);
+    expect(r.valid.map((v) => v.row)).toEqual([2]);
+    // A row with other data but no username is still an error.
+    expect(r.issues.map((i) => [i.row, i.column])).toEqual([[5, 'username']]);
+  });
+
+  it('accepts new (no plan, no expiry) and inactive rows with their stored status', async () => {
+    const data: SheetData = [
+      head(),
+      row({ ...base, username: 'usern1', status: 'New - activation pending' }),
+      row({ ...base, username: 'usern2', status: 'new', plan: 'Home 50' }),
+      row({ ...base, username: 'useri1', status: 'INACTIVE', plan: 'Home 50', expires_on: '2026-12-31' }),
+      row({ ...base, username: 'bad', status: 'pending' }),
+    ];
+    const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
+    expect(r.valid.map((v) => [v.row, v.migrated.status])).toEqual([
+      [2, 'new'],
+      [3, 'new'],
+      [4, 'inactive'],
+    ]);
+    expect(r.valid[0]!.input.planId).toBeUndefined();
+    expect(r.valid[0]!.input.expiresAt).toBeUndefined();
+    expect(r.issues.map((i) => [i.row, i.column])).toEqual([[5, 'status']]);
   });
 });

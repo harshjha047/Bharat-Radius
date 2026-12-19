@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ObjectId, type Db } from 'mongodb';
 import type { EncryptedField } from '@isp/shared';
-import type { PlanDoc, ResellerDoc, SubscriberDoc } from './types.js';
+import type { PlanDoc, ResellerDoc, SubscriberDoc, SubscriberStatus } from './types.js';
 
 /**
  * Server-to-server access for the ISP's own apps (Samadhan support, Drishyam monitoring). A client belongs to one
@@ -261,7 +261,7 @@ export interface CustomerProfile {
   username: string | null;
   connectionType: 'pppoe' | 'hotspot' | 'static';
   billingType: 'prepaid' | 'postpaid';
-  status: 'active' | 'suspended' | 'disabled' | 'deleted';
+  status: SubscriberStatus;
   suspendReason: string | null;
   expired: boolean;
   expiresAt: string | null;

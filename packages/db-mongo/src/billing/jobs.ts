@@ -153,7 +153,8 @@ export async function expiryReminders(db: Db, now = new Date()) {
         {
           tenantId: tenant._id,
           billingType: 'prepaid',
-          status: 'active',
+          // Inactive customers still log in, so they are reminded like active ones.
+          status: { $in: ['active', 'inactive'] },
           expiresAt: { $gte: from, $lt: to },
         },
         { projection: { name: 1, phone: 1, expiresAt: 1 } },
@@ -173,7 +174,7 @@ export async function expiryReminders(db: Db, now = new Date()) {
       {
         tenantId: tenant._id,
         billingType: 'prepaid',
-        status: 'active',
+        status: { $in: ['active', 'inactive'] },
         expiresAt: { $gte: istMidnight(y, m, d - 1), $lt: istMidnight(y, m, d) },
       },
       { projection: { name: 1, phone: 1, expiresAt: 1 } },

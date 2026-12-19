@@ -73,6 +73,7 @@ BEGIN
     WHEN s.tstatus <> 'active' THEN 'Service provider suspended'
     WHEN s.sstatus = 'suspended' THEN 'Account suspended'
     WHEN s.sstatus = 'disabled' THEN 'Account disabled'
+    WHEN s.sstatus = 'new' THEN 'Account not activated'
     WHEN s.conn_type = 'static' AND v_static IS NULL THEN 'Static IP account: login by MAC only'
     -- The MAC is the only credential, so it is honoured only from the DHCP server: never typed into PPPoE or Hotspot.
     WHEN s.conn_type = 'static' AND (p_proto = 'PPP' OR p_service = 'Login-User')
@@ -130,7 +131,7 @@ BEGIN
     INTO r
     FROM nas n
     JOIN tenants t ON t.id = n.tenant_id AND t.status = 'active'
-    JOIN subscribers sub ON sub.tenant_id = n.tenant_id AND sub.status = 'active'
+    JOIN subscribers sub ON sub.tenant_id = n.tenant_id AND sub.status IN ('active', 'inactive')
                         AND lower(sub.username) = lower(v_user)
     LEFT JOIN plans pl ON pl.id = sub.plan_id
    WHERE n.nasname = p_nas;

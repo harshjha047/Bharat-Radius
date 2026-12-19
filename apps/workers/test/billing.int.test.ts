@@ -175,4 +175,48 @@ describe('SMS queue', () => {
     expect(await notifications(db).countDocuments({ templateKey: 'expiry_reminder' })).toBe(1);
     expect((await expiryReminders(db, new Date('2026-11-10T03:00:00Z'))).queued).toBe(0); // 08:30 IST: too early
   });
+
+  it('inactive subscribers get expiry reminders like active; new ones do not', async () => {
+    await notifications(db).deleteMany({});
+    const at = new Date('2026-11-10T06:00:00Z');
+    const sub = (username: string, status: 'inactive' | 'new') => ({
+      _id: new ObjectId(),
+      tenantId,
+      resellerId: null,
+      ancestors: [],
+      customerNo: `C-${username}`,
+      username,
+      pppoePassword: crypto.encrypt('x', 'x'),
+      name: 'Synthetic',
+      phone: '+919800000001',
+      address: { line1: '1', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
+      billingType: 'prepaid' as const,
+      planId: new ObjectId(),
+      expiresAt: new Date('2026-11-13T18:29:59Z'),
+      status,
+      network: {},
+      kyc: { status: 'pending' as const },
+      tags: [],
+      search: [],
+      syncStatus: 'synced' as const,
+      version: 0,
+      createdAt: at,
+      updatedAt: at,
+      createdBy: 't',
+      updatedBy: 't',
+    });
+    await db
+      .collection<SubscriberDoc>('subscribers')
+      .insertMany([sub('remind-in', 'inactive'), sub('remind-new', 'new')]);
+    await expiryReminders(db, at);
+    const reminded = new Set(
+      (await notifications(db).find({ templateKey: 'expiry_reminder' }).toArray()).map((n) =>
+        String(n.ref?.id),
+      ),
+    );
+    const idOf = async (u: string) =>
+      (await db.collection<SubscriberDoc>('subscribers').findOne({ username: u }))!._id.toHexString();
+    expect(reminded.has(await idOf('remind-in'))).toBe(true);
+    expect(reminded.has(await idOf('remind-new'))).toBe(false);
+  });
 });

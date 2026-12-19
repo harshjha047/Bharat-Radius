@@ -35,6 +35,7 @@ import {
   NOT_ASSIGNED,
   NOT_SELLABLE,
   planSellableIn,
+  LIVE_SUBSCRIBER_STATUSES,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
@@ -153,7 +154,7 @@ export const updateBody = z
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
 export const listQuery = pageQuery.extend({
   q: z.string().trim().min(1).max(64).optional(),
-  status: z.enum(['active', 'suspended', 'disabled', 'expired']).optional(),
+  status: z.enum([...LIVE_SUBSCRIBER_STATUSES, 'expired']).optional(),
   planId: hexId.optional(),
   /** Customers owned directly by this reseller; `none` = direct ISP customers. */
   resellerId: z.union([hexId, z.literal('none')]).optional(),
@@ -173,6 +174,10 @@ const summaryView = z.object({
   total: z.number(),
   /** Active and still valid (or with no validity date). */
   active: z.number(),
+  /** Can log in like active; counted apart. */
+  inactive: z.number(),
+  /** Imported, waiting for a plan (cannot log in yet). */
+  new: z.number(),
   suspended: z.number(),
   disabled: z.number(),
   /** Active, but validity has run out. */
@@ -238,7 +243,7 @@ export const subscriberView = z.object({
   planId: z.string().nullable(),
   expiresAt: z.string().nullable(),
   activatedAt: z.string().nullable(),
-  status: z.enum(['active', 'suspended', 'disabled']),
+  status: z.enum(LIVE_SUBSCRIBER_STATUSES),
   suspendReason: z.string().nullable(),
   radiusState: z.enum(['blocked', 'expired', 'fup', 'active']),
   network: z.object({
@@ -529,6 +534,8 @@ export class SubscribersService {
         _id: ObjectId | null;
         total: number;
         activeAll: number;
+        inactive: number;
+        new: number;
         suspended: number;
         disabled: number;
         expired: number;
@@ -548,6 +555,8 @@ export class SubscribersService {
             _id: '$planId',
             total: { $sum: 1 },
             activeAll: when(isActive),
+            inactive: when({ $eq: ['$status', 'inactive'] }),
+            new: when({ $eq: ['$status', 'new'] }),
             suspended: when({ $eq: ['$status', 'suspended'] }),
             disabled: when({ $eq: ['$status', 'disabled'] }),
             expired: when(isActive, hasExpiry, { $lte: ['$expiresAt', now] }),
@@ -598,6 +607,8 @@ export class SubscribersService {
       asOf: now.toISOString(),
       total: sum('total'),
       active: sum('activeAll') - sum('expired'),
+      inactive: sum('inactive'),
+      new: sum('new'),
       suspended: sum('suspended'),
       disabled: sum('disabled'),
       expired: sum('expired'),
@@ -752,6 +763,8 @@ export class SubscribersService {
       }
     }
     if (b.connectionType) set.connectionType = b.connectionType;
+    // A plan activates a `new` (imported, not yet activated) subscriber.
+    if (cur.status === 'new' && b.planId) set.status = 'active';
     // Adding, editing or deleting the MAC (or making it the static IP login) ends a pending Reset MAC ID bind.
     if (cur.network.macBindPending && (b.network?.macLock !== undefined || b.connectionType === 'static'))
       unset['network.macBindPending'] = '';
@@ -784,6 +797,9 @@ export class SubscribersService {
   async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
     const cur = await this.find(ctx, id);
     if (cur.status === status) return this.view(ctx, cur);
+    // A new (imported) subscriber is activated by a plan: Activate alone needs one assigned first.
+    if (status === 'active' && cur.status === 'new' && !cur.planId)
+      throw conflict('This new subscriber has no plan yet. Assign a plan or recharge to activate it.');
     const set: Record<string, unknown> = { status };
     const unset: Record<string, ''> = {};
     if (status === 'suspended') set.suspendReason = reason ?? 'manual';
