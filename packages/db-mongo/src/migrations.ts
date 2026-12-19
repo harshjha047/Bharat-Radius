@@ -1555,11 +1555,17 @@ const rechargeBatches: Migration = {
 const subscriberNewInactive: Migration = {
   id: '034_subscriber_new_inactive',
   async up(db) {
-    await ensureCollection(
-      db,
-      'subscribers',
-      subscribersSchema(['active', 'inactive', 'new', 'suspended', 'disabled', 'deleted']),
-    );
+    // Patch only the status enum of the current validator, so other validator migrations (e.g. password learning)
+    // keep their changes whichever runs first.
+    const [info] = await db.listCollections({ name: 'subscribers' }).toArray();
+    const current = (
+      info as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
+    )?.options?.validator?.$jsonSchema;
+    const schema = structuredClone(
+      current ?? subscribersSchema(['active', 'suspended', 'disabled', 'deleted']),
+    ) as { properties: Record<string, unknown> };
+    schema.properties.status = { enum: ['active', 'inactive', 'new', 'suspended', 'disabled', 'deleted'] };
+    await ensureCollection(db, 'subscribers', schema);
   },
 };
 
