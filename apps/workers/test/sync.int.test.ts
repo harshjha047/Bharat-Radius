@@ -738,12 +738,15 @@ describe('outbox → RADIUS', () => {
 describe('password learning (docs/design/password-learning.md)', () => {
   // Synthetic data only. The admin pool calls radius_learn as FreeRADIUS would (key from the session setting).
   let admin: pg.Pool;
+  // Its own worker: an earlier test stops the shared one (drain is then a no-op).
+  let lw: OutboxWorker;
   let t: ObjectId;
   let r: ObjectId;
   let p: ObjectId;
   const nasIp = ip(80);
   beforeAll(async () => {
     admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+    lw = new OutboxWorker(db, new RadiusSync(pool, db, crypto, PW_KEY), log);
     t = await tenant();
     p = await plan(t, 'Learn plan');
     r = new ObjectId();
@@ -772,7 +775,7 @@ describe('password learning (docs/design/password-learning.md)', () => {
     await db.collection<NasDeviceDoc>('nas_devices').updateOne({ _id: n }, { $set: { resellerId: r } });
     await enqueue(t, 'nas', n);
     await enqueue(t, 'learn_window', r);
-    await worker.drain();
+    await lw.drain();
   });
   afterAll(async () => {
     await admin?.end();
@@ -805,7 +808,7 @@ describe('password learning (docs/design/password-learning.md)', () => {
       ...std(),
     });
     await enqueue(t, 'subscriber', _id);
-    await worker.drain();
+    await lw.drain();
     return _id;
   };
   /** One FreeRADIUS session: the key is a session setting, as on the FreeRADIUS role. */
@@ -843,7 +846,7 @@ describe('password learning (docs/design/password-learning.md)', () => {
   const setMode = async (mode: 'confirm' | 'trust_first') => {
     await db.collection('resellers').updateOne({ _id: r }, { $set: { 'passwordLearning.mode': mode } });
     await enqueue(t, 'learn_window', r);
-    await worker.drain();
+    await lw.drain();
   };
 
   it('syncs the window, the router owner and the pending state; pending never gets a password', async () => {
@@ -887,7 +890,7 @@ describe('password learning (docs/design/password-learning.md)', () => {
     expect(['Race-One-1', 'Race-Two-2']).toContain(winner);
     // MongoDB still says pending (not copied yet): a sync of this epoch keeps the learned password.
     await enqueue(t, 'subscriber', id);
-    await worker.drain();
+    await lw.drain();
     expect(
       await one<{ pw_state: string }>('SELECT pw_state FROM subscribers WHERE username = $1', [u]),
     ).toEqual({ pw_state: 'learned' });
@@ -965,7 +968,7 @@ describe('password learning (docs/design/password-learning.md)', () => {
       .collection('resellers')
       .updateOne({ _id: r }, { $set: { 'passwordLearning.endedAt': new Date() } });
     await enqueue(t, 'learn_window', r);
-    await worker.drain();
+    await lw.drain();
     expect(
       await one('SELECT 1 AS x FROM learn_windows WHERE reseller_ext = $1', [r.toHexString()]),
     ).toBeUndefined();

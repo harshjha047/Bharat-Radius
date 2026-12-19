@@ -286,12 +286,15 @@ INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, exp
 SELECT :ta, u, NULL, (SELECT id FROM plans WHERE tenant_id = :ta AND name = 'p50'), 'active', now() + interval '30 days',
        'pending', r
   FROM (VALUES ('e2e-learn-c', :'r1'), ('e2e-learn-chap', :'r1'), ('e2e-learn-t', :'r1'), ('e2e-learn-ms', :'r1'),
+               ('e2e-learn-sql', :'r1'),
                ('e2e-learn-other', :'r2'), ('e2e-learn-late', :'r1'), ('e2e-learn-lim', :'r1')) v(u, r);
 INSERT INTO learn_windows (reseller_ext, tenant_id, mode, until) VALUES (:'r1', :ta, 'confirm', now() + interval '14 days');
 SQL
 LOGFILE=/var/log/freeradius/radius.log
 [[ "$INSTANCE" == staging ]] && LOGFILE=/var/log/freeradius-staging/radius.log
 nlearn() { q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = '$1' AND pl.state = '$2'"; }
+# The function on its own (as FreeRADIUS calls it; the key is the FreeRADIUS role's session setting).
+check "radius_learn stores a candidate when called directly" eq "$(q -v key="$RADIUS_PW_KEY" -v ip="$NAS_A" <<<"SELECT set_config('app.pw_key', :'key', false) IS NOT NULL; SELECT radius_learn(:'ip', 'e2e-learn-sql', encode(convert_to('Direct-Pass-1', 'UTF8'), 'hex'), 'AA-BB-CC-00-00-09')" | tail -1)" "stored"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-c,User-Password=Learn-Me-1,Calling-Station-Id=AA-BB-CC-00-00-01')"
 check "confirm: PAP from the reseller's router gets no reply (old RADIUS answers)" lacks "$r" "Received Access"
 check "  an encrypted candidate with a digest is stored" eq "$(q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c' AND pl.state = 'candidate' AND pl.pw_enc IS NOT NULL AND pl.pw_digest IS NOT NULL AND pl.calling = 'AA-BB-CC-00-00-01'")" "1"
@@ -308,6 +311,7 @@ check "rate limit: at most 3 candidates a minute per subscriber, then refused" e
 q -c "UPDATE learn_windows SET mode = 'trust_first' WHERE reseller_ext = '$R1'" >/dev/null
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Trust-Me-1,Calling-Station-Id=AA-BB-CC-00-00-02')"
 check "trust_first: first PAP login accepted with plan speed" has "$(tr '\n' ' ' <<<"$r")" 'Access-Accept.*Mikrotik-Rate-Limit = "50M/50M"'
+has "$r" "Received Access-Accept" || echo "    (logged reason: $(reason "$TA" e2e-learn-t))"
 check "  password learned with MAC and time" eq "$(q -c "SELECT s.pw_state || '/' || pl.state || '/' || pl.calling || '/' || (pl.created_at IS NOT NULL) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-t'")" "learned/learned/AA-BB-CC-00-00-02/true"
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Other-Pass-9' >/dev/null
 check "  one learn per subscriber: another password is now a wrong password" eq "$(reason "$TA" e2e-learn-t)" "Wrong password"
