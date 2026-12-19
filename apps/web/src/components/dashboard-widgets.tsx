@@ -19,7 +19,7 @@ import {
   MenuTrigger,
 } from '@/components/ui/dropdown';
 import { ApiError, api, unwrap, type ApiData } from '@/lib/api';
-import { useMe } from '@/lib/auth';
+import { useCan, useMe } from '@/lib/auth';
 import {
   MAX_ROUTER_PICK,
   loadRouterPick,
@@ -698,39 +698,47 @@ function RouterPick({
   onChange: (ids: string[]) => void;
   onOpen: () => void;
 }) {
-  const { disabled, title } = pickerState(choices, pick);
+  const { disabled, title, detect } = pickerState(choices, pick);
+  const can = useCan();
   return (
-    <Menu onOpenChange={(open) => open && onOpen()}>
-      {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
-      <span title={title} className="inline-flex">
-        <MenuTrigger asChild disabled={disabled}>
-          <Button variant="outline" size="sm" aria-label="Routers in the chart" disabled={disabled}>
-            {pick.length ? plural(pick.length, 'router') : 'All routers'}
-          </Button>
-        </MenuTrigger>
-      </span>
-      <MenuContent className="max-h-80 w-72 overflow-y-auto">
-        <MenuLabel>Routers in the chart</MenuLabel>
-        <MenuCheckboxItem checked={!pick.length} onCheckedChange={() => onChange([])}>
-          All routers
-        </MenuCheckboxItem>
-        <MenuSeparator />
-        {(choices ?? []).map((c) => (
-          <MenuCheckboxItem
-            key={c.id}
-            checked={pick.includes(c.id)}
-            // A picked router that lost its ports can still be un-picked.
-            disabled={!c.monitored && !pick.includes(c.id)}
-            onCheckedChange={() => onChange(togglePick(pick, c.id))}
-          >
-            {c.name}
-            {c.reason ? <span className="block text-xs text-muted-foreground">{c.reason}</span> : null}
+    <>
+      {detect && can('nas.write') ? (
+        <Link href="/admin/routers?detect=1" className="text-xs font-semibold">
+          Detect uplink ports
+        </Link>
+      ) : null}
+      <Menu onOpenChange={(open) => open && onOpen()}>
+        {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+        <span title={title} className="inline-flex">
+          <MenuTrigger asChild disabled={disabled}>
+            <Button variant="outline" size="sm" aria-label="Routers in the chart" disabled={disabled}>
+              {pick.length ? plural(pick.length, 'router') : 'All routers'}
+            </Button>
+          </MenuTrigger>
+        </span>
+        <MenuContent className="max-h-80 w-72 overflow-y-auto">
+          <MenuLabel>Routers in the chart</MenuLabel>
+          <MenuCheckboxItem checked={!pick.length} onCheckedChange={() => onChange([])}>
+            All routers
           </MenuCheckboxItem>
-        ))}
-        {pick.length >= MAX_ROUTER_PICK ? (
-          <MenuLabel>At most {MAX_ROUTER_PICK} routers at once.</MenuLabel>
-        ) : null}
-      </MenuContent>
-    </Menu>
+          <MenuSeparator />
+          {(choices ?? []).map((c) => (
+            <MenuCheckboxItem
+              key={c.id}
+              checked={pick.includes(c.id)}
+              // A picked router that lost its ports can still be un-picked.
+              disabled={!c.monitored && !pick.includes(c.id)}
+              onCheckedChange={() => onChange(togglePick(pick, c.id))}
+            >
+              {c.name}
+              {c.reason ? <span className="block text-xs text-muted-foreground">{c.reason}</span> : null}
+            </MenuCheckboxItem>
+          ))}
+          {pick.length >= MAX_ROUTER_PICK ? (
+            <MenuLabel>At most {MAX_ROUTER_PICK} routers at once.</MenuLabel>
+          ) : null}
+        </MenuContent>
+      </Menu>
+    </>
   );
 }

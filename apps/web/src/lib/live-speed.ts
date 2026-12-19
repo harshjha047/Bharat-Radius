@@ -42,16 +42,20 @@ export const speedParams = (pick: readonly string[], withChoices: boolean) => ({
   ...(withChoices ? { choices: '1' as const } : {}),
 });
 
-type Choice = { monitored: boolean };
+type Choice = { monitored: boolean; reason?: string | null };
 
-/** The picker is always shown; disabled (with why, as a tooltip) while loading or when there is nothing to pick. */
+/**
+ * The picker is always shown; disabled (with why, as a tooltip) while loading or when there is nothing to pick.
+ * `detect`: some router lacks a monitored port, so "Detect uplink ports" (Routers) can help.
+ */
 export function pickerState(choices: readonly Choice[] | undefined, pick: readonly string[]) {
-  if (!choices) return { disabled: true, title: 'Loading routers…' };
+  if (!choices) return { disabled: true, title: 'Loading routers…', detect: false };
   const live = choices.filter((c) => c.monitored).length;
-  if (pick.length || live > 1) return { disabled: false, title: undefined };
+  if (pick.length || live > 1) return { disabled: false, title: undefined, detect: false };
   return {
     disabled: true,
     title: live ? 'Only one router has a monitored port' : 'No router has a monitored port yet',
+    detect: choices.some((c) => c.reason === 'no monitored port'),
   };
 }
 

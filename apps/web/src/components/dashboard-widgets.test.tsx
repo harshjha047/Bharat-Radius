@@ -35,7 +35,11 @@ vi.mock('@/lib/api', () => ({
   unwrap: async (r: Promise<{ data: unknown }>) => (await r).data,
   ApiError: class extends Error {},
 }));
-vi.mock('@/lib/auth', () => ({ useMe: () => ({ data: { user: { id: 'u-test' } } }) }));
+let canWrite = true;
+vi.mock('@/lib/auth', () => ({
+  useMe: () => ({ data: { user: { id: 'u-test' } } }),
+  useCan: () => (p: string) => p !== 'nas.write' || canWrite,
+}));
 vi.mock('@/lib/queries', () => ({ usePlans: () => ({ data: undefined }) }));
 vi.mock('next/dynamic', () => ({ default: () => () => <div data-testid="chart" /> }));
 vi.mock('next/link', () => ({
@@ -86,6 +90,25 @@ describe('Live network speed router picker', () => {
     await waitFor(() => expect(screen.getByText(/Monitored ports on 1 router/)).toBeTruthy());
     expect(picker().disabled).toBe(true);
     expect(picker().parentElement?.getAttribute('title')).toBe('Only one router has a monitored port');
+    // The fix is one click away: Routers → Detect uplink ports.
+    expect(screen.getByRole('link', { name: 'Detect uplink ports' }).getAttribute('href')).toBe(
+      '/admin/routers?detect=1',
+    );
+  });
+
+  it('no link for someone who may not change routers', async () => {
+    canWrite = false;
+    choices = [
+      { id: A, name: 'Alpha', monitored: true, reason: null },
+      { id: B, name: 'Bravo', monitored: false, reason: 'no monitored port' },
+    ];
+    try {
+      setup();
+      await waitFor(() => expect(picker().parentElement?.getAttribute('title')).toBeTruthy());
+      expect(screen.queryByRole('link', { name: 'Detect uplink ports' })).toBeNull();
+    } finally {
+      canWrite = true;
+    }
   });
 
   it('a new pick aborts the request in flight and starts a new query for that pick', async () => {

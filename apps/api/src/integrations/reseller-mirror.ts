@@ -137,6 +137,8 @@ export const MIRRORS: readonly Mirror[] = [
   { c: RouterLiveController, m: 'ping' },
   { c: RouterLiveController, m: 'traffic' },
   { c: RouterLiveController, m: 'speed' },
+  { c: RouterLiveController, m: 'uplinkPorts' },
+  { c: RouterLiveController, m: 'detectUplinks' },
   { c: IpPoolsController, m: 'list' },
   { c: IpPoolsController, m: 'create' },
   { c: IpPoolsController, m: 'script' },

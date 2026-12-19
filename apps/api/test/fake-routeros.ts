@@ -15,6 +15,8 @@ export function fakeRouterOs(
     radiusRows?: Record<string, string>[];
     /** /ip firewall filter comments (default: none). */
     firewallComments?: string[];
+    /** /ip route rows for 0.0.0.0/0 (default: one active RouterOS 7 route out of sfp-sfpplus1). */
+    routes?: Record<string, string>[];
   } = {},
 ) {
   const password = opts.password ?? 'secret';
@@ -104,6 +106,19 @@ export function fakeRouterOs(
             break;
           case '/ip/firewall/filter/print':
             for (const c of opts.firewallComments ?? []) send(['!re', `=comment=${c}`, tag]);
+            send(['!done', tag]);
+            break;
+          case '/ip/route/print':
+            for (const r of opts.routes ?? [
+              {
+                'dst-address': '0.0.0.0/0',
+                gateway: '203.0.113.1',
+                'immediate-gw': '203.0.113.1%sfp-sfpplus1',
+                active: 'true',
+                distance: '1',
+              },
+            ])
+              send(['!re', ...Object.entries(r).map(([k, v]) => `=${k}=${v}`), tag]);
             send(['!done', tag]);
             break;
           case '/ppp/active/print':
