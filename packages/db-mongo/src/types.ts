@@ -529,7 +529,14 @@ export interface ResellerDoc extends Standard {
   version: number;
 }
 
-export type SubscriberStatus = 'active' | 'suspended' | 'disabled' | 'deleted';
+/**
+ * `inactive`: can log in like `active` (RADIUS allows it), shown apart. `new`: imported before activation; RADIUS
+ * rejects it until a plan is assigned (recharge or edit), which makes it `active`.
+ */
+export const SUBSCRIBER_STATUSES = ['active', 'inactive', 'new', 'suspended', 'disabled', 'deleted'] as const;
+export type SubscriberStatus = (typeof SUBSCRIBER_STATUSES)[number];
+/** Every status but `deleted`: what API views, filters and the import accept. */
+export const LIVE_SUBSCRIBER_STATUSES = ['active', 'inactive', 'new', 'suspended', 'disabled'] as const;
 
 /**
  * How the customer connects (WP 5.9): `pppoe` username/password over PPP; `hotspot` MikroTik Hotspot login page;

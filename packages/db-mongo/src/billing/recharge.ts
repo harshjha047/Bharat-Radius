@@ -171,7 +171,8 @@ export async function performRecharge(
     db,
     session,
     s,
-    { planId: r.plan._id, expiresAt: newExpiresAt },
+    // A plan activates a `new` (imported, not yet activated) subscriber.
+    { planId: r.plan._id, expiresAt: newExpiresAt, ...(s.status === 'new' ? { status: 'active' } : {}) },
     {},
     r.actor,
   );

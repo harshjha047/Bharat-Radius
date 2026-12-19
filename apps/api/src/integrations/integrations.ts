@@ -32,6 +32,7 @@ import {
   type RechargeDoc,
   type ResellerDoc,
   type SubscriberDoc,
+  SUBSCRIBER_STATUSES,
 } from '@isp/db-mongo';
 import { AuditService, noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
@@ -112,7 +113,7 @@ const profileView = z.object({
   username: z.string().nullable(),
   connectionType: z.enum(['pppoe', 'hotspot', 'static']),
   billingType: z.enum(['prepaid', 'postpaid']),
-  status: z.enum(['active', 'suspended', 'disabled', 'deleted']),
+  status: z.enum(SUBSCRIBER_STATUSES),
   suspendReason: z.string().nullable(),
   expired: z.boolean(),
   expiresAt: iso.nullable(),
@@ -184,7 +185,7 @@ const incidentDetail = incidentView.extend({ affectedSubscriberIds: z.array(z.st
 const snapshotView = z.object({
   subscriberId: z.string(),
   at: iso,
-  status: z.enum(['active', 'suspended', 'disabled', 'deleted']),
+  status: z.enum(SUBSCRIBER_STATUSES),
   expired: z.boolean(),
   expiresAt: iso.nullable(),
   online: z.boolean(),

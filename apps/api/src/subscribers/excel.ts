@@ -19,12 +19,13 @@ import {
   planAssignedIn,
   planSelections,
   USERNAME_COLLATION,
+  LIVE_SUBSCRIBER_STATUSES,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
-import { hexId, idParams } from '../http/schemas.js';
+import { hexId, idParams, phone } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { createBody, newPassword, toNewSubscriber } from './subscribers.js';
 
@@ -32,7 +33,6 @@ export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsh
 export const IMPORT_PATH = '/api/v1/subscribers/import';
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 const MAX_ROWS = 50_000;
-const MAX_ERRORS = 10_000;
 const RESPONSE_ERRORS = 200;
 
 interface Column {
@@ -110,7 +110,7 @@ export const COLUMNS: readonly Column[] = [
   {
     key: 'status',
     example: 'active',
-    help: 'active (default), suspended or disabled',
+    help: 'active (default), inactive (can log in), new or "new - activation pending" (blocked until a plan is assigned), suspended or disabled',
     path: 'status',
   },
   {
@@ -178,17 +178,24 @@ export interface RowIssue {
   column?: string;
   message: string;
 }
+export type RowInfo = { row: number; message: string };
 
 /** Owning reseller of an imported row; null = direct ISP customer. */
 type Owner = { resellerId: ObjectId; ancestors: ObjectId[] } | null;
 /** Import-only fields, kept out of the API create body so the panel cannot backdate customers. */
 interface Migrated {
-  status: 'active' | 'suspended' | 'disabled';
+  status: (typeof LIVE_SUBSCRIBER_STATUSES)[number];
   createdAt?: Date;
   activatedAt?: Date;
 }
 type ValidRow = { row: number; input: z.output<typeof createBody>; owner: Owner; migrated: Migrated };
-const STATUSES = new Set<Migrated['status']>(['active', 'suspended', 'disabled']);
+const STATUSES = new Set<string>(LIVE_SUBSCRIBER_STATUSES);
+/** Status cell → stored status (case-insensitive); "new - activation pending" is `new`. Unknown → null. */
+export function importStatus(cell: string): Migrated['status'] | null {
+  const v = cell.toLowerCase().replace(/\s+/g, ' ').trim() || 'active';
+  if (/^new ?- ?activation pending$/.test(v)) return 'new';
+  return STATUSES.has(v) ? (v as Migrated['status']) : null;
+}
 /** YYYY-MM-DD → that day, 00:00 IST. */
 const istStart = (day: string) => new Date(`${day}T00:00:00+05:30`);
 
@@ -202,14 +209,17 @@ const importQuery = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  /** Import the valid rows even if some are wrong (default: nothing is imported until the file is clean). */
+  /** Still accepted from older clients, always treated as false: any problem rejects the whole file. */
   skipInvalid: z
     .enum(['true', 'false'])
-    .default('false')
-    .transform((v) => v === 'true'),
+    .optional()
+    .describe(
+      'Ignored (always false): any problem in the file rejects the whole file and nothing is imported.',
+    )
+    .transform(() => false as const),
 });
 export const exportQuery = z.object({
-  status: z.enum(['active', 'suspended', 'disabled']).optional(),
+  status: z.enum(LIVE_SUBSCRIBER_STATUSES).optional(),
   planId: hexId.optional(),
 });
 const batchView = z.object({
@@ -219,17 +229,20 @@ const batchView = z.object({
   counts: z.object({ read: z.number(), valid: z.number(), created: z.number(), failed: z.number() }),
   errors: z.array(z.object({ row: z.number(), column: z.string().optional(), message: z.string() })),
   errorsTruncated: z.boolean(),
+  /** Not problems: rows left out on purpose (e.g. a plan with no username). Only in the upload response. */
+  info: z.array(z.object({ row: z.number(), message: z.string() })),
   createdAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
 });
 
-const toBatchView = (b: ImportBatchDoc): z.output<typeof batchView> => ({
+const toBatchView = (b: ImportBatchDoc, info: RowInfo[] = []): z.output<typeof batchView> => ({
   id: b._id.toHexString(),
   fileName: b.fileName,
   status: b.status,
   counts: b.counts,
   errors: b.errors.slice(0, RESPONSE_ERRORS),
   errorsTruncated: b.errors.length > RESPONSE_ERRORS,
+  info,
   createdAt: b.createdAt.toISOString(),
   finishedAt: b.finishedAt?.toISOString() ?? null,
 });
@@ -376,7 +389,7 @@ export class SubscriberExcel {
   async validate(
     ctx: AuthContext,
     file: Buffer,
-  ): Promise<{ read: number; valid: ValidRow[]; issues: RowIssue[] }> {
+  ): Promise<{ read: number; valid: ValidRow[]; issues: RowIssue[]; info: RowInfo[] }> {
     const { tenantId, reseller } = await this.importer(ctx);
     let data: unknown[][];
     try {
@@ -399,10 +412,22 @@ export class SubscriberExcel {
       );
     }
     const idx = new Map(COLUMNS.map((c) => [c.key, head.indexOf(c.key)]));
+    const userAt = idx.get('username')!;
+    const planAt = idx.get('plan')!;
+    const info: RowInfo[] = [];
+    // Blank rows, and rows with nothing but a plan (no username), are treated as empty; the latter are reported.
     const rows = data
       .slice(1)
       .map((cells, i) => ({ row: i + 2, cells }))
-      .filter((r) => r.cells.some((c) => text(c) !== ''));
+      .filter((r) => {
+        const filled = r.cells.flatMap((c, i) => (text(c) === '' ? [] : [i]));
+        if (!filled.length) return false;
+        if (text(r.cells[userAt]) === '' && filled.every((i) => i === planAt)) {
+          info.push({ row: r.row, message: `Row ${r.row} ignored: no username` });
+          return false;
+        }
+        return true;
+      });
     if (rows.length > MAX_ROWS)
       throw new AppError(400, 'VALIDATION_FAILED', `At most ${MAX_ROWS} rows per file`);
 
@@ -440,6 +465,8 @@ export class SubscriberExcel {
     const valid: ValidRow[] = [];
     const seenUser = new Map<string, number>();
     const seenIp = new Map<string, number>();
+    /** Normalised phone (+91…) → the rows that carry it; 2+ rows reject the file. */
+    const phoneRows = new Map<string, number[]>();
 
     for (const { row, cells } of rows) {
       const get = (key: string) => {
@@ -482,10 +509,13 @@ export class SubscriberExcel {
       if (expiresRaw && !expires) {
         rowIssues.push({ row, column: 'expires_on', message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' });
       }
-      const statusRaw = get('status').toLowerCase();
-      const status = (statusRaw || 'active') as Migrated['status'];
-      if (!STATUSES.has(status))
-        rowIssues.push({ row, column: 'status', message: 'Use active, suspended or disabled' });
+      const status = importStatus(get('status')) ?? 'active';
+      if (!importStatus(get('status')))
+        rowIssues.push({
+          row,
+          column: 'status',
+          message: 'Use active, inactive, new, "new - activation pending", suspended or disabled',
+        });
       const today = istDay(new Date());
       const dayOf = (key: 'created_on' | 'activated_on') => {
         const v = get(key);
@@ -556,6 +586,8 @@ export class SubscriberExcel {
       if (ip && seenIp.has(ip))
         rowIssues.push({ row, column: 'static_ip', message: `Same static IP as row ${seenIp.get(ip)}` });
       if (ip) seenIp.set(ip, seenIp.get(ip) ?? row);
+      const ph = phone.safeParse(raw.phone);
+      if (ph.success) phoneRows.set(ph.data, [...(phoneRows.get(ph.data) ?? []), row]);
 
       if (rowIssues.length || !parsed.success) issues.push(...rowIssues);
       else valid.push({ row, input: { ...parsed.data, ...(planId ? { planId } : {}) }, owner, migrated });
@@ -594,14 +626,20 @@ export class SubscriberExcel {
         }
       }
     }
+    // One issue per shared number (at its first row), listing every row that has it.
     const bad = new Set(issues.map((i) => i.row));
+    for (const [num, at] of phoneRows) {
+      if (at.length < 2) continue;
+      issues.push({ row: at[0]!, column: 'phone', message: `Phone ${num} is on rows ${at.join(', ')}` });
+      for (const r of at) bad.add(r);
+    }
     issues.sort((a, b) => a.row - b.row);
-    return { read: rows.length, valid: valid.filter((r) => !bad.has(r.row)), issues };
+    return { read: rows.length, valid: valid.filter((r) => !bad.has(r.row)), issues, info };
   }
 
   async import(ctx: AuthContext, file: Buffer, fileName: string, q: z.output<typeof importQuery>) {
     const { tenantId, reseller } = await this.importer(ctx);
-    const { read, valid, issues } = await this.validate(ctx, file);
+    const { read, valid, issues, info } = await this.validate(ctx, file);
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
       .findOne({ _id: tenantId }, { projection: { stateCode: 1 } });
@@ -613,10 +651,12 @@ export class SubscriberExcel {
       counts,
       errors: issues.slice(0, RESPONSE_ERRORS),
       errorsTruncated: issues.length > RESPONSE_ERRORS,
+      info,
       createdAt: null,
       finishedAt: null,
     });
-    if (q.dryRun || (issues.length && !q.skipInvalid)) {
+    // All or nothing: any problem rejects the whole file (q.skipInvalid is accepted but always false).
+    if (q.dryRun || issues.length) {
       const status = q.dryRun ? 'validated' : 'rejected';
       noteChange({ after: { fileName, status, counts, issues: issues.length } });
       return view(status);
@@ -632,7 +672,7 @@ export class SubscriberExcel {
       fileName,
       status: 'queued',
       counts,
-      errors: issues.slice(0, MAX_ERRORS),
+      errors: [],
       createdBy: ctx.userId.toHexString(),
       createdAt: now,
     };
@@ -641,7 +681,6 @@ export class SubscriberExcel {
       after: {
         fileName,
         counts,
-        skippedInvalid: issues.length,
         ...(reseller ? { resellerId: reseller._id } : {}),
       },
       entityId: batch._id,
@@ -672,7 +711,7 @@ export class SubscriberExcel {
         { ordered: false },
       );
     }
-    return toBatchView(batch);
+    return toBatchView(batch, info);
   }
 
   private batches(ctx: AuthContext) {
@@ -800,7 +839,7 @@ export class SubscriberExcelController {
   @HttpCode(200)
   @Endpoint({
     summary:
-      'Import subscribers from Excel (dryRun=true checks only; invalid rows reject the file unless skipInvalid)',
+      'Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored)',
     tags: ['import'],
     audit: 'import.create',
     permission: 'imports.run',

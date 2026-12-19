@@ -17,6 +17,18 @@ export function SubscriberState({
       </Badge>
     );
   if (s.status === 'disabled') return <Badge tone="neutral">Disabled</Badge>;
+  if (s.status === 'new')
+    return (
+      <Badge tone="info" title="Imported: cannot log in until a plan is assigned">
+        New
+      </Badge>
+    );
+  if (s.status === 'inactive')
+    return (
+      <Badge tone="neutral" title="Can still log in">
+        Inactive
+      </Badge>
+    );
   if (s.radiusState === 'expired')
     return s.planId ? (
       <Badge tone="danger">Expired</Badge>

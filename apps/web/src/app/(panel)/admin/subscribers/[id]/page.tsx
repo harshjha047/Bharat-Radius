@@ -327,7 +327,7 @@ function Actions({ s }: { s: Subscriber }) {
           <Unplug /> Kick
         </Button>
       ) : null}
-      {write && s.status === 'active' ? (
+      {write && (s.status === 'active' || s.status === 'inactive') ? (
         <Button variant="destructive-outline" onClick={() => setOpen('suspend')}>
           <Ban /> Suspend
         </Button>

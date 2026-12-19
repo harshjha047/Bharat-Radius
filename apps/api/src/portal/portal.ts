@@ -28,6 +28,7 @@ import {
   planAssignedIn,
   planSelections,
   sellablePlans,
+  SUBSCRIBER_STATUSES,
 } from '@isp/db-mongo';
 import { clientMeta } from '../auth/auth.controller.js';
 import type { AuthContext } from '../auth/context.js';
@@ -90,7 +91,7 @@ const meView = z.object({
   email: z.string().nullable(),
   city: z.string(),
   billingType: z.enum(['prepaid', 'postpaid']),
-  status: z.enum(['active', 'suspended', 'disabled', 'deleted']),
+  status: z.enum(SUBSCRIBER_STATUSES),
   /** Prepaid validity over: still connected at the slow "expired" speed until a recharge. */
   expired: z.boolean(),
   suspendReason: z.string().nullable(),

@@ -20,10 +20,14 @@ let admin: Client;
 let support: Client;
 
 const header = COLUMNS.map((c) => c.key);
-const row = (o: Record<string, string | number>) => COLUMNS.map((c) => o[c.key] ?? null);
+/** Each row gets its own synthetic phone unless one is given (a phone on 2+ rows rejects the file). */
+let seq = 0;
+const row = (o: Record<string, string | number>) => {
+  const r: Record<string, string | number> = { phone: String(9876500000 + ++seq), ...o };
+  return COLUMNS.map((c) => r[c.key] ?? null);
+};
 const base = {
   name: 'Import User',
-  phone: '9876500000',
   address_line1: 'x',
   city: 'Noida',
   state: 'UP',
@@ -88,15 +92,21 @@ describe('Excel import / export', () => {
     expect(await h.db.collection('import_batches').countDocuments()).toBe(0);
   });
 
-  it('a file with problems is rejected unless skipInvalid; then valid rows are queued with encrypted passwords', async () => {
-    const file = await xlsx([
+  it('a file with any problem is rejected whole (skipInvalid is ignored); a clean file is queued with encrypted passwords', async () => {
+    const good = [
       row({ ...base, username: 'new1', plan: 'Home 50', pppoe_password: 'plain-secret-1' }),
       row({ ...base, username: 'new2' }),
-      row({ ...base, username: 'existing' }),
-    ]);
+    ];
+    const file = await xlsx([...good, row({ ...base, username: 'existing' })]);
     expect((await upload(admin, file)).body.status).toBe('rejected');
-    const r = await upload(admin, file, '?skipInvalid=true');
-    expect(r.body).toMatchObject({ status: 'queued', counts: { read: 3, valid: 2, created: 0 } });
+    const skip = await upload(admin, file, '?skipInvalid=true');
+    expect(skip.status).toBe(200);
+    expect(skip.body).toMatchObject({ status: 'rejected', id: null, counts: { read: 3, valid: 2 } });
+    expect(await h.db.collection('import_batches').countDocuments()).toBe(0);
+    expect(await h.db.collection('import_rows').countDocuments()).toBe(0);
+
+    const r = await upload(admin, await xlsx(good));
+    expect(r.body).toMatchObject({ status: 'queued', counts: { read: 2, valid: 2, created: 0 }, errors: [] });
     const rows = await h.db
       .collection<ImportRowDoc>('import_rows')
       .find({ batchId: new ObjectId(r.body.id) })
@@ -111,7 +121,7 @@ describe('Excel import / export', () => {
     expect(status.body).toMatchObject({ status: 'queued', fileName: 'list.xlsx' });
     const report = await admin.req('GET', `/api/v1/subscribers/imports/${r.body.id}/errors`);
     const problems = await readXlsxFile(report.raw);
-    expect(problems[0]!.data[1]).toEqual([4, 'username', 'Already used by a subscriber']);
+    expect(problems[0]!.data).toHaveLength(1); // header only: a queued file had no problems
     expect((await admin.req('GET', '/api/v1/subscribers/imports')).body).toHaveLength(1);
   });
 
@@ -148,7 +158,11 @@ describe('Excel import / export', () => {
       row({ ...base, username: 'mig.bad4', created_on: '10-05-2024', activated_on: '09-05-2024' }),
     ]);
     expect((await upload(admin, bad, '?dryRun=true')).body.errors).toEqual([
-      { row: 2, column: 'status', message: 'Use active, suspended or disabled' },
+      {
+        row: 2,
+        column: 'status',
+        message: 'Use active, inactive, new, "new - activation pending", suspended or disabled',
+      },
       { row: 3, column: 'created_on', message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' },
       { row: 4, column: 'created_on', message: 'Cannot be in the future' },
       { row: 5, column: 'activated_on', message: 'Cannot be before created_on' },
@@ -179,6 +193,71 @@ describe('Excel import / export', () => {
     expect(rows[1]!.input).toMatchObject({ status: 'active' });
     expect(rows[1]!.input.createdAt).toBeUndefined();
     expect(rows[1]!.input.activatedAt).toBeUndefined();
+  });
+
+  it('a phone shared by 2+ rows rejects the whole file; each number listed once with all its rows', async () => {
+    const rowsBefore = await h.db.collection('import_rows').countDocuments();
+    const r = await upload(
+      admin,
+      await xlsx([
+        row({ ...base, username: 'ph.one', phone: '9000000011' }),
+        row({ ...base, username: 'ph.two' }),
+        row({ ...base, username: 'ph.three', phone: '+91 90000 00011' }),
+        row({ ...base, username: 'ph.four', phone: '09000000011' }),
+      ]),
+    );
+    expect(r.body).toMatchObject({ status: 'rejected', id: null });
+    expect(r.body.errors).toEqual([
+      { row: 2, column: 'phone', message: 'Phone +919000000011 is on rows 2, 4, 5' },
+    ]);
+    expect(await h.db.collection('import_rows').countDocuments()).toBe(rowsBefore);
+    // Not checked against existing subscribers: "existing" already has this number.
+    const ok = await upload(
+      admin,
+      await xlsx([row({ ...base, username: 'ph.same.as.existing', phone: '9876511111' })]),
+      '?dryRun=true',
+    );
+    expect(ok.body.errors).toEqual([]);
+  });
+
+  it('a row with only a plan and no username is ignored and reported as info', async () => {
+    const r = await upload(
+      admin,
+      await xlsx([
+        row({ ...base, username: 'info.ok' }),
+        COLUMNS.map((c) => (c.key === 'plan' ? 'Home 50' : null)),
+      ]),
+      '?dryRun=true',
+    );
+    expect(r.body).toMatchObject({ status: 'validated', counts: { read: 1, valid: 1 }, errors: [] });
+    expect(r.body.info).toEqual([{ row: 3, message: 'Row 3 ignored: no username' }]);
+  });
+
+  it('new and inactive statuses are accepted (new without plan or expiry) and carried to the queued rows', async () => {
+    const r = await upload(
+      admin,
+      await xlsx([
+        row({ ...base, username: 'st.new', status: 'New - activation pending' }),
+        row({ ...base, username: 'st.new2', status: 'NEW' }),
+        row({
+          ...base,
+          username: 'st.inactive',
+          status: 'Inactive',
+          plan: 'Home 50',
+          expires_on: '2027-01-31',
+        }),
+      ]),
+    );
+    expect(r.body.status, JSON.stringify(r.body)).toBe('queued');
+    const rows = await h.db
+      .collection<ImportRowDoc>('import_rows')
+      .find({ batchId: new ObjectId(r.body.id) }, { sort: { row: 1 } })
+      .toArray();
+    expect(rows.map((x) => [x.input.username, x.input.status, !!x.input.planId])).toEqual([
+      ['st.new', 'new', false],
+      ['st.new2', 'new', false],
+      ['st.inactive', 'inactive', true],
+    ]);
   });
 
   it('batches are per ISP', async () => {
@@ -295,7 +374,17 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
       { row: 6, column: 'reseller_code', message: `Paused POP (${cPaused}) is suspended` },
       { row: 7, column: 'reseller_code', message: 'No reseller with code R-9999 under you' },
     ]);
-    const r = await upload(r1, file, '?skipInvalid=true');
+    const before = await h.db.collection('import_rows').countDocuments();
+    expect((await upload(r1, file, '?skipInvalid=true')).body.status).toBe('rejected');
+    expect(await h.db.collection('import_rows').countDocuments()).toBe(before);
+    const r = await upload(
+      r1,
+      await xlsx([
+        row({ ...base, username: 'r1.sub', plan: 'Home 50', reseller_code: c2!.toLowerCase() }),
+        row({ ...base, username: 'r1.self', reseller_code: c1! }),
+        row({ ...base, username: 'r1.empty' }),
+      ]),
+    );
     expect(r.body.status, JSON.stringify(r.body)).toBe('queued');
     const rows = await h.db
       .collection<ImportRowDoc>('import_rows')

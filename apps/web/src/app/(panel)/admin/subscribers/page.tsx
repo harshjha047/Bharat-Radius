@@ -18,7 +18,7 @@ import { CONNECTION_LABEL, CONNECTION_TYPES, isConnectionType, type ConnectionTy
 import { usePlans, type Subscriber } from '@/lib/queries';
 import { cn, daysUntil, expiringIn, fmtDate } from '@/lib/utils';
 
-type Status = 'active' | 'suspended' | 'disabled' | 'expired';
+type Status = 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'expired';
 type Expiry = 'today' | 'tomorrow' | '7d' | 'expired-month';
 const EXPIRY: [Expiry, string][] = [
   ['today', 'Expiring today'],
@@ -31,6 +31,8 @@ const CHIPS: [Status | '', string][] = [
   ['', 'All'],
   ['active', 'Active'],
   ['expired', 'Expired'],
+  ['inactive', 'Inactive'],
+  ['new', 'New'],
   ['suspended', 'Suspended'],
   ['disabled', 'Disabled'],
 ];

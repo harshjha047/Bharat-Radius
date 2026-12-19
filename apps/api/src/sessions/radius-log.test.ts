@@ -12,6 +12,7 @@ describe('auth log Why?', () => {
     expect(cat('Service provider suspended')).toBe('isp_suspended');
     expect(cat('Account suspended')).toBe('suspended');
     expect(cat('Account disabled')).toBe('disabled');
+    expect(cat('Account not activated')).toBe('not_activated');
     expect(cat('MAC address not allowed')).toBe('mac');
     expect(cat('You are already logged in - access denied')).toBe('already_online');
     expect(cat('Rejected: Realm begins with a dot')).toBe('username_format');

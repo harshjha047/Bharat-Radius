@@ -14,6 +14,10 @@ describe('radiusState', () => {
   it('mirrors radius_check/radius_reply', () => {
     expect(radiusState(s())).toBe('active');
     expect(radiusState(s({ status: 'suspended' }))).toBe('blocked');
+    // inactive logs in like active; new is blocked until a plan is assigned.
+    expect(radiusState(s({ status: 'inactive' }))).toBe('active');
+    expect(radiusState(s({ status: 'inactive', expiresAt: past }))).toBe('expired');
+    expect(radiusState(s({ status: 'new' }))).toBe('blocked');
     expect(radiusState(s({ expiresAt: past }))).toBe('expired');
     const noPlan = s();
     delete noPlan.planId;

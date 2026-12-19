@@ -140,6 +140,91 @@ afterAll(async () => {
 });
 
 describe('outbox → RADIUS', () => {
+  it('inactive logs in like active; new is rejected until activated', async () => {
+    const admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+    try {
+      const t = await tenant();
+      const nasIp = ip(77);
+      const n = await nas(t, nasIp);
+      const p = await plan(t, 'Status plan');
+      const sub = async (status: 'new' | 'inactive') => {
+        const _id = new ObjectId();
+        await db.collection<SubscriberDoc>('subscribers').insertOne({
+          _id,
+          tenantId: t,
+          resellerId: null,
+          ancestors: [],
+          customerNo: `C9${status === 'new' ? 1 : 2}`,
+          username: `${status}${run}`,
+          pppoePassword: crypto.encrypt('pppoe-pw', `subscribers.pppoe:${_id.toHexString()}`),
+          name: 'Synthetic User',
+          phone: '+919000000000',
+          address: { line1: 'x', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
+          billingType: 'prepaid',
+          ...(status === 'inactive' ? { planId: p, expiresAt: new Date(Date.now() + 86_400_000) } : {}),
+          status,
+          network: {},
+          kyc: { status: 'pending' },
+          tags: [],
+          search: [],
+          syncStatus: 'pending',
+          version: 0,
+          ...std(),
+        });
+        await enqueue(t, 'subscriber', _id);
+        return _id;
+      };
+      const fresh = await sub('new');
+      await sub('inactive');
+      await enqueue(t, 'nas', n);
+      await worker.drain();
+      const status = async (u: string) =>
+        (await one<{ status: string }>('SELECT status FROM subscribers WHERE username = $1', [u]))?.status;
+      expect(await status(`new${run}`)).toBe('new');
+      expect(await status(`inactive${run}`)).toBe('inactive');
+
+      const c = await admin.connect();
+      try {
+        await c.query(`SELECT set_config('app.pw_key', $1, false)`, [PW_KEY]);
+        const check = async (u: string) =>
+          (
+            await c.query<{ attribute: string; value: string }>(
+              `SELECT attribute, value FROM radius_check($1, $2, NULL)`,
+              [nasIp, u],
+            )
+          ).rows;
+        expect(await check(`new${run}`)).toEqual([
+          { attribute: 'Auth-Type', value: 'Reject' },
+          { attribute: 'Tmp-String-0', value: 'Account not activated' },
+        ]);
+        expect(await check(`inactive${run}`)).toEqual([
+          { attribute: 'Cleartext-Password', value: 'pppoe-pw' },
+        ]);
+        // The reply (rate limit etc.) is given to inactive as to active.
+        const reply = await c.query<{ attribute: string }>(`SELECT attribute FROM radius_reply($1, $2)`, [
+          nasIp,
+          `inactive${run}`,
+        ]);
+        expect(reply.rows.map((r) => r.attribute)).toContain('Mikrotik-Rate-Limit');
+      } finally {
+        c.release();
+      }
+
+      // A plan activates new (the API sets status active); the next sync lets it log in.
+      await db
+        .collection<SubscriberDoc>('subscribers')
+        .updateOne(
+          { _id: fresh },
+          { $set: { status: 'active', planId: p, expiresAt: new Date(Date.now() + 86_400_000) } },
+        );
+      await enqueue(t, 'subscriber', fresh);
+      await worker.drain();
+      expect(await status(`new${run}`)).toBe('active');
+    } finally {
+      await admin.end();
+    }
+  });
+
   it('syncs tenant, router and plan (tenant pulled in on demand)', async () => {
     const t = await tenant();
     const n = await nas(t, ip(1));

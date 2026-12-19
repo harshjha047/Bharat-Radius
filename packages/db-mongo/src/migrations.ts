@@ -284,62 +284,69 @@ const config: Migration = {
   },
 };
 
+/** subscribers validator; `statuses` is the status enum as of the migration that applies it. */
+const subscribersSchema = (statuses: readonly string[]) => ({
+  bsonType: 'object',
+  required: [
+    'tenantId',
+    'resellerId',
+    'ancestors',
+    'customerNo',
+    'pppoePassword',
+    'name',
+    'phone',
+    'address',
+    'billingType',
+    'status',
+    'network',
+    'kyc',
+    'tags',
+    'search',
+    'syncStatus',
+    'version',
+    ...standardRequired,
+  ],
+  properties: {
+    tenantId: oid,
+    resellerId: oidOrNull,
+    ancestors: { bsonType: 'array', items: oid },
+    customerNo: str,
+    username: { bsonType: 'string', pattern: '^[A-Za-z0-9._@-]{3,64}$' },
+    deletedUsername: str,
+    pppoePassword: encrypted,
+    name: { bsonType: 'string', minLength: 1, maxLength: 120 },
+    phone: { bsonType: 'string', pattern: '^\\+[1-9][0-9]{7,14}$' },
+    address: { bsonType: 'object', required: ['line1', 'city', 'state', 'stateCode', 'pincode'] },
+    billingType: { enum: ['prepaid', 'postpaid'] },
+    planId: oid,
+    expiresAt: date,
+    status: { enum: [...statuses] },
+    network: {
+      bsonType: 'object',
+      properties: {
+        staticIp: str,
+        macLock: { bsonType: 'string', pattern: '^([0-9A-F]{2}:){5}[0-9A-F]{2}$' },
+        simUse: { bsonType: 'int', minimum: 1, maximum: 10 },
+      },
+    },
+    kyc: { bsonType: 'object', required: ['status'] },
+    tags: { bsonType: 'array', items: str },
+    search: { bsonType: 'array', items: str },
+    syncStatus: { enum: ['synced', 'pending', 'error'] },
+    radiusId: int,
+    version: int,
+    ...standard,
+  },
+});
+
 const subscribers: Migration = {
   id: '003_subscribers',
   async up(db) {
-    await ensureCollection(db, 'subscribers', {
-      bsonType: 'object',
-      required: [
-        'tenantId',
-        'resellerId',
-        'ancestors',
-        'customerNo',
-        'pppoePassword',
-        'name',
-        'phone',
-        'address',
-        'billingType',
-        'status',
-        'network',
-        'kyc',
-        'tags',
-        'search',
-        'syncStatus',
-        'version',
-        ...standardRequired,
-      ],
-      properties: {
-        tenantId: oid,
-        resellerId: oidOrNull,
-        ancestors: { bsonType: 'array', items: oid },
-        customerNo: str,
-        username: { bsonType: 'string', pattern: '^[A-Za-z0-9._@-]{3,64}$' },
-        deletedUsername: str,
-        pppoePassword: encrypted,
-        name: { bsonType: 'string', minLength: 1, maxLength: 120 },
-        phone: { bsonType: 'string', pattern: '^\\+[1-9][0-9]{7,14}$' },
-        address: { bsonType: 'object', required: ['line1', 'city', 'state', 'stateCode', 'pincode'] },
-        billingType: { enum: ['prepaid', 'postpaid'] },
-        planId: oid,
-        expiresAt: date,
-        status: { enum: ['active', 'suspended', 'disabled', 'deleted'] },
-        network: {
-          bsonType: 'object',
-          properties: {
-            staticIp: str,
-            macLock: { bsonType: 'string', pattern: '^([0-9A-F]{2}:){5}[0-9A-F]{2}$' },
-            simUse: { bsonType: 'int', minimum: 1, maximum: 10 },
-          },
-        },
-        kyc: { bsonType: 'object', required: ['status'] },
-        tags: { bsonType: 'array', items: str },
-        search: { bsonType: 'array', items: str },
-        syncStatus: { enum: ['synced', 'pending', 'error'] },
-        radiusId: int,
-        version: int,
-        ...standard,
-      },
-    });
+    await ensureCollection(
+      db,
+      'subscribers',
+      subscribersSchema(['active', 'suspended', 'disabled', 'deleted']),
+    );
     await ensureIndexes(db, 'subscribers', [
       {
         key: { tenantId: 1, username: 1 },
@@ -1544,6 +1551,18 @@ const rechargeBatches: Migration = {
   },
 };
 
+/** Import statuses `inactive` (logs in like active) and `new` (blocked until a plan is assigned). Validator only. */
+const subscriberNewInactive: Migration = {
+  id: '034_subscriber_new_inactive',
+  async up(db) {
+    await ensureCollection(
+      db,
+      'subscribers',
+      subscribersSchema(['active', 'inactive', 'new', 'suspended', 'disabled', 'deleted']),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1578,4 +1597,5 @@ export const MIGRATIONS: readonly Migration[] = [
   integrationMoneyEvents,
   integrationMoneyControls,
   rechargeBatches,
+  subscriberNewInactive,
 ];
