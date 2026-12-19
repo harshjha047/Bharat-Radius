@@ -295,7 +295,8 @@ nlearn() { q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-c,User-Password=Learn-Me-1,Calling-Station-Id=AA-BB-CC-00-00-01')"
 check "confirm: PAP from the reseller's router gets no reply (old RADIUS answers)" lacks "$r" "Received Access"
 check "  an encrypted candidate with a digest is stored" eq "$(q -c "SELECT count(*) FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c' AND pl.state = 'candidate' AND pl.pw_enc IS NOT NULL AND pl.pw_digest IS NOT NULL AND pl.calling = 'AA-BB-CC-00-00-01'")" "1"
-check "  it decrypts to the PAP password" eq "$(q -v key="$RADIUS_PW_KEY" -c "SELECT pgp_sym_decrypt(pl.pw_enc, :'key') FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c'")" "Learn-Me-1"
+# psql substitutes :'key' only in input it reads (not in -c), so the query goes through stdin.
+check "  it decrypts to the PAP password" eq "$(q -v key="$RADIUS_PW_KEY" <<<"SELECT pgp_sym_decrypt(pl.pw_enc, :'key') FROM password_learn pl JOIN subscribers s ON s.id = pl.subscriber_id WHERE s.username = 'e2e-learn-c'")" "Learn-Me-1"
 check "  the subscriber still has no password" eq "$(q -c "SELECT pw_state || coalesce(password_enc::text, '-') FROM subscribers WHERE username = 'e2e-learn-c'")" "pending-"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-chap,CHAP-Password=Learn-Me-2')"
 check "confirm: CHAP gets no reply" lacks "$r" "Received Access"

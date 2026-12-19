@@ -6,6 +6,8 @@ GRANT USAGE ON SCHEMA public TO :"fr_role", :"app_role";
 
 -- FreeRADIUS: read config, write sessions and auth log, nothing else.
 GRANT SELECT ON tenants, nas, plans, plan_attributes, subscribers TO :"fr_role";
+-- radius_check reads the learning windows (password learning); FreeRADIUS never writes them.
+GRANT SELECT ON learn_windows TO :"fr_role";
 GRANT SELECT, INSERT, UPDATE ON radacct TO :"fr_role";
 GRANT INSERT ON radpostauth TO :"fr_role";
 GRANT USAGE ON SEQUENCE radacct_radacctid_seq, radpostauth_id_seq TO :"fr_role";
