@@ -29388,7 +29388,7 @@
     },
     "/api/v1/network/live-speed": {
       "get": {
-        "summary": "Live network speed: monitored router ports summed (poll every 2-3 s)",
+        "summary": "Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s)",
         "tags": ["nas"],
         "security": [
           {
@@ -29396,6 +29396,25 @@
           }
         ],
         "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "nasIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "choices",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["0", "1"]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -29436,6 +29455,36 @@
                           }
                         },
                         "required": ["id", "name", "rxBps", "txBps", "ok"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "monitored": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["no monitored port", "no router API login"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "name", "monitored", "reason"],
                         "additionalProperties": false
                       }
                     }
@@ -51460,7 +51509,7 @@
     },
     "/api/v1/integrations/reseller/network/live-speed": {
       "get": {
-        "summary": "Live network speed: monitored router ports summed (poll every 2-3 s) (panel GET /network/live-speed)",
+        "summary": "Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s) (panel GET /network/live-speed)",
         "tags": ["integrations-reseller"],
         "security": [
           {
@@ -51473,6 +51522,25 @@
           "actor": true,
           "reseller": "read"
         },
+        "parameters": [
+          {
+            "name": "nasIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "choices",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["0", "1"]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -51513,6 +51581,36 @@
                           }
                         },
                         "required": ["id", "name", "rxBps", "txBps", "ok"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "monitored": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["no monitored port", "no router API login"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "name", "monitored", "reason"],
                         "additionalProperties": false
                       }
                     }

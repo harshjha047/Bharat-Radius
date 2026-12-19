@@ -3,14 +3,32 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Phone, Zap } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBar } from '@/components/ui/card';
 import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
 import { Select } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api, unwrap, type ApiData } from '@/lib/api';
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
+} from '@/components/ui/dropdown';
+import { ApiError, api, unwrap, type ApiData } from '@/lib/api';
+import { useMe } from '@/lib/auth';
+import {
+  MAX_ROUTER_PICK,
+  loadRouterPick,
+  pickerState,
+  saveRouterPick,
+  speedKey,
+  speedParams,
+  togglePick,
+} from '@/lib/live-speed';
 import { usePlans } from '@/lib/queries';
 import { cn, fmtBps, fmtBytes, fmtNum, fmtRupees0, plural } from '@/lib/utils';
 
@@ -524,13 +542,43 @@ const SPEED_POINTS = 100;
 
 /** Live download / upload across monitored router ports, as a rolling line (polls every 3 s while visible). */
 export function LiveSpeedCard() {
+  const userId = useMe().data?.user.id;
+  if (!userId)
+    return (
+      <Card className="flex min-w-0 flex-col gap-3.5 p-5">
+        <Skeleton className="h-[200px] w-full rounded-xl" />
+      </Card>
+    );
+  // Keyed by user: the remembered router pick is read once per user.
+  return <LiveSpeed key={userId} userId={userId} />;
+}
+
+function LiveSpeed({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  // Each poll appends one point to the series kept in the query cache (no state updates in effects).
+  const [pick, setPickState] = useState<string[]>(() => loadRouterPick(userId));
+  const setPick = (ids: string[]) => {
+    setPickState(ids);
+    saveRouterPick(userId, ids);
+  };
+  // The picker's router list: asked for on first load and whenever the picker opens, not on every poll.
+  const [choices, setChoices] = useState<RouterChoice[]>();
+  const wantChoices = useRef(true);
+  // A new pick is a new query: it is fetched at once, the old one's request is aborted, the 3 s poll continues.
+  const key = speedKey(pick);
   const speed = useQuery({
-    queryKey: ['network', 'live-speed'],
-    queryFn: async () => {
-      const d = await unwrap(api.GET('/api/v1/network/live-speed'));
-      const prev = qc.getQueryData<{ points: SpeedPoint[] }>(['network', 'live-speed'])?.points ?? [];
+    queryKey: key,
+    queryFn: async ({ signal }) => {
+      const d = await unwrap(
+        api.GET('/api/v1/network/live-speed', {
+          params: { query: speedParams(pick, wantChoices.current) },
+          signal,
+        }),
+      );
+      if (d.choices) {
+        wantChoices.current = false;
+        setChoices(d.choices);
+      }
+      const prev = qc.getQueryData<{ points: SpeedPoint[] }>(key)?.points ?? [];
       const points =
         !d.routers.length || prev.at(-1)?.at === d.at
           ? prev
@@ -539,37 +587,52 @@ export function LiveSpeedCard() {
     },
     refetchInterval: 3_000,
     refetchIntervalInBackground: false,
+    // While a new pick loads, keep the router list (not the old numbers or line).
+    placeholderData: (prev) => (prev ? { ...prev, points: [] } : undefined),
   });
   const d = speed.data;
-  const points = d?.points ?? [];
-  const down = d?.routers.filter((r) => !r.ok) ?? [];
+  const live = d && !speed.isPlaceholderData ? d : undefined;
+  const points = live?.points ?? [];
+  const down = live?.routers.filter((r) => !r.ok) ?? [];
+  const gone = speed.error instanceof ApiError && speed.error.status === 404 && pick.length > 0;
   return (
     <Card className="flex min-w-0 flex-col gap-3.5 p-5">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
         <div className="mr-auto flex flex-col gap-0.5">
-          <h2 className="flex items-center gap-2 text-base font-bold">
-            Live network speed
-            {d?.routers.length ? (
-              <span className="relative flex size-2" aria-hidden>
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:animate-none" />
-                <span className="relative inline-flex size-2 rounded-full bg-success" />
-              </span>
-            ) : null}
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              Live network speed
+              {live?.routers.length ? (
+                <span className="relative flex size-2" aria-hidden>
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60 motion-reduce:animate-none" />
+                  <span className="relative inline-flex size-2 rounded-full bg-success" />
+                </span>
+              ) : null}
+            </h2>
+            <RouterPick
+              choices={choices}
+              pick={pick}
+              onChange={setPick}
+              onOpen={() => {
+                wantChoices.current = true;
+                void speed.refetch();
+              }}
+            />
+          </div>
           <span className="text-[13px] text-muted-foreground">
-            {d?.routers.length
-              ? `Monitored ports on ${plural(d.routers.length, 'router')} · updates every 3 s`
+            {live?.routers.length
+              ? `Monitored ports on ${plural(live.routers.length, 'router')} · updates every 3 s`
               : 'Monitored router ports'}
           </span>
         </div>
-        {d?.routers.length ? (
+        {live?.routers.length ? (
           <dl className="flex gap-6">
             <div className="flex flex-col">
               <dt className="flex items-center gap-1.5 text-xs text-body">
                 <Swatch className="bg-[#4C86F0]" /> Download
               </dt>
               <dd className="text-xl font-extrabold tracking-[-0.02em] text-foreground tabular-nums">
-                {fmtBps(d.rxBps)}
+                {fmtBps(live.rxBps)}
               </dd>
             </div>
             <div className="flex flex-col">
@@ -577,19 +640,27 @@ export function LiveSpeedCard() {
                 <Swatch className="bg-[#3AA570]" /> Upload
               </dt>
               <dd className="text-xl font-extrabold tracking-[-0.02em] text-foreground tabular-nums">
-                {fmtBps(d.txBps)}
+                {fmtBps(live.txBps)}
               </dd>
             </div>
           </dl>
         ) : null}
       </div>
-      {speed.isError ? (
+      {gone ? (
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+          A router you picked is no longer available to you.
+          <Button variant="outline" size="sm" onClick={() => setPick([])}>
+            Show all routers
+          </Button>
+        </div>
+      ) : speed.isError ? (
         <ErrorState error={speed.error} onRetry={() => void speed.refetch()} />
-      ) : speed.isLoading ? (
+      ) : !live ? (
         <Skeleton className="h-[200px] w-full rounded-xl" />
-      ) : !d?.routers.length ? (
+      ) : !live.routers.length ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          No router has live graphs yet. Open a router under{' '}
+          {pick.length ? 'None of the routers picked has live graphs.' : 'No router has live graphs yet.'}{' '}
+          Open a router under{' '}
           <Link href="/admin/routers" className="font-semibold">
             Routers
           </Link>
@@ -610,5 +681,56 @@ export function LiveSpeedCard() {
         </>
       )}
     </Card>
+  );
+}
+
+type RouterChoice = NonNullable<ApiData<'/api/v1/network/live-speed'>['choices']>[number];
+
+/** Which routers the chart sums: all (default) or a pick; routers without live speed shown disabled. */
+function RouterPick({
+  choices,
+  pick,
+  onChange,
+  onOpen,
+}: {
+  choices: RouterChoice[] | undefined;
+  pick: string[];
+  onChange: (ids: string[]) => void;
+  onOpen: () => void;
+}) {
+  const { disabled, title } = pickerState(choices, pick);
+  return (
+    <Menu onOpenChange={(open) => open && onOpen()}>
+      {/* A disabled button gets no hover: the tooltip sits on its wrapper. */}
+      <span title={title} className="inline-flex">
+        <MenuTrigger asChild disabled={disabled}>
+          <Button variant="outline" size="sm" aria-label="Routers in the chart" disabled={disabled}>
+            {pick.length ? plural(pick.length, 'router') : 'All routers'}
+          </Button>
+        </MenuTrigger>
+      </span>
+      <MenuContent className="max-h-80 w-72 overflow-y-auto">
+        <MenuLabel>Routers in the chart</MenuLabel>
+        <MenuCheckboxItem checked={!pick.length} onCheckedChange={() => onChange([])}>
+          All routers
+        </MenuCheckboxItem>
+        <MenuSeparator />
+        {(choices ?? []).map((c) => (
+          <MenuCheckboxItem
+            key={c.id}
+            checked={pick.includes(c.id)}
+            // A picked router that lost its ports can still be un-picked.
+            disabled={!c.monitored && !pick.includes(c.id)}
+            onCheckedChange={() => onChange(togglePick(pick, c.id))}
+          >
+            {c.name}
+            {c.reason ? <span className="block text-xs text-muted-foreground">{c.reason}</span> : null}
+          </MenuCheckboxItem>
+        ))}
+        {pick.length >= MAX_ROUTER_PICK ? (
+          <MenuLabel>At most {MAX_ROUTER_PICK} routers at once.</MenuLabel>
+        ) : null}
+      </MenuContent>
+    </Menu>
   );
 }

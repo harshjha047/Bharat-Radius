@@ -12622,10 +12622,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Live network speed: monitored router ports summed (poll every 2-3 s) */
+    /** Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s) */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          nasIds?: string;
+          choices?: '0' | '1';
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -12648,6 +12651,12 @@ export interface paths {
                 rxBps: number;
                 txBps: number;
                 ok: boolean;
+              }[];
+              choices?: {
+                id: string;
+                name: string;
+                monitored: boolean;
+                reason: ('no monitored port' | 'no router API login') | null;
               }[];
             };
           };
@@ -23008,10 +23017,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Live network speed: monitored router ports summed (poll every 2-3 s) (panel GET /network/live-speed) */
+    /** Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s) (panel GET /network/live-speed) */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          nasIds?: string;
+          choices?: '0' | '1';
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -23034,6 +23046,12 @@ export interface paths {
                 rxBps: number;
                 txBps: number;
                 ok: boolean;
+              }[];
+              choices?: {
+                id: string;
+                name: string;
+                monitored: boolean;
+                reason: ('no monitored port' | 'no router API login') | null;
               }[];
             };
           };
