@@ -814,6 +814,45 @@ export class SubscribersService {
     return this.view(ctx, await this.apply(ctx, cur, set, unset));
   }
 
+  /**
+   * Many PPPoE password changes at once (Excel), as PATCH does them: encrypted under the same AAD, version bumped,
+   * RADIUS sync queued (a password change needs no CoA). One transaction: a subscriber changed meanwhile, or any
+   * other failure, leaves every password as it was. `items` come from this caller's scope (col(ctx)).
+   */
+  async setPasswords(ctx: AuthContext, items: { cur: SubscriberDoc; password: string }[]) {
+    if (!ctx.tenantId || !items.length) return;
+    const tenantId = ctx.tenantId;
+    const now = new Date();
+    const by = ctx.userId.toHexString();
+    await this.outbox.tx(async (session) => {
+      const r = await this.mongo.db.collection<SubscriberDoc>('subscribers').bulkWrite(
+        items.map(({ cur, password }) => ({
+          updateOne: {
+            filter: { _id: cur._id, tenantId, version: cur.version, status: { $ne: 'deleted' } },
+            update: {
+              $set: {
+                pppoePassword: this.crypto.encrypt(password, pwAad(cur._id)),
+                syncStatus: 'pending',
+                updatedAt: now,
+                updatedBy: by,
+              },
+              $inc: { version: 1 },
+            },
+          },
+        })),
+        { session, ordered: false },
+      );
+      if (r.matchedCount !== items.length)
+        throw conflict('Some subscribers were changed at the same time. Nothing was changed; try again.');
+      await this.outbox.enqueueMany(
+        session,
+        tenantId,
+        'subscriber',
+        items.map((i) => i.cur._id),
+      );
+    });
+  }
+
   async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
     const cur = await this.find(ctx, id);
     if (cur.status === status) return this.view(ctx, cur);

@@ -25,6 +25,7 @@ import { BrandingController } from '../resellers/branding.js';
 import { PasswordLearningController } from '../resellers/password-learning.js';
 import { ResellersController } from '../resellers/resellers.js';
 import { SessionsController } from '../sessions/sessions.js';
+import { PasswordImportController } from '../subscribers/password-import.js';
 import { SubscribersController } from '../subscribers/subscribers.js';
 import { RolesController, UsersController } from '../users/users.controller.js';
 
@@ -63,6 +64,8 @@ export const MIRRORS: readonly Mirror[] = [
   { c: PrivacyController, m: 'record' },
   { c: PortalAdminController, m: 'reset' },
   { c: RouterLiveController, m: 'liveSpeed' },
+  // Bulk PPPoE password change: one call changes up to 5,000 credentials.
+  { c: PasswordImportController, m: 'import', sensitive: true, highImpact: true },
   // Sessions
   { c: SessionsController, m: 'summary' },
   { c: SessionsController, m: 'traffic' },
