@@ -29911,6 +29911,233 @@
         }
       }
     },
+    "/api/v1/nas/uplink-ports": {
+      "get": {
+        "summary": "Routers of the live speed card: API login on/off, monitored port count, and why one is not in the chart",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "routers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "apiEnabled": {
+                            "type": "boolean"
+                          },
+                          "apiOk": {
+                            "type": ["boolean", "null"]
+                          },
+                          "monitorPorts": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "no monitored port",
+                                  "no router API login",
+                                  "no monitored port, no router API login"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "canManage": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "apiEnabled",
+                          "apiOk",
+                          "monitorPorts",
+                          "reason",
+                          "canManage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "noPort": {
+                      "type": "number"
+                    },
+                    "noApi": {
+                      "type": "number"
+                    },
+                    "detectable": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["routers", "noPort", "noApi", "detectable"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/uplink-ports/detect": {
+      "post": {
+        "summary": "Detect uplink ports: save the default route interface as the monitored port of routers that have none (at most 50)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nasIds": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  }
+                },
+                "required": ["nasIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": ["set", "skipped", "failed"]
+                          },
+                          "interface": {
+                            "type": ["string", "null"]
+                          },
+                          "reason": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "name", "outcome", "interface", "reason"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["results"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nas/{id}/api": {
       "get": {
         "summary": "Router API login (password never returned) and the ports shown with live graphs",
@@ -52395,6 +52622,243 @@
                     }
                   },
                   "required": ["at", "rxBps", "txBps", "routers"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/uplink-ports": {
+      "get": {
+        "summary": "Routers of the live speed card: API login on/off, monitored port count, and why one is not in the chart (panel GET /nas/uplink-ports)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "routers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "apiEnabled": {
+                            "type": "boolean"
+                          },
+                          "apiOk": {
+                            "type": ["boolean", "null"]
+                          },
+                          "monitorPorts": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "no monitored port",
+                                  "no router API login",
+                                  "no monitored port, no router API login"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "canManage": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "apiEnabled",
+                          "apiOk",
+                          "monitorPorts",
+                          "reason",
+                          "canManage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "noPort": {
+                      "type": "number"
+                    },
+                    "noApi": {
+                      "type": "number"
+                    },
+                    "detectable": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["routers", "noPort", "noApi", "detectable"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/uplink-ports/detect": {
+      "post": {
+        "summary": "Detect uplink ports: save the default route interface as the monitored port of routers that have none (at most 50) (panel POST /nas/uplink-ports/detect)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nasIds": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  }
+                },
+                "required": ["nasIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": ["set", "skipped", "failed"]
+                          },
+                          "interface": {
+                            "type": ["string", "null"]
+                          },
+                          "reason": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "name", "outcome", "interface", "reason"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["results"],
                   "additionalProperties": false
                 }
               }

@@ -9,6 +9,7 @@ import {
   Pencil,
   Play,
   Plus,
+  ScanSearch,
   ScrollText,
   Search,
   SquareTerminal,
@@ -17,14 +18,15 @@ import {
   Unplug,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { RadiusTarget, useRadiusTarget } from '@/components/radius-target';
 import { RouterEnroll } from '@/components/router-enroll';
 import { RouterForm } from '@/components/router-form';
 import { RouterOnboard } from '@/components/router-onboard';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
+import { UplinkDetect } from '@/components/uplink-detect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
@@ -54,6 +56,14 @@ const API_PROBLEM: Record<string, string> = {
 };
 
 export default function RoutersPage() {
+  return (
+    <Suspense>
+      <Routers />
+    </Suspense>
+  );
+}
+
+function Routers() {
   const can = useCan();
   const qc = useQueryClient();
   const router = useRouter();
@@ -69,6 +79,14 @@ export default function RoutersPage() {
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [setup, setSetup] = useState<Setup>(null);
   const [removing, setRemoving] = useState<Nas | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  // ?detect=1: the Live network speed card links here to open "Detect uplink ports".
+  const fromCard = useSearchParams().has('detect');
+  const detectOpen = (detecting || fromCard) && write;
+  const closeDetect = () => {
+    setDetecting(false);
+    if (fromCard) router.replace('/admin/routers');
+  };
   const [filter, setFilter] = useState<'all' | 'setup'>('all');
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
@@ -168,9 +186,14 @@ export default function RoutersPage() {
         }
         actions={
           write ? (
-            <Button onClick={() => setAdding(true)}>
-              <Plus /> Add router
-            </Button>
+            <>
+              <Button variant="outline" onClick={() => setDetecting(true)}>
+                <ScanSearch /> Detect uplink ports
+              </Button>
+              <Button onClick={() => setAdding(true)}>
+                <Plus /> Add router
+              </Button>
+            </>
           ) : null
         }
       />
@@ -428,6 +451,16 @@ export default function RoutersPage() {
           }
         >
           {setup ? <SetupInstall key={setup.nas.id} id={setup.nas.id} reason={setup.reason} /> : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detectOpen} onOpenChange={(o) => (o ? setDetecting(true) : closeDetect())}>
+        <DialogContent
+          wide
+          title="Detect uplink ports"
+          description="Watch each router's uplink in the Live network speed chart."
+        >
+          {detectOpen ? <UplinkDetect onClose={closeDetect} /> : null}
         </DialogContent>
       </Dialog>
 

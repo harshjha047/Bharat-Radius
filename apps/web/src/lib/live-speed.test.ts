@@ -68,9 +68,20 @@ describe('live speed router pick', () => {
   it('the picker is always shown; with one monitored router it is disabled with a reason', () => {
     const one = [{ monitored: true }, { monitored: false }];
     expect(pickerState(undefined, [])).toMatchObject({ disabled: true });
-    expect(pickerState(one, [])).toEqual({ disabled: true, title: 'Only one router has a monitored port' });
+    expect(pickerState(one, [])).toEqual({
+      disabled: true,
+      title: 'Only one router has a monitored port',
+      detect: false,
+    });
     expect(pickerState([{ monitored: false }], [])).toMatchObject({ disabled: true });
-    expect(pickerState([...one, { monitored: true }], [])).toEqual({ disabled: false, title: undefined });
+    expect(pickerState([...one, { monitored: true }], [])).toEqual({
+      disabled: false,
+      title: undefined,
+      detect: false,
+    });
+    // A router without a port: "Detect uplink ports" can help; one without only an API login cannot.
+    expect(pickerState([...one, { monitored: false, reason: 'no monitored port' }], []).detect).toBe(true);
+    expect(pickerState([...one, { monitored: false, reason: 'no router API login' }], []).detect).toBe(false);
     // A saved pick can always be changed back.
     expect(pickerState(one, [A])).toMatchObject({ disabled: false });
   });

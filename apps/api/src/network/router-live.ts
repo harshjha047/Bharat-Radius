@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   Param,
+  Post,
   Put,
   Query,
   type OnModuleDestroy,
@@ -22,10 +23,11 @@ import {
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
+import { RateLimiter } from '../auth/rate-limit.js';
 import { CONFIG, type Config } from '../config.js';
-import { AppError, notFound } from '../errors.js';
+import { AppError, notFound, tooMany } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
-import { idParams } from '../http/schemas.js';
+import { hexId, idParams } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { NasService } from './nas.js';
@@ -34,6 +36,7 @@ import { RouterOsPool } from './routeros/pool.js';
 import { DestinationError, DestinationPolicy, type DestinationRule } from './routeros/destination.js';
 import { candidates, diagnose, loginHelp, probe, stepOf, withPin } from './routeros/probe.js';
 import { API_USER } from './routeros/setup-script.js';
+import { uplinkOf } from './routeros/uplink.js';
 import { connectionSecurity } from './setup-state.js';
 
 /** RouterOS interface names: letters, digits and . _ - / @ < > : space (e.g. "ether1", "<pppoe-raj>", "vlan 100"). */
@@ -186,7 +189,58 @@ const speedQuery = z.object({
   choices: z.enum(['0', '1']).optional(),
 });
 const SPEED_TTL_MS = 2_000;
+/** "Detect uplink ports" calls per user per minute (each reaches up to 50 routers). */
+const UPLINK_DETECT_PER_MIN = 5;
 const CHOICES_TTL_MS = 60_000;
+
+const portsReason = z.enum([
+  'no monitored port',
+  'no router API login',
+  'no monitored port, no router API login',
+]);
+const uplinkPortsView = z.object({
+  /** Active routers in the live-speed card's scope, and why each one is or is not in its chart. */
+  routers: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      apiEnabled: z.boolean(),
+      /** Last API call worked; null = never called. */
+      apiOk: z.boolean().nullable(),
+      monitorPorts: z.number(),
+      reason: portsReason.nullable(),
+      /** The caller may change it (a reseller: routers its branch added), so may run "Detect uplink ports" on it. */
+      canManage: z.boolean(),
+    }),
+  ),
+  noPort: z.number(),
+  noApi: z.number(),
+  /** Routers "Detect uplink ports" can fill: the caller manages it, API login on, no monitored port. */
+  detectable: z.number(),
+});
+/** Routers one "Detect uplink ports" call may take. */
+export const UPLINK_DETECT_MAX = 50;
+const UPLINK_LABEL = 'Uplink (auto)';
+const uplinkDetectBody = z.object({
+  nasIds: z
+    .array(hexId)
+    .min(1)
+    .max(UPLINK_DETECT_MAX)
+    .transform((ids) => [...new Set(ids)].map((x) => new ObjectId(x))),
+});
+const uplinkDetectView = z.object({
+  results: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      outcome: z.enum(['set', 'skipped', 'failed']),
+      /** The port saved (set) or already monitored (skipped); null otherwise. */
+      interface: z.string().nullable(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+type UplinkResult = z.output<typeof uplinkDetectView>['results'][number];
 
 const pingQuery = z.object({
   address: z
@@ -281,6 +335,7 @@ export class RouterLiveService implements OnModuleDestroy {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(NasService) private readonly nasDevices: NasService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
   ) {
     this.destinations = new DestinationPolicy(config.routerSetup.apiBlockedCidrs, {
       allowLoopback: config.routerSetup.apiAllowLoopback,
@@ -756,11 +811,8 @@ export class RouterLiveService implements OnModuleDestroy {
     nasIds: ObjectId[] = [],
     withChoices = false,
   ): Promise<z.output<typeof speedView>> {
-    const branch = await this.sessions.branchNet(ctx);
-    const tenantId = branch?.tenantId ?? ctx.tenantId;
-    if (!tenantId) throw new AppError(400, 'VALIDATION_FAILED', 'Live speed belongs to an ISP');
+    const { branch, tenantId, scope } = await this.speedScope(ctx);
     const nas = this.mongo.db.collection<NasDeviceDoc>('nas_devices');
-    const scope = { tenantId, ...(branch ? { ip: { $in: branch.ownIps } } : {}) };
     if (nasIds.length) {
       const found = await nas.countDocuments({ ...scope, _id: { $in: nasIds }, status: { $ne: 'deleted' } });
       if (found !== nasIds.length) throw notFound('Router');
@@ -800,6 +852,130 @@ export class RouterLiveService implements OnModuleDestroy {
       routers: rows,
       ...(choices ? { choices } : {}),
     };
+  }
+
+  /** The routers the live-speed card covers: the ISP's, or a reseller's own (by router IP). */
+  private async speedScope(ctx: AuthContext) {
+    const branch = await this.sessions.branchNet(ctx);
+    const tenantId = branch?.tenantId ?? ctx.tenantId;
+    if (!tenantId) throw new AppError(400, 'VALIDATION_FAILED', 'Live speed belongs to an ISP');
+    return { branch, tenantId, scope: { tenantId, ...(branch ? { ip: { $in: branch.ownIps } } : {}) } };
+  }
+
+  /** Read-only: each active router of the live-speed card, with API login on/off, monitored port count and why. */
+  async uplinkPorts(ctx: AuthContext): Promise<z.output<typeof uplinkPortsView>> {
+    const { branch, scope } = await this.speedScope(ctx);
+    const listed = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find(
+        { ...scope, status: 'active' },
+        {
+          limit: SPEED_MAX_CHOICES,
+          sort: { name: 1, _id: 1 },
+          projection: {
+            name: 1,
+            resellerId: 1,
+            ancestors: 1,
+            'api.enabled': 1,
+            'apiHealth.ok': 1,
+            'monitorPorts.interface': 1,
+          },
+        },
+      )
+      .toArray();
+    const routers = listed.map((n) => {
+      const apiEnabled = !!n.api?.enabled;
+      const ports = n.monitorPorts?.length ?? 0;
+      const reason =
+        !ports && !apiEnabled
+          ? ('no monitored port, no router API login' as const)
+          : !ports
+            ? ('no monitored port' as const)
+            : !apiEnabled
+              ? ('no router API login' as const)
+              : null;
+      return {
+        id: n._id.toHexString(),
+        name: n.name,
+        apiEnabled,
+        apiOk: n.apiHealth ? n.apiHealth.ok : null,
+        monitorPorts: ports,
+        reason,
+        // Same rule as NasService.doc(…, 'manage').
+        canManage:
+          !branch ||
+          !!(
+            n.resellerId?.equals(branch.resellerId) || n.ancestors?.some((a) => a.equals(branch.resellerId))
+          ),
+      };
+    });
+    return {
+      routers,
+      noPort: routers.filter((r) => !r.monitorPorts).length,
+      noApi: routers.filter((r) => !r.apiEnabled).length,
+      detectable: routers.filter((r) => r.canManage && r.apiEnabled && !r.monitorPorts).length,
+    };
+  }
+
+  /**
+   * Detect uplink ports (nas.write, audited): for each picked router with an API login and no monitored port, reads
+   * the default route's interface and saves it as the one monitored port. Never overwrites a port (also not one set
+   * while this runs), so a repeat call only skips. Every id must be a router the caller manages, else nothing runs.
+   */
+  async detectUplinks(ctx: AuthContext, ids: ObjectId[]): Promise<z.output<typeof uplinkDetectView>> {
+    const quota = await this.limiter.hit(`uplink-detect:${ctx.userId.toHexString()}`, 60);
+    if (quota.count > UPLINK_DETECT_PER_MIN) throw tooMany(quota.retryAfterSecs);
+    const routers: NasDeviceDoc[] = [];
+    for (const id of ids) routers.push(await this.nas(ctx, id));
+    const results = await Promise.all(routers.map((n) => this.detectOne(ctx, n)));
+    if (results.some((r) => r.outcome === 'set')) this.choiceCache.clear();
+    return { results };
+  }
+
+  private async detectOne(ctx: AuthContext, n: NasDeviceDoc): Promise<UplinkResult> {
+    const row = (outcome: UplinkResult['outcome'], reason: string | null, iface: string | null = null) => ({
+      id: n._id.toHexString(),
+      name: n.name,
+      outcome,
+      interface: iface,
+      reason,
+    });
+    if (n.monitorPorts?.length)
+      return row('skipped', 'Already has a monitored port', n.monitorPorts[0]!.interface);
+    if (n.status !== 'active') return row('skipped', 'Router is not active');
+    if (!n.api?.enabled)
+      return row('failed', 'No router API login: set it up under Router → Live → API login');
+    let iface: string | null;
+    try {
+      const r = await this.run(n, ['/ip/route/print', '?dst-address=0.0.0.0/0'], 8_000);
+      iface = uplinkOf(r.re);
+    } catch (e) {
+      return row('failed', routerError(e, this.config.radiusTarget.apiSourceIps).message);
+    }
+    if (!iface) return row('failed', 'The router has no active default route that names an interface');
+    if (!IFACE_NAME.test(iface))
+      return row(
+        'failed',
+        `The default route leaves by "${iface.slice(0, 64)}", not a usable interface name`,
+      );
+    const monitorPorts = [{ interface: iface, label: UPLINK_LABEL }];
+    // The filter is the "never overwrite": a port saved meanwhile (or a deleted router) leaves the record alone.
+    const u = await this.nasDevices.raw().updateOne(
+      { _id: n._id, tenantId: n.tenantId, status: 'active', 'monitorPorts.0': { $exists: false } },
+      {
+        $set: { monitorPorts, updatedAt: new Date(), updatedBy: ctx.userId.toHexString() },
+        $inc: { version: 1 },
+      },
+    );
+    if (u.modifiedCount !== 1) return row('skipped', 'A monitored port was set meanwhile');
+    this.pool.forget(n._id.toHexString());
+    noteChange({
+      before: { monitorPorts: [] },
+      after: { monitorPorts },
+      entityId: n._id,
+      tenantId: n.tenantId,
+    });
+    return row('set', null, iface);
   }
 
   async ping(ctx: AuthContext, id: ObjectId, address: string): Promise<z.output<typeof pingView>> {
@@ -903,6 +1079,32 @@ export class RouterLiveController {
   })
   speed(@Ctx() ctx: AuthContext, @Query() q: z.output<typeof speedQuery>) {
     return this.live.speed(ctx, q.nasIds, q.choices === '1');
+  }
+
+  @Get('nas/uplink-ports')
+  @Endpoint({
+    summary:
+      'Routers of the live speed card: API login on/off, monitored port count, and why one is not in the chart',
+    tags: ['nas'],
+    permission: 'nas.read',
+    response: uplinkPortsView,
+  })
+  uplinkPorts(@Ctx() ctx: AuthContext) {
+    return this.live.uplinkPorts(ctx);
+  }
+
+  @Post('nas/uplink-ports/detect')
+  @Endpoint({
+    summary:
+      'Detect uplink ports: save the default route interface as the monitored port of routers that have none (at most 50)',
+    tags: ['nas'],
+    audit: 'nas.uplink_detect',
+    permission: 'nas.write',
+    body: uplinkDetectBody,
+    response: uplinkDetectView,
+  })
+  detectUplinks(@Ctx() ctx: AuthContext, @Body() b: z.output<typeof uplinkDetectBody>) {
+    return this.live.detectUplinks(ctx, b.nasIds);
   }
 
   @Get('nas/:id/api')
