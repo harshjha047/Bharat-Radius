@@ -10952,6 +10952,10 @@
                           "suspendReason": {
                             "type": ["string", "null"]
                           },
+                          "passwordState": {
+                            "type": "string",
+                            "enum": ["set", "pending", "learned"]
+                          },
                           "radiusState": {
                             "type": "string",
                             "enum": ["blocked", "expired", "fup", "active"]
@@ -11070,6 +11074,7 @@
                           "activatedAt",
                           "status",
                           "suspendReason",
+                          "passwordState",
                           "radiusState",
                           "network",
                           "fupActive",
@@ -11363,6 +11368,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -11481,6 +11490,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -11575,6 +11585,12 @@
                     "disabled": {
                       "type": "number"
                     },
+                    "pendingPasswords": {
+                      "type": "number"
+                    },
+                    "learnedPasswords": {
+                      "type": "number"
+                    },
                     "expired": {
                       "type": "number"
                     },
@@ -11638,6 +11654,8 @@
                     "active",
                     "suspended",
                     "disabled",
+                    "pendingPasswords",
+                    "learnedPasswords",
                     "expired",
                     "expiredThisMonth",
                     "expiringToday",
@@ -11801,6 +11819,10 @@
                           "suspendReason": {
                             "type": ["string", "null"]
                           },
+                          "passwordState": {
+                            "type": "string",
+                            "enum": ["set", "pending", "learned"]
+                          },
                           "radiusState": {
                             "type": "string",
                             "enum": ["blocked", "expired", "fup", "active"]
@@ -11919,6 +11941,7 @@
                           "activatedAt",
                           "status",
                           "suspendReason",
+                          "passwordState",
                           "radiusState",
                           "network",
                           "fupActive",
@@ -12058,6 +12081,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -12176,6 +12203,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -12499,6 +12527,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -12617,6 +12649,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -12841,6 +12874,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -12959,6 +12996,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -13093,6 +13131,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -13211,6 +13253,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -13345,6 +13388,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -13463,6 +13510,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -13824,6 +13872,16 @@
           },
           {
             "name": "skipInvalid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": ["true", "false"]
+            }
+          },
+          {
+            "name": "pendingPasswords",
             "in": "query",
             "required": false,
             "schema": {
@@ -14533,6 +14591,10 @@
                           "suspendReason": {
                             "type": ["string", "null"]
                           },
+                          "passwordState": {
+                            "type": "string",
+                            "enum": ["set", "pending", "learned"]
+                          },
                           "radiusState": {
                             "type": "string",
                             "enum": ["blocked", "expired", "fup", "active"]
@@ -14651,6 +14713,7 @@
                           "activatedAt",
                           "status",
                           "suspendReason",
+                          "passwordState",
                           "radiusState",
                           "network",
                           "fupActive",
@@ -14949,6 +15012,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -15067,6 +15134,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -15278,6 +15346,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -15396,6 +15468,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -15724,6 +15797,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -15842,6 +15919,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -16076,6 +16154,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -16194,6 +16276,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -16333,6 +16416,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -16451,6 +16538,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -16669,6 +16757,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -16787,6 +16879,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -17020,6 +17113,10 @@
                     "suspendReason": {
                       "type": ["string", "null"]
                     },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
                     "radiusState": {
                       "type": "string",
                       "enum": ["blocked", "expired", "fup", "active"]
@@ -17138,6 +17235,7 @@
                     "activatedAt",
                     "status",
                     "suspendReason",
+                    "passwordState",
                     "radiusState",
                     "network",
                     "fupActive",
@@ -37609,6 +37707,561 @@
         }
       }
     },
+    "/api/v1/resellers/{id}/password-learning": {
+      "get": {
+        "summary": "Password learning window of a reseller, with pending and learned counts",
+        "tags": ["resellers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["confirm", "trust_first"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "type": ["string", "null"]
+                    },
+                    "openedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "endedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "pending": {
+                          "type": "number"
+                        },
+                        "learned": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["pending", "learned"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["open", "mode", "until", "openedAt", "endedAt", "counts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Open or extend password learning for a reseller (ISP staff; default 14 days, at most 30)",
+        "tags": ["resellers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "password_learning.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["confirm", "trust_first"]
+                  },
+                  "days": {
+                    "default": 14,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  }
+                },
+                "required": ["mode"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["confirm", "trust_first"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "type": ["string", "null"]
+                    },
+                    "openedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "endedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "pending": {
+                          "type": "number"
+                        },
+                        "learned": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["pending", "learned"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["open", "mode", "until", "openedAt", "endedAt", "counts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "End the password learning window now (pending subscribers are then refused: \"Password not set\")",
+        "tags": ["resellers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "password_learning.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["confirm", "trust_first"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "type": ["string", "null"]
+                    },
+                    "openedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "endedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "pending": {
+                          "type": "number"
+                        },
+                        "learned": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["pending", "learned"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["open", "mode", "until", "openedAt", "endedAt", "counts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resellers/{id}/password-learning/subscribers": {
+      "get": {
+        "summary": "Pending or learned subscribers of a reseller (username, learned at, MAC, mode; never a password)",
+        "tags": ["resellers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "type": "string",
+              "enum": ["pending", "learned"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": ["pending", "learned"]
+                          },
+                          "learnedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "mac": {
+                            "type": ["string", "null"]
+                          },
+                          "mode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["confirm", "trust_first"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "username", "name", "state", "learnedAt", "mac", "mode"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscribers/{id}/password/reset-pending": {
+      "post": {
+        "summary": "Reset a password to pending (learned again at the next login; needs an open learning window)",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "password_learning.manage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/users": {
       "get": {
         "summary": "List staff accounts",
@@ -38938,6 +39591,7 @@
                         "plans.write",
                         "resellers.read",
                         "resellers.write",
+                        "password_learning.manage",
                         "billing.read",
                         "recharges.create",
                         "recharges.override",
@@ -39101,6 +39755,7 @@
                         "plans.write",
                         "resellers.read",
                         "resellers.write",
+                        "password_learning.manage",
                         "billing.read",
                         "recharges.create",
                         "recharges.override",
@@ -39395,6 +40050,10 @@
                           "suspendReason": {
                             "type": ["string", "null"]
                           },
+                          "passwordState": {
+                            "type": "string",
+                            "enum": ["set", "pending", "learned"]
+                          },
                           "radiusState": {
                             "type": "string",
                             "enum": ["blocked", "expired", "fup", "active"]
@@ -39513,6 +40172,7 @@
                           "activatedAt",
                           "status",
                           "suspendReason",
+                          "passwordState",
                           "radiusState",
                           "network",
                           "fupActive",
@@ -39617,6 +40277,12 @@
                     "disabled": {
                       "type": "number"
                     },
+                    "pendingPasswords": {
+                      "type": "number"
+                    },
+                    "learnedPasswords": {
+                      "type": "number"
+                    },
                     "expired": {
                       "type": "number"
                     },
@@ -39680,6 +40346,8 @@
                     "active",
                     "suspended",
                     "disabled",
+                    "pendingPasswords",
+                    "learnedPasswords",
                     "expired",
                     "expiredThisMonth",
                     "expiringToday",
@@ -48860,6 +49528,265 @@
                           }
                         },
                         "required": ["id", "at", "actor", "action", "entity"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/resellers/{id}/password-learning": {
+      "get": {
+        "summary": "Password learning window of a reseller, with pending and learned counts (panel GET /resellers/:id/password-learning)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["confirm", "trust_first"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "until": {
+                      "type": ["string", "null"]
+                    },
+                    "openedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "endedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "pending": {
+                          "type": "number"
+                        },
+                        "learned": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["pending", "learned"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["open", "mode", "until", "openedAt", "endedAt", "counts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/resellers/{id}/password-learning/subscribers": {
+      "get": {
+        "summary": "Pending or learned subscribers of a reseller (username, learned at, MAC, mode; never a password) (panel GET /resellers/:id/password-learning/subscribers)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "type": "string",
+              "enum": ["pending", "learned"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": ["pending", "learned"]
+                          },
+                          "learnedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "mac": {
+                            "type": ["string", "null"]
+                          },
+                          "mode": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["confirm", "trust_first"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "username", "name", "state", "learnedAt", "mac", "mode"],
                         "additionalProperties": false
                       }
                     },

@@ -153,6 +153,14 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     allows: 'See the reseller’s own sub-resellers and their customer counts.',
     whenRemoved: 'The Resellers menu is hidden.',
   },
+  'password_learning.manage': {
+    label: 'Password learning',
+    group: 'ISP administration',
+    allows:
+      'Open, extend or end a reseller’s password learning window (pending passwords learned at login), and reset a learned password to pending.',
+    whenRemoved:
+      'The window controls and Reset to pending are hidden; pending and learned lists stay readable.',
+  },
   'resellers.write': {
     label: 'Manage sub-resellers',
     group: 'Sub-resellers & staff',

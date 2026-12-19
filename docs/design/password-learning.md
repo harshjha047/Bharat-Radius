@@ -110,8 +110,8 @@ for one router. The panel shows the router's API health next to the window.
   `ALTER ROLE <fr> SET log_min_error_statement = panic; SET log_min_duration_statement = -1; SET log_statement = 'none'`.
   `radius_learn` catches its own errors and returns `error` instead of raising.
 - The sql module has no `logfile` (checked: none in `radius/freeradius/mods/sql`); keep it that way (a CI grep).
-- Never run `freeradius -X` on production (it prints expansions); the runbook says so and `frctl.sh` refuses `-X`
-  unless `--lab`.
+- Never run `freeradius -X` on production (debug output prints expansions). This is a runbook rule; `frctl.sh` is not
+  changed by this work.
 - Candidates are never in `radpostauth`, the panel, the API, metrics or the audit log; audit says
   "password learned at login (mode, router, MAC)" without the value. Candidate ciphertext is wiped when decided
   and a maintenance job wipes any older than 60 s.
@@ -207,24 +207,29 @@ gets the plan's rate limit as usual. `radiusd.conf`: the three `log` settings ab
 
 ### Panel (web)
 
-- Reseller page → "Password learning" card (ISP Admin): mode, end date, **End the window now**, counts;
-  table of pending / learned (username, learned at, MAC, mode) with **Reset to pending**.
-- Dashboard tile: pending passwords (links to the list); a banner 3 days before a window ends with pending left.
-- Subscriber badge "Password pending" / "Learned".
+- Reseller page → Account → "Password learning" card: mode, days (default 14, at most 30), **Open / Extend**,
+  **End the window now** (ISP admins only); counts; pending / learned lists (username, learned at, MAC, mode) with
+  **Reset to pending** (readable by the reseller for its own branch).
+- Dashboard tile "Passwords pending" while any customer waits for a password.
+- Not built yet (follow-ups): a banner days before a window ends, and a subscriber badge (the subscriber view
+  already carries `passwordState`).
 
 ## Metrics and alerts
 
-- Counters:
-  - `pw_learn_candidates_total{mode}`, `pw_learn_confirmed_total`, `pw_learn_learned_total{mode}`;
-  - `pw_learn_discarded_total{reason}`, with reason one of `expired`, `ambiguous`, `router_api`, `reset`, `window_closed`, `mac_mismatch`;
-  - `pw_learn_limited_total{scope=subscriber|router}`.
-- Gauge: `pw_learn_pending{tenant}` (from the sweep).
-- Histogram: `pw_learn_confirm_seconds` (candidate → decision).
-- Alerts (monitoring runbook):
-  - discards above 50 % of candidates over 30 min, with at least 20 candidates;
-  - `router_api` discards for one router for 10 min;
-  - a router over its rate limit for 5 min;
-  - a window ends within 24 h with pending users left (panel and email).
+Built (API `/metrics`, refreshed every minute from PostgreSQL, so every instance reports the same):
+
+- `isp_pw_learn_events_1h{state,reason}`: rows of the last hour by state (`candidate`, `checking`, `confirmed`,
+  `learned`, `discarded`, `limited`) and reason (`expired`, `ambiguous`, `router_api`, `mac_mismatch`, `reset`,
+  `window_closed`, `superseded`, `limited`).
+- `isp_pw_learn_pending`: subscribers whose password is still pending.
+
+Alerts (Prometheus rules, for the monitoring runbook):
+
+- `sum(isp_pw_learn_events_1h{state="discarded"}) > 0.5 * sum(isp_pw_learn_events_1h) and sum(isp_pw_learn_events_1h) >= 20`
+  (most candidates fail);
+- `isp_pw_learn_events_1h{reason="router_api"} > 0` for 10 min (a reseller router's API is down during learning);
+- `isp_pw_learn_events_1h{state="limited"} > 50` (rate limit hit hard: possible guessing);
+- the panel shows pending counts and each window's end date; a window ending with pending customers left needs staff.
 
 ## RouterOS 6 / 7 fallback timing: NOT RUN
 

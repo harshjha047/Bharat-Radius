@@ -114,7 +114,8 @@ export class ImportJob {
     batch: ImportBatchDoc,
     row: ImportRowDoc,
   ): Promise<{ column?: string; message: string } | null> {
-    const password = this.crypto.decrypt(row.input.pppoePassword, `import_rows:${row._id.toHexString()}`);
+    const { pppoePassword: enc, ...input } = row.input;
+    const password = enc ? this.crypto.decrypt(enc, `import_rows:${row._id.toHexString()}`) : undefined;
     try {
       await insertSubscriber(
         this.client,
@@ -131,7 +132,7 @@ export class ImportJob {
               ? { resellerId: batch.resellerId, ancestors: [batch.resellerId] }
               : {}),
         },
-        { ...row.input, pppoePassword: password },
+        { ...input, ...(password !== undefined ? { pppoePassword: password } : {}) },
       );
       return null;
     } catch (e) {

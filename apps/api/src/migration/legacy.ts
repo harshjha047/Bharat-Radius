@@ -755,8 +755,9 @@ export async function importLegacy(
       if (cur && cur.status !== 'deleted') {
         /* delta: password, plan, validity, status and owner follow the old system */
         const set: Record<string, unknown> = {};
-        if (crypto.decrypt(cur.pppoePassword, pppoeAad(cur._id)) !== m.input.pppoePassword)
-          set.pppoePassword = crypto.encrypt(m.input.pppoePassword, pppoeAad(cur._id));
+        const pw = m.input.pppoePassword;
+        if (pw && (!cur.pppoePassword || crypto.decrypt(cur.pppoePassword, pppoeAad(cur._id)) !== pw))
+          set.pppoePassword = crypto.encrypt(pw, pppoeAad(cur._id));
         if (planId && !cur.planId?.equals(planId)) set.planId = planId;
         /* no old expiry: keep ours (staff may have set one); only a real old date is followed */
         if (x.expireDate && cur.expiresAt?.getTime() !== m.input.expiresAt?.getTime())
@@ -871,7 +872,7 @@ async function reconcile(
       bad.missing++;
       continue;
     }
-    if (crypto.decrypt(d.pppoePassword, pppoeAad(d._id)) !== x.password) bad.password++;
+    if (!d.pppoePassword || crypto.decrypt(d.pppoePassword, pppoeAad(d._id)) !== x.password) bad.password++;
     const p = x.planId ? planOf.get(x.planId) : undefined;
     if (p && !d.planId?.equals(p)) bad.plan++;
     if (x.expireDate && d.expiresAt?.getTime() !== new Date(x.expireDate).getTime()) bad.expiry++;

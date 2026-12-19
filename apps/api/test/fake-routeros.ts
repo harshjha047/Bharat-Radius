@@ -17,10 +17,13 @@ export function fakeRouterOs(
     firewallComments?: string[];
     /** /ip route rows for 0.0.0.0/0 (default: one active RouterOS 7 route out of sfp-sfpplus1). */
     routes?: Record<string, string>[];
+    /** /ppp active sessions (name, caller-id); `?name=` filters them. Default: none (count-only answers 7). */
+    pppActive?: Record<string, string>[];
   } = {},
 ) {
   const password = opts.password ?? 'secret';
   let rows = opts.radiusRows ?? [];
+  let active = opts.pppActive ?? [];
   let ppp = opts.pppAaa ?? { 'use-radius': 'true', accounting: 'true', 'interim-update': '5m' };
   const calls: string[][] = [];
   const sockets = new Set<net.Socket>();
@@ -121,9 +124,17 @@ export function fakeRouterOs(
               send(['!re', ...Object.entries(r).map(([k, v]) => `=${k}=${v}`), tag]);
             send(['!done', tag]);
             break;
-          case '/ppp/active/print':
-            send(['!done', '=ret=7', tag]);
+          case '/ppp/active/print': {
+            if (s.includes('=count-only=')) {
+              send(['!done', '=ret=7', tag]);
+              break;
+            }
+            const name = s.find((w) => w.startsWith('?name='))?.slice(6);
+            for (const r of active.filter((x) => name === undefined || x.name === name))
+              send(['!re', ...Object.entries(r).map(([k, v]) => `=${k}=${v}`), tag]);
+            send(['!done', tag]);
             break;
+          }
           default:
             send(['!trap', '=message=no such command', tag]);
         }
@@ -135,6 +146,7 @@ export function fakeRouterOs(
     calls: string[][];
     setPppAaa: (v: Record<string, string>) => void;
     setRadiusRows: (v: Record<string, string>[]) => void;
+    setPppActive: (v: Record<string, string>[]) => void;
     close: () => Promise<void>;
   }>((resolve) =>
     server.listen(0, opts.host ?? '127.0.0.1', () =>
@@ -146,6 +158,9 @@ export function fakeRouterOs(
         },
         setRadiusRows: (v) => {
           rows = v;
+        },
+        setPppActive: (v) => {
+          active = v;
         },
         // The panel keeps API sessions open (pooled): drop them, else close() waits for them.
         close: () =>

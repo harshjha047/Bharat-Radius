@@ -146,7 +146,7 @@ describe('import-legacy', () => {
     const subs = await h.db.collection<SubscriberDoc>('subscribers').find({ tenantId: tenant }).toArray();
     expect(subs).toHaveLength(3);
     const one = subs.find((x) => x.username === 'one@123')!;
-    expect(h.crypto.decrypt(one.pppoePassword, pppoeAad(one._id))).toBe('pw-one@123');
+    expect(h.crypto.decrypt(one.pppoePassword!, pppoeAad(one._id))).toBe('pw-one@123');
     expect(one.expiresAt!.toISOString()).toBe('2026-12-13T18:29:59.000Z');
     expect(one.network.popName).toBe('Noida Nas');
     expect(subs.find((x) => x.username === 'two@123')!.status).toBe('disabled');
@@ -189,7 +189,7 @@ describe('import-legacy', () => {
     expect(delta.counts.wallet.updated).toBe(1);
     expect(delta.mismatches).toEqual(['subscribers: 1 not imported']);
     const one = (await h.db.collection<SubscriberDoc>('subscribers').findOne({ username: 'one@123' }))!;
-    expect(h.crypto.decrypt(one.pppoePassword, pppoeAad(one._id))).toBe('changed-pw');
+    expect(h.crypto.decrypt(one.pppoePassword!, pppoeAad(one._id))).toBe('changed-pw');
     expect(one.expiresAt!.toISOString()).toBe('2027-01-13T18:29:59.000Z');
     expect(await h.db.collection('subscribers').countDocuments({ tenantId: tenant })).toBe(3);
 

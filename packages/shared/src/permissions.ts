@@ -18,6 +18,8 @@ export const PERMISSIONS = [
   'plans.write',
   'resellers.read',
   'resellers.write',
+  /** Open, extend and end a reseller's password learning window; reset learned passwords. ISP staff only. */
+  'password_learning.manage',
   'billing.read',
   'recharges.create',
   'recharges.override',

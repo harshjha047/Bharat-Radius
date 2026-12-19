@@ -22,6 +22,7 @@ import { CoaSender } from './coa.js';
 import { Scheduler, type JobDoc } from './jobs.js';
 import { OutboxWorker } from './outbox-worker.js';
 import { UsageJob } from './usage.js';
+import { PasswordLearnCopy } from './password-learn.js';
 import { ImportJob } from './imports.js';
 import { RadiusSync } from './radius-sync.js';
 import { IntegrationJobs } from './integrations.js';
@@ -80,6 +81,7 @@ const worker = new OutboxWorker(db, new RadiusSync(pool, db, fieldCrypto, config
 const usage = new UsageJob(pool, client, db, log);
 const sms = new SmsSender(db, fieldCrypto, log);
 const imports = new ImportJob(client, db, fieldCrypto, log);
+const passwordLearn = new PasswordLearnCopy(pool, client, db, fieldCrypto, config.RADIUS_PW_KEY);
 const integrations = new IntegrationJobs(pool, db, fieldCrypto, log, {
   silenceSecs: config.INTEGRATION_NAS_SILENCE_SECS,
   rejectBurst: config.INTEGRATION_REJECT_BURST,
@@ -102,6 +104,8 @@ const scheduler = new Scheduler(
       run: () => (guardFlag('pause-heavy') ? Promise.resolve({ paused: 1 }) : imports.run()),
     },
     { name: 'notifications', periodMs: 10_000, run: () => sms.run() },
+    // Password learning: copy confirmed / learned passwords into MongoDB, wipe candidates (no-op when unused).
+    { name: 'password-learn', periodMs: 5_000, run: () => passwordLearn.run() },
     { name: 'postpaid-invoice', periodMs: 30 * 60_000, run: () => postpaidInvoices(client, db) },
     { name: 'postpaid-overdue', periodMs: 60 * 60_000, run: () => postpaidOverdue(client, db) },
     { name: 'expiry-reminders', periodMs: 60 * 60_000, run: () => expiryReminders(db) },
