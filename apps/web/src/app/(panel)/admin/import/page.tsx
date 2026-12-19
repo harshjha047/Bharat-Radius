@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { DataTable } from '@/components/ui/data-table';
 import { Checkbox, Select } from '@/components/ui/input';
 import { ErrorState, Field, PageHeader } from '@/components/ui/misc';
+import { PasswordImportCard } from '@/components/password-import';
 import { api, authFetch, download, toApiError, unwrap, XLSX_MIME, type ApiData } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import { usePlans } from '@/lib/queries';
@@ -310,6 +311,7 @@ export default function ImportPage() {
       <PageHeader title={can('subscribers.export') ? 'Import & export' : 'Import customers'} />
       <div className="space-y-6">
         {can('imports.run') ? <ImportCard reseller={reseller} /> : null}
+        {can('subscribers.write') ? <PasswordImportCard /> : null}
         {can('subscribers.export') ? <ExportCard /> : null}
         {can('imports.run') ? <Recent /> : null}
       </div>
