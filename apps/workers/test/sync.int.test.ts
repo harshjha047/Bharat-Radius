@@ -753,9 +753,11 @@ describe('password learning (docs/design/password-learning.md)', () => {
       parentId: null,
       ancestors: [],
       level: 1,
-      code: `R-${run}`,
+      code: `R-${String(Number.parseInt(run, 16)).padStart(4, '0')}`,
       name: 'Learning reseller',
       ownerName: 'Owner',
+      creditLimitPaise: 0,
+      canCreateSubResellers: false,
       status: 'active',
       passwordLearning: {
         mode: 'trust_first',
