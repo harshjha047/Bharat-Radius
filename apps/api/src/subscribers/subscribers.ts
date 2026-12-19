@@ -24,6 +24,7 @@ import {
   type ConnectionType,
   ScopedDb,
   type NewSubscriber,
+  type AuditLogDoc,
   type CoaLogDoc,
   type MongoHandle,
   type OutboxDoc,
@@ -40,7 +41,7 @@ import {
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import {
@@ -818,8 +819,13 @@ export class SubscribersService {
    * Many PPPoE password changes at once (Excel), as PATCH does them: encrypted under the same AAD, version bumped,
    * RADIUS sync queued (a password change needs no CoA). One transaction: a subscriber changed meanwhile, or any
    * other failure, leaves every password as it was. `items` come from this caller's scope (col(ctx)).
+   * `audit`: one "password changed" entry per subscriber (never the value), written in the same transaction.
    */
-  async setPasswords(ctx: AuthContext, items: { cur: SubscriberDoc; password: string }[]) {
+  async setPasswords(
+    ctx: AuthContext,
+    items: { cur: SubscriberDoc; password: string }[],
+    audit?: { change: string; fileName: string; ip?: string; requestId?: string; userAgent?: string },
+  ) {
     if (!ctx.tenantId || !items.length) return;
     const tenantId = ctx.tenantId;
     const now = new Date();
@@ -850,6 +856,24 @@ export class SubscribersService {
         'subscriber',
         items.map((i) => i.cur._id),
       );
+      if (audit) {
+        const actor = actorOf(ctx);
+        await this.mongo.db.collection<AuditLogDoc>('audit_logs').insertMany(
+          items.map(({ cur }) => ({
+            _id: new ObjectId(),
+            tenantId,
+            actor,
+            action: 'subscriber.password_change',
+            entity: { type: 'subscriber', id: cur._id.toHexString() },
+            after: { change: audit.change, fileName: audit.fileName },
+            ...(audit.ip ? { ip: audit.ip } : {}),
+            ...(audit.requestId ? { requestId: audit.requestId } : {}),
+            ...(audit.userAgent ? { userAgent: audit.userAgent.slice(0, 300) } : {}),
+            createdAt: now,
+          })),
+          { session },
+        );
+      }
     });
   }
 

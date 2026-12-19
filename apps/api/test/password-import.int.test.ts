@@ -205,11 +205,17 @@ describe('bulk PPPoE password change (Excel)', () => {
       scope: { kind: 'tenant', tenantId: tenant },
     } as never;
     await expect(
-      subs.setPasswords(ctx, [
-        { cur: c!, password: 'Race-Pass-1' },
-        { cur: isp!, password: 'Race-Pass-2' },
-      ]),
+      subs.setPasswords(
+        ctx,
+        [
+          { cur: c!, password: 'Race-Pass-1' },
+          { cur: isp!, password: 'Race-Pass-2' },
+        ],
+        { change: 'password changed by import', fileName: 'race.xlsx' },
+      ),
     ).rejects.toThrow(/changed at the same time/);
+    // The per-subscriber audit entries are in the same transaction: none were written.
+    expect(await h.db.collection('audit_logs').countDocuments({ 'after.fileName': 'race.xlsx' })).toBe(0);
     expect(await passwordOf(S.c)).toBe('seeded-pw');
     expect(await passwordOf(S.isp)).toBe('seeded-pw');
     expect(await outboxRows(S.c)).toBe(0);
