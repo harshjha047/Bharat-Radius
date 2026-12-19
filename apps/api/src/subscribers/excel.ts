@@ -173,6 +173,7 @@ function text(v: unknown): string {
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(v);
   return String(v).trim();
 }
+export const cellText = text;
 
 export interface RowIssue {
   row: number;

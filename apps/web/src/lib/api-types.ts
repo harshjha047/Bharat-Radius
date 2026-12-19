@@ -17239,6 +17239,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/subscribers/passwords/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change PPPoE passwords from Excel (columns username, pppoe_password; up to 5,000 rows). dryRun=true checks only. Any problem rejects the whole file; responses never contain a password. */
+    post: {
+      parameters: {
+        query?: {
+          dryRun?: 'true' | 'false';
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              status: 'validated' | 'rejected' | 'done';
+              counts: {
+                read: number;
+                valid: number;
+                changed: number;
+              };
+              errors: {
+                row: number;
+                column?: string;
+                message: string;
+              }[];
+              errorsTruncated: boolean;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/users': {
     parameters: {
       query?: never;
@@ -18828,6 +18896,74 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/customers/passwords/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change PPPoE passwords from Excel (columns username, pppoe_password; up to 5,000 rows). dryRun=true checks only. Any problem rejects the whole file; responses never contain a password. (panel POST /subscribers/passwords/import) */
+    post: {
+      parameters: {
+        query?: {
+          dryRun?: 'true' | 'false';
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              status: 'validated' | 'rejected' | 'done';
+              counts: {
+                read: number;
+                valid: number;
+                changed: number;
+              };
+              errors: {
+                row: number;
+                column?: string;
+                message: string;
+              }[];
+              errorsTruncated: boolean;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

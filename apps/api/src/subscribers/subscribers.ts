@@ -36,11 +36,14 @@ import {
   NOT_SELLABLE,
   planSellableIn,
   LIVE_SUBSCRIBER_STATUSES,
+  changePasswords,
+  endPasswordLearning,
+  PasswordChangeConflict,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
-import type { AuthContext } from '../auth/context.js';
+import { actorOf, type AuthContext } from '../auth/context.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import {
@@ -790,10 +793,11 @@ export class SubscribersService {
     if (problem) throw new AppError(400, 'VALIDATION_FAILED', problem);
     if (b.pppoePassword) {
       set.pppoePassword = this.crypto.encrypt(b.pppoePassword, pwAad(id));
-      // A password set by staff ends pending / learned (password learning).
-      if (cur.passwordState) {
-        unset.passwordState = '';
-        unset.learned = '';
+      // A password set by staff ends password learning (the bulk change does the same: endPasswordLearning).
+      const end = endPasswordLearning(cur);
+      if (end) {
+        Object.assign(set, end.set);
+        Object.assign(unset, end.unset);
       }
     }
     if (moving) {
@@ -812,6 +816,30 @@ export class SubscribersService {
       });
     }
     return this.view(ctx, await this.apply(ctx, cur, set, unset));
+  }
+
+  /**
+   * Many PPPoE password changes at once (Excel): the shared writer (changePasswords) does exactly what update()
+   * does for one: same encryption, password learning ended, RADIUS sync, audit without the value, one transaction.
+   */
+  async setPasswords(
+    ctx: AuthContext,
+    items: { cur: SubscriberDoc; password: string }[],
+    audit?: { change: string; fileName: string; ip?: string; requestId?: string; userAgent?: string },
+  ) {
+    if (!ctx.tenantId || !items.length) return;
+    try {
+      await changePasswords(this.mongo.client, this.mongo.db, this.crypto, {
+        tenantId: ctx.tenantId,
+        actor: actorOf(ctx),
+        items,
+        ...(audit ? { audit } : {}),
+      });
+    } catch (e) {
+      if (e instanceof PasswordChangeConflict)
+        throw conflict('Some subscribers were changed at the same time. Nothing was changed; try again.');
+      throw e;
+    }
   }
 
   async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
