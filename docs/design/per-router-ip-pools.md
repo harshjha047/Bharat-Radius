@@ -1,6 +1,8 @@
 # Per-router public and private IP pools (design note)
 
-Status: **for review; nothing built.** Every RouterOS behaviour below that was not run in a lab is marked
+Status: **reviewed; decisions recorded below.** Built in three draft PRs: (a) plan address type, per-router defaults,
+RADIUS resolution, overlap rules; (b) fixed public IPs; (c) Hotspot behind the per-router switch (off) and logging.
+Every RouterOS behaviour below that was not run in a lab is marked
 **UNVERIFIED**; every lab step is **NOT RUN** (no lab host given). Addresses in examples are documentation
 ranges (RFC 5737 `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) and CGNAT `100.64.0.0/10`.
 
@@ -46,12 +48,12 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   `nas_pools (nas_id, tag, name)`, one row per default; `plans.addr_type`; `subscribers.fixed_nas_id`.
 - `radius_check` (it already owns reject reasons) resolves before Accept, from `p_nas` = the packet's NAS row:
   - type private/public dynamic, row found → nothing to reject; `radius_reply` sends `Framed-Pool`.
-  - **no default pool of that tag on the router → Access-Reject**, `Reply-Message` and logged reason
-    `No private address pool on this router` / `No public address pool on this router`
-    (auth log shows it like every other reason). Recommended over silently falling back to the PPP profile pool,
-    which would hand a public-plan customer a private address. (Open question 1.)
+  - **no default pool on the router** (decision 1):
+    - `private_dynamic` → Accept with **no** `Framed-Pool`; the router's own PPP profile pool decides, as today;
+    - `public_dynamic` → **Access-Reject**, reason `No public address pool on this router` (auth log shows it like
+      every other reason), so a public-plan customer never gets a private address.
   - `public_fixed` with no assigned address → reject `No fixed IP assigned`; assigned on another router →
-    reject `Fixed IP belongs to router <name>` (a public block is routed to one router). (Open question 2.)
+    reject `Fixed IP belongs to router <name>` (decision 2; a public block is routed to one router).
 - `radius_reply` uses the same lookup (one join on `nas_pools` by `nasname`), so check and reply cannot disagree
   except across a sync between the two queries, where the worst case is Accept without a pool (router default).
 
@@ -60,7 +62,7 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
 - Fixed addresses come only from pools with `use: 'fixed'`, `tag: 'public'`. Those pools are **never pushed** to
   RouterOS `/ip pool` (a fixed address needs a route, not a pool), so no fixed address can appear in a dynamic
   range pushed to the router. An ISP that wants to split one block makes two non-overlapping pools (one dynamic,
-  one fixed); overlap is refused (section 5). (Open question 3: carve fixed addresses out of a dynamic pool instead.)
+  one fixed); overlap is refused (section 5). Fixed addresses come **only** from fixed pools (decision 3).
 - Assignment is stored on the subscriber, reusing what exists: `network.staticIp` (the address; the existing unique
   index is the concurrency guard, unique per ISP) plus new `network.fixedPoolId` and `network.fixedNasId`.
 - **Next free:** walk the pool from the first usable address, skip addresses already in
@@ -80,8 +82,10 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
 - What RouterOS does with them (**UNVERIFIED** for v6 and v7, from memory of MikroTik docs): a Hotspot client
   keeps its **DHCP** address; RouterOS maps it by **one-to-one NAT** to the RADIUS `Framed-IP-Address`, or to an
   address taken from the `Framed-Pool` pool (same role as the Hotspot server profile's `address-pool`). The DHCP
-  lease is not changed. If this holds, public addresses on Hotspot work through NAT, and the NAT logs
-  (compliance) must record the public address, not the DHCP one.
+  lease is not changed. If this holds, public addresses on Hotspot work through NAT.
+- **Logging (decision 7):** a Hotspot session record keeps **both** addresses: the DHCP (client) address and the
+  assigned (NAT) address. Both appear in the session export and are searchable in the NAT lookup.
+- The switch stays **off** everywhere until the lab run below has passed.
 - **Lab test plan (NOT RUN; needs a lab host from you)**, on one RouterOS 6.49.x and one 7.x CHR:
   1. Hotspot on a bridge with a DHCP server (`10.10.0.0/24`), RADIUS on, flag on for that router.
   2. User A on a `public_dynamic` plan, router default public pool `203.0.113.32/28`; user B `public_fixed`
@@ -93,10 +97,10 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
 
 ## 5. Validation
 
-- **Overlap refused ISP-wide** (all routers, both tags), not only per router: `assertFree` queries by
-  `tenantId`. Existing overlaps across routers are listed after the migration and block edits to those pools until
-  fixed; nothing is deleted. (Open question 4: private pools reused on every router behind their own NAT are
-  common; allow overlap for `private`?)
+- **Overlap (decision 4):** a **public** pool may not overlap any public pool on any router of the ISP; a
+  **private** pool may not overlap a pool on the **same** router (private blocks may be reused behind each
+  router's NAT). A public pool also may not overlap a private pool on the same router. Existing public overlaps
+  across routers are not changed; editing one of those pools is refused until the overlap is fixed.
 - **Pool present on the router:** when a pool is made default, or a legacy plan saves an `ipPool`, the API reads
   `/ip/pool/print ?name=` on every reachable router with API access (existing `RouterLiveService`). Missing on a
   reachable router → 409 naming the routers; unreachable / manual routers → saved, with the warning
@@ -117,8 +121,11 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   `POST /subscribers/{id}/fixed-ip` (`{ nasId, address? }`, next free when no address) and
   `DELETE /subscribers/{id}/fixed-ip`; `GET /nas/{id}/fixed-ips/free?limit=`; NAS `hotspotAddressing`.
   `pnpm --filter @isp/web gen:api`. Plans Excel import/export gets an `address_type` column (legacy `ip_pool` kept).
+- **Permissions (decision 6):** ISP staff and resellers on their own routers. Setting a default pool (and the
+  Reconnect button) needs `nas.write`; assigning or releasing a fixed IP needs `subscribers.write`. Both are
+  scope-checked (the router / subscriber must be in the caller's reseller tree) and audited.
 - **Reseller API mirror:** the new subscriber and pool endpoints added to `MIRRORS` (`reseller-mirror.ts`), same
-  ownership checks as the panel; `hotspotAddressing` stays ISP-only.
+  permission and scope checks as the panel; `hotspotAddressing` stays ISP-only.
 - **Panel:** router page pools table: Default star per tag, Use (dynamic/fixed), usage bar (amber ≥ 90%), Hotspot
   addressing switch. Plan form: Address type select (private / public / public fixed / pool by name).
   Subscriber page: Fixed IP card (router, Next free or choose, Release). Routers list: badge when a router has
@@ -129,7 +136,7 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
     (same worker path as today's plan edit; rate-only edits stay CoA);
   - fixed IP assigned, changed or released → Disconnect that subscriber;
   - router default pool changed → **no automatic kick**; new logins use the new pool; the panel offers
-    "Reconnect N users on this router" (open question 5).
+    "Reconnect N users on this router" button (decision 5).
 - **Tests:**
   - SQL e2e (`radius/tests/e2e.sh`): private/public dynamic picks the login router's default (two NAS, two pools);
     no default → reject with the reason; legacy plan unchanged; public_fixed on its router → `Framed-IP-Address`,
@@ -141,14 +148,17 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   - Unit: usage threshold, address walk (`allIps` on/off, /31, /32).
   - Lab: section 4 plan, plus PPPoE on v6/v7 with `Framed-Pool` from a non-default pool. **NOT RUN.**
 
-## Open questions
+## Decisions (review of 2026-12-20)
 
-1. No default pool on the login router: reject (recommended) or fall back to the router's PPP profile pool for
-   `private_dynamic` only?
-2. A `public_fixed` customer logging in through another router: reject (recommended), or send the address anyway?
-3. Fixed addresses from dedicated fixed pools (recommended), or carved out of a dynamic pool's pushed ranges
-   (the router's range list then fragments with every assignment; RouterOS limit on ranges is UNVERIFIED)?
-4. ISP-wide overlap: for both tags, or public only (private blocks reused behind each router's NAT)?
-5. Router default changed: reconnect affected users automatically, or only on request (recommended)?
-6. Who may set defaults and assign fixed IPs: ISP staff only, or resellers on their own routers too?
-7. Hotspot one-to-one NAT and compliance: should NAT logs store both the DHCP and the public address?
+1. No default pool on the router: `private_dynamic` → no `Framed-Pool` (router's PPP profile pool, as today);
+   `public_dynamic` → reject `No public address pool on this router`.
+2. Fixed-IP subscriber through another router → reject with a clear reason.
+3. Fixed addresses only from dedicated fixed pools.
+4. Overlap: public pools refused across the whole ISP; private pools refused only within the same router.
+5. Router default change: reconnect only through the Reconnect button.
+6. ISP staff and resellers on their own routers; defaults need `nas.write`, fixed IPs `subscribers.write`;
+   scope-checked, audited, mirrored in the reseller API.
+7. Hotspot: session records keep both the DHCP and the assigned address; both in the session export and NAT lookup.
+
+Plans that name a pool (`ipPool`, no type) must reply exactly as today; a test pins it. Hotspot addressing and the
+CoA address-change behaviour stay **UNVERIFIED**, and the Hotspot switch stays off, until a lab run.
