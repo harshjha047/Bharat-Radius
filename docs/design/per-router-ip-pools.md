@@ -44,8 +44,9 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   `default: true` per (`tenantId`, `nasId`, `tag`), enforced by a partial unique index; setting a new default clears
   the old one in one transaction. More pools per tag are allowed (legacy `ipPool` plans can still name them).
   Only `active`, `provisioning`, `use: dynamic` pools can be default.
-- PostgreSQL gets the resolved defaults, synced by the RADIUS sync worker through the outbox (new kind `ip_pool`):
-  `nas_pools (nas_id, tag, name)`, one row per default; `plans.addr_type`; `subscribers.fixed_nas_id`.
+- PostgreSQL gets the resolved defaults as two columns on the router's row, `nas.private_pool` / `nas.public_pool`,
+  written by the existing router sync (a default change queues the router); `plans.addr_type`;
+  `subscribers.fixed_nas_id` (part b). (Built this way instead of a separate `nas_pools` table: no new outbox kind.)
 - `radius_check` (it already owns reject reasons) resolves before Accept, from `p_nas` = the packet's NAS row:
   - type private/public dynamic, row found → nothing to reject; `radius_reply` sends `Framed-Pool`.
   - **no default pool on the router** (decision 1):
@@ -54,7 +55,7 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
       every other reason), so a public-plan customer never gets a private address.
   - `public_fixed` with no assigned address → reject `No fixed IP assigned`; assigned on another router →
     reject `Fixed IP belongs to router <name>` (decision 2; a public block is routed to one router).
-- `radius_reply` uses the same lookup (one join on `nas_pools` by `nasname`), so check and reply cannot disagree
+- `radius_reply` uses the same lookup (the `nas` row it already joins by `nasname`), so check and reply cannot disagree
   except across a sync between the two queries, where the worst case is Accept without a pool (router default).
 
 ## 3. public_fixed: IPAM in the panel
@@ -115,8 +116,9 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   `{tenantId, nasId, tag}` where `default: true`; `plans.addressType` enum; `subscribers.network.fixedPoolId/fixedNasId`;
   outbox kind `ip_pool`. Marks a pool default only where it is the **only** active provisioning pool of its tag on
   its router; otherwise none (the panel asks). No plan gets a type.
-- **PostgreSQL `013_ip_addressing.sql`:** `nas_pools`, `plans.addr_type`, `subscribers.fixed_nas_id`,
-  `nas.hotspot_addressing`; grants (FreeRADIUS role SELECT on `nas_pools`). `radius_check` / `radius_reply` updated.
+- **PostgreSQL `013_ip_address_types.sql`:** `nas.private_pool` / `nas.public_pool`, `plans.addr_type` (part a);
+  `subscribers.fixed_nas_id`, `nas.hotspot_addressing` in later parts. No new grants (existing tables).
+  `radius_check` / `radius_reply` updated.
 - **API / OpenAPI:** plan create/update/view `addressType`; pool create/update/view `default`, `use`, usage %;
   `POST /subscribers/{id}/fixed-ip` (`{ nasId, address? }`, next free when no address) and
   `DELETE /subscribers/{id}/fixed-ip`; `GET /nas/{id}/fixed-ips/free?limit=`; NAS `hotspotAddressing`.
@@ -144,7 +146,7 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
   - Mongo integration: one default per tag (index + concurrent set); next-free under 20 parallel assigns gives 20
     distinct addresses; chosen duplicate → 409; release on plan change / delete / move; fixed pool never in the
     push script; ISP-wide overlap refused; migration 036 after 035 (defaults only where unambiguous).
-  - Worker: `nas_pools` sync on default change; Disconnect sent on type change, CoA only on rate change.
+  - Worker: router row's default pool columns synced on default change; Disconnect sent on type change, CoA only on rate change.
   - Unit: usage threshold, address walk (`allIps` on/off, /31, /32).
   - Lab: section 4 plan, plus PPPoE on v6/v7 with `Framed-Pool` from a non-default pool. **NOT RUN.**
 
