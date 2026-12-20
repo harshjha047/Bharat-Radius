@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ObjectId, type Db } from 'mongodb';
 import type pg from 'pg';
 import type { Logger } from 'pino';
-import type { CoaLogDoc, CoaReason, NasDeviceDoc, OutboxDoc } from '@isp/db-mongo';
+import type { CoaLogDoc, NasDeviceDoc, OutboxDoc } from '@isp/db-mongo';
 import type { CoaResult, RadiusCoaClient } from '@isp/radius-client';
 
 interface Session {
@@ -233,15 +233,30 @@ export class CoaSender {
   }
 
   /** New plan speed for everyone on the plan who is online now. */
-  async forPlan(tenantId: ObjectId, planExt: string, reason: CoaReason): Promise<number> {
+  /** Plan edit: new speeds by CoA (update); a new address type by Disconnect (an address cannot change by CoA). */
+  async forPlan(tenantId: ObjectId, planExt: string, coa: CoaAction): Promise<number> {
     const { rows } = await this.pool.query<Session>(
       `${SESSION_SQL} AND s.plan_id = (SELECT id FROM plans WHERE external_id = $1)`,
       [planExt],
     );
+    return this.all(tenantId, rows, coa);
+  }
+
+  /** Disconnects sessions on one router whose plan takes the router's default pool (address type set). */
+  async forNasPools(tenantId: ObjectId, nasExt: string): Promise<number> {
+    const { rows } = await this.pool.query<Session>(
+      `${SESSION_SQL} AND n.external_id = $1
+         AND s.plan_id IN (SELECT id FROM plans WHERE addr_type IS NOT NULL)`,
+      [nasExt],
+    );
+    return this.all(tenantId, rows, { action: 'disconnect', reason: 'network' });
+  }
+
+  private async all(tenantId: ObjectId, rows: Session[], coa: CoaAction): Promise<number> {
     await Promise.all(
       rows
         .filter((s) => s.subscriber_ext)
-        .map((s) => this.one(s, tenantId, new ObjectId(s.subscriber_ext!), { action: 'update', reason })),
+        .map((s) => this.one(s, tenantId, new ObjectId(s.subscriber_ext!), coa)),
     );
     return rows.length;
   }

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { ObjectId, type Filter } from 'mongodb';
+import { ObjectId, type ClientSession, type Filter } from 'mongodb';
 import { z } from 'zod';
 import type { IpPoolDoc, MongoHandle, NasDeviceDoc } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
@@ -12,6 +12,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { isPrivate, overlaps, subnet, type Subnet } from './ipv4.js';
 import { NasService } from './nas.js';
+import { Outbox } from '../sync/outbox.js';
 import { RouterLiveService } from './router-live.js';
 import { rosString } from './routeros/setup-script.js';
 
@@ -32,6 +33,8 @@ const poolFields = {
   status: z.enum(['active', 'inactive']),
   provisioning: z.boolean(),
   allIps: z.boolean(),
+  /** The router's default pool for its tag (plans with an address type take it). */
+  default: z.boolean(),
   remark: z.string().trim().max(300),
 };
 const createBody = z.object({
@@ -40,6 +43,7 @@ const createBody = z.object({
   status: poolFields.status.default('active'),
   provisioning: poolFields.provisioning.default(true),
   allIps: poolFields.allIps.default(false),
+  default: poolFields.default.default(false),
   remark: poolFields.remark.optional(),
 });
 const updateBody = z
@@ -51,6 +55,7 @@ const updateBody = z
     status: poolFields.status.optional(),
     provisioning: poolFields.provisioning.optional(),
     allIps: poolFields.allIps.optional(),
+    default: poolFields.default.optional(),
     remark: poolFields.remark.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
@@ -70,6 +75,7 @@ const poolView = z.object({
   tag: z.enum(['private', 'public']),
   status: z.enum(['active', 'inactive']),
   provisioning: z.boolean(),
+  default: z.boolean(),
   remark: z.string().nullable(),
   /** Live sessions on this router holding an address in the pool (null: RADIUS database not reachable). */
   inUse: z.number().nullable(),
@@ -108,6 +114,7 @@ const toView = (p: IpPoolDoc, inUse: number | null): z.output<typeof poolView> =
     tag: p.tag,
     status: p.status,
     provisioning: p.provisioning,
+    default: p.default ?? false,
     remark: p.remark ?? null,
     inUse,
     sync: p.sync
@@ -137,6 +144,7 @@ export class IpPoolsService {
     @Inject(NasService) private readonly nas: NasService,
     @Inject(RouterLiveService) private readonly live: RouterLiveService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(Outbox) private readonly outbox: Outbox,
   ) {}
 
   private col() {
@@ -163,7 +171,18 @@ export class IpPoolsService {
     return null;
   }
 
-  private async assertFree(n: NasDeviceDoc, name: string, cidr: string, except?: ObjectId) {
+  /**
+   * Name unique on the router; no overlap with any pool on the same router; a public pool also overlaps no public
+   * pool on another router of the ISP (a public block is routed to one place). Private blocks may repeat across
+   * routers (each router NATs its own).
+   */
+  private async assertFree(
+    n: NasDeviceDoc,
+    name: string,
+    cidr: string,
+    tag: IpPoolDoc['tag'],
+    except?: ObjectId,
+  ) {
     const others = await this.col()
       .find({ tenantId: n.tenantId, nasId: n._id, ...(except ? { _id: { $ne: except } } : {}) })
       .project<Pick<IpPoolDoc, 'name' | 'cidr'>>({ name: 1, cidr: 1 })
@@ -175,6 +194,60 @@ export class IpPoolsService {
       throw issue('name', 'This router already has a pool with that name');
     const clash = others.find((o) => overlaps(o.cidr, cidr));
     if (clash) throw issue('cidr', `Overlaps pool ${clash.name} (${clash.cidr})`);
+    if (tag !== 'public') return;
+    const publicPools = await this.col()
+      .find({ tenantId: n.tenantId, nasId: { $ne: n._id }, tag: 'public' })
+      .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'nasId'>>({ name: 1, cidr: 1, nasId: 1 })
+      .toArray();
+    const far = publicPools.find((o) => overlaps(o.cidr, cidr));
+    if (far) {
+      const router = await this.mongo.db
+        .collection<NasDeviceDoc>('nas_devices')
+        .findOne({ _id: far.nasId }, { projection: { name: 1 } });
+      throw issue(
+        'cidr',
+        `Overlaps public pool ${far.name} (${far.cidr}) on router ${router?.name ?? 'another router'}`,
+      );
+    }
+  }
+
+  private static assertDefaultUsable(p: Pick<IpPoolDoc, 'default' | 'status' | 'provisioning'>) {
+    if (p.default && (p.status !== 'active' || !p.provisioning)) {
+      const message = 'A default pool must be active and offered to plans';
+      throw new AppError(400, 'VALIDATION_FAILED', message, {
+        issues: [{ in: 'body', path: 'default', message }],
+      });
+    }
+  }
+
+  /**
+   * Writes the pool; when it is (or was) a default, clears the old default of its tag on the router and queues the
+   * router's RADIUS row (it carries the default names), all in one transaction.
+   */
+  private async save(
+    write: (session: ClientSession) => Promise<IpPoolDoc | null>,
+    p: Pick<IpPoolDoc, '_id' | 'tenantId' | 'nasId' | 'tag'> & { default?: boolean },
+    affectsDefault: boolean,
+  ): Promise<IpPoolDoc | null> {
+    try {
+      return await this.outbox.tx(async (session) => {
+        if (p.default)
+          await this.col().updateMany(
+            { tenantId: p.tenantId, nasId: p.nasId, tag: p.tag, default: true, _id: { $ne: p._id } },
+            { $unset: { default: '' } },
+            { session },
+          );
+        const out = await write(session);
+        if (affectsDefault) await this.outbox.enqueue(session, p.tenantId, 'nas', p.nasId);
+        return out;
+      });
+    } catch (e) {
+      if ((e as { code?: number }).code === 11000)
+        throw conflict(
+          'This router already has a pool with that name, or its default changed at the same time',
+        );
+      throw e;
+    }
   }
 
   async list(ctx: AuthContext, nasId: ObjectId): Promise<z.output<typeof listView>> {
@@ -204,7 +277,8 @@ export class IpPoolsService {
   async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const s = IpPoolsService.subnetOf(b.cidr, b.netmask, b.allIps);
-    await this.assertFree(n, b.name, s.cidr);
+    const tag = b.tag ?? (isPrivate(s.cidr) ? 'private' : 'public');
+    await this.assertFree(n, b.name, s.cidr, tag);
     const now = new Date();
     const actor = ctx.userId.toHexString();
     const doc: IpPoolDoc = {
@@ -214,22 +288,25 @@ export class IpPoolsService {
       name: b.name,
       cidr: s.cidr,
       allIps: b.allIps,
-      tag: b.tag ?? (isPrivate(s.cidr) ? 'private' : 'public'),
+      tag,
       status: b.status,
       provisioning: b.provisioning,
+      ...(b.default ? { default: true } : {}),
       ...(b.remark ? { remark: b.remark } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actor,
       updatedBy: actor,
     };
-    try {
-      await this.col().insertOne(doc);
-    } catch (e) {
-      if ((e as { code?: number }).code === 11000)
-        throw conflict('This router already has a pool with that name');
-      throw e;
-    }
+    IpPoolsService.assertDefaultUsable(doc);
+    await this.save(
+      async (session) => {
+        await this.col().insertOne(doc, { session });
+        return doc;
+      },
+      doc,
+      !!doc.default,
+    );
     noteChange({ after: { nas: n.name, ...doc }, entityId: doc._id });
     const synced = doc.status === 'active' ? await this.push(n, doc) : doc;
     return toView(synced, null);
@@ -250,7 +327,9 @@ export class IpPoolsService {
     const allIps = b.allIps ?? cur.allIps;
     const s = IpPoolsService.subnetOf(b.cidr ?? cur.cidr, b.cidr ? b.netmask : undefined, allIps);
     const name = b.name ?? cur.name;
-    if (name !== cur.name || s.cidr !== cur.cidr) await this.assertFree(n, name, s.cidr, cur._id);
+    const tag = b.tag ?? cur.tag;
+    if (name !== cur.name || s.cidr !== cur.cidr || tag !== cur.tag)
+      await this.assertFree(n, name, s.cidr, tag, cur._id);
     const set: Partial<IpPoolDoc> = {
       name,
       cidr: s.cidr,
@@ -264,10 +343,25 @@ export class IpPoolsService {
     const unset: Record<string, ''> = {};
     if (b.remark === null || b.remark === '') unset.remark = '';
     else if (b.remark !== undefined) set.remark = b.remark;
-    const after = await this.col().findOneAndUpdate(
-      { _id: cur._id },
-      { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
-      { returnDocument: 'after' },
+    if (b.default === true) set.default = true;
+    else if (b.default === false) unset.default = '';
+    const isDefault = b.default ?? cur.default ?? false;
+    IpPoolsService.assertDefaultUsable({
+      default: isDefault,
+      status: b.status ?? cur.status,
+      provisioning: b.provisioning ?? cur.provisioning,
+    });
+    const affectsDefault =
+      isDefault !== (cur.default ?? false) || (isDefault && (name !== cur.name || tag !== cur.tag));
+    const after = await this.save(
+      (session) =>
+        this.col().findOneAndUpdate(
+          { _id: cur._id },
+          { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) },
+          { returnDocument: 'after', session },
+        ),
+      { ...cur, tag, default: isDefault },
+      affectsDefault,
     );
     if (!after) throw notFound('IP pool');
     noteChange({ before: cur, after, entityId: cur._id });
@@ -279,7 +373,14 @@ export class IpPoolsService {
 
   async remove(ctx: AuthContext, poolId: ObjectId) {
     const { n, cur } = await this.load(ctx, poolId);
-    await this.col().deleteOne({ _id: cur._id });
+    await this.save(
+      async (session) => {
+        await this.col().deleteOne({ _id: cur._id }, { session });
+        return null;
+      },
+      { ...cur, default: false },
+      !!cur.default,
+    );
     noteChange({ before: cur, entityId: cur._id });
     // Only pools this panel created (by comment) are removed on the router; a failure leaves it there.
     if (!IpPoolsService.pushProblem(n))
@@ -290,6 +391,19 @@ export class IpPoolsService {
             if (x['.id']) await this.live.command(n, ['/ip/pool/remove', `=.id=${x['.id']}`]);
         })
         .catch(() => undefined);
+    return { ok: true as const };
+  }
+
+  /**
+   * Reconnect button (a default changed): users online through this router whose plan takes the router's default
+   * pool are disconnected, so their next login gets the current default. Never automatic.
+   */
+  async reconnect(ctx: AuthContext, nasId: ObjectId) {
+    const n = await this.nas.doc(ctx, nasId, 'manage');
+    await this.outbox.tx((session) =>
+      this.outbox.enqueue(session, n.tenantId, 'nas', n._id, { action: 'disconnect', reason: 'network' }),
+    );
+    noteChange({ after: { nas: n.name, change: 'reconnect users on default pools' }, entityId: n._id });
     return { ok: true as const };
   }
 
@@ -449,6 +563,20 @@ export class IpPoolsController {
   })
   sync(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.pools.syncAll(ctx, p.id);
+  }
+
+  @Post('nas/:id/pools/reconnect')
+  @Endpoint({
+    summary:
+      'Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default)',
+    tags: ['nas'],
+    audit: 'pool.reconnect',
+    permission: 'nas.write',
+    params: idParams,
+    response: okResponse,
+  })
+  reconnect(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.pools.reconnect(ctx, p.id);
   }
 
   @Get('nas/:id/pools/script')

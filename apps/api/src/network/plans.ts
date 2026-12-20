@@ -2,7 +2,14 @@ import { Body, Controller, Get, Inject, Injectable, Param, Patch, Post, Query } 
 import { ObjectId, type Filter } from 'mongodb';
 import { z } from 'zod';
 import { burstProblem, mikrotikRateLimit } from '@isp/shared';
-import { assignedPlanIds, ScopedDb, type MongoHandle, type PlanDoc, type ResellerDoc } from '@isp/db-mongo';
+import {
+  assignedPlanIds,
+  PLAN_ADDRESS_TYPES,
+  ScopedDb,
+  type MongoHandle,
+  type PlanDoc,
+  type ResellerDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -42,6 +49,12 @@ const attribute = z.object({
   op: z.enum([':=', '=', '+=']).default(':='),
   value: z.string().min(1).max(253),
 });
+const bothAddressing = () => {
+  const message = 'Pick an address type or an IP pool name, not both';
+  return new AppError(400, 'VALIDATION_FAILED', message, {
+    issues: [{ in: 'body', path: 'addressType', message }],
+  });
+};
 const fields = {
   name: z.string().trim().min(1).max(64),
   description: z.string().trim().max(500),
@@ -51,6 +64,8 @@ const fields = {
   fupCycle: z.enum(['billing_cycle', 'calendar_month']),
   validityDays: z.number().int().min(1).max(3660),
   ipPool: z.string().regex(/^[\w.-]{1,64}$/, 'must be 1–64 letters, digits, . _ -'),
+  /** Address from the login router's default pool of this kind; replaces ipPool (never both). */
+  addressType: z.enum(PLAN_ADDRESS_TYPES),
   simUse: z.number().int().min(1).max(10),
   billingTypes: z
     .array(z.enum(['prepaid', 'postpaid']))
@@ -70,6 +85,7 @@ export const createBody = speeds.extend({
   fupCycle: fields.fupCycle.optional(),
   validityDays: fields.validityDays.default(30),
   ipPool: fields.ipPool.optional(),
+  addressType: fields.addressType.optional(),
   simUse: fields.simUse.default(1),
   billingTypes: fields.billingTypes.default(['prepaid']),
   pricePaise: fields.pricePaise,
@@ -90,6 +106,7 @@ export const updateBody = z
     fupCycle: fields.fupCycle.nullable().optional(),
     validityDays: fields.validityDays.optional(),
     ipPool: fields.ipPool.nullable().optional(),
+    addressType: fields.addressType.nullable().optional(),
     simUse: fields.simUse.optional(),
     billingTypes: fields.billingTypes.optional(),
     pricePaise: fields.pricePaise.optional(),
@@ -121,6 +138,7 @@ export const planView = z.object({
   fupCycle: fields.fupCycle.nullable(),
   validityDays: z.number(),
   ipPool: z.string().nullable(),
+  addressType: z.enum(PLAN_ADDRESS_TYPES).nullable(),
   simUse: z.number(),
   billingTypes: z.array(z.enum(['prepaid', 'postpaid'])),
   pricePaise: z.number(),
@@ -150,6 +168,7 @@ const toView = (p: PlanDoc, owners: Map<string, OwnerRef> = new Map()): z.output
   fupCycle: p.fupCycle ?? null,
   validityDays: p.validityDays,
   ipPool: p.ipPool ?? null,
+  addressType: p.addressType ?? null,
   simUse: p.simUse,
   billingTypes: p.billingTypes,
   pricePaise: p.pricePaise,
@@ -253,6 +272,7 @@ export class PlansService {
   async create(ctx: AuthContext, b: z.output<typeof createBody>) {
     if (!ctx.tenantId)
       throw new AppError(400, 'VALIDATION_FAILED', 'Plans belong to an ISP; sign in as its staff');
+    if (b.addressType && b.ipPool) throw bothAddressing();
     const now = new Date();
     const actor = ctx.userId.toHexString();
     const doc: PlanDoc = {
@@ -270,6 +290,7 @@ export class PlansService {
       ...derive(b),
       validityDays: b.validityDays,
       ...(b.ipPool ? { ipPool: b.ipPool } : {}),
+      ...(b.addressType ? { addressType: b.addressType } : {}),
       simUse: b.simUse,
       billingTypes: [...new Set(b.billingTypes)],
       pricePaise: b.pricePaise,
@@ -316,6 +337,10 @@ export class PlansService {
       else if (v !== undefined) set[k] = k === 'billingTypes' ? [...new Set(v as string[])] : v;
     }
     if (!derived.fupRate) unset.fupRate = '';
+    // A plan takes either an address type or a pool name: setting one clears the other.
+    if (b.addressType && b.ipPool) throw bothAddressing();
+    if (b.addressType) unset.ipPool = '';
+    if (b.ipPool) unset.addressType = '';
     if (b.fup === null) unset.fupCycle = '';
     else if (b.fup && !cur.fupCycle && !b.fupCycle) set.fupCycle = 'billing_cycle';
 
@@ -327,14 +352,20 @@ export class PlansService {
       );
       if (!u) throw notFound('Plan');
       noteChange({ before: cur, after: u, entityId: id });
-      // New speeds reach users already online by CoA (worker sends the rate RADIUS would now reply with).
+      // New speeds reach users already online by CoA (worker sends the rate RADIUS would now reply with). A new
+      // address type needs a new address, which MikroTik cannot change by CoA: those users are disconnected.
       const speedChanged = u.rateLimit !== cur.rateLimit || u.fupRate !== cur.fupRate;
+      const typeChanged = (u.addressType ?? null) !== (cur.addressType ?? null);
       await this.outbox.enqueue(
         session,
         u.tenantId,
         'plan',
         id,
-        speedChanged ? { action: 'update', reason: 'plan_change' } : undefined,
+        typeChanged
+          ? { action: 'disconnect', reason: 'plan_change' }
+          : speedChanged
+            ? { action: 'update', reason: 'plan_change' }
+            : undefined,
       );
       return u;
     });

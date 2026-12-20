@@ -3201,6 +3201,7 @@ export interface paths {
                 fupCycle: ('billing_cycle' | 'calendar_month') | null;
                 validityDays: number;
                 ipPool: string | null;
+                addressType: ('private_dynamic' | 'public_dynamic') | null;
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
@@ -3271,6 +3272,8 @@ export interface paths {
             /** @default 30 */
             validityDays?: number;
             ipPool?: string;
+            /** @enum {string} */
+            addressType?: 'private_dynamic' | 'public_dynamic';
             /** @default 1 */
             simUse?: number;
             /**
@@ -3332,6 +3335,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -3426,6 +3430,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -3498,6 +3503,7 @@ export interface paths {
             fupCycle?: ('billing_cycle' | 'calendar_month') | null;
             validityDays?: number;
             ipPool?: string | null;
+            addressType?: ('private_dynamic' | 'public_dynamic') | null;
             simUse?: number;
             billingTypes?: ('prepaid' | 'postpaid')[];
             pricePaise?: number;
@@ -3552,6 +3558,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -8667,6 +8674,7 @@ export interface paths {
                 fupCycle: ('billing_cycle' | 'calendar_month') | null;
                 validityDays: number;
                 ipPool: string | null;
+                addressType: ('private_dynamic' | 'public_dynamic') | null;
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
@@ -8737,6 +8745,8 @@ export interface paths {
             /** @default 30 */
             validityDays?: number;
             ipPool?: string;
+            /** @enum {string} */
+            addressType?: 'private_dynamic' | 'public_dynamic';
             /** @default 1 */
             simUse?: number;
             /**
@@ -8798,6 +8808,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -13633,6 +13644,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'inactive';
                 provisioning: boolean;
+                default: boolean;
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -13694,6 +13706,8 @@ export interface paths {
             provisioning?: boolean;
             /** @default false */
             allIps?: boolean;
+            /** @default false */
+            default?: boolean;
             remark?: string;
           };
         };
@@ -13722,6 +13736,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive';
               provisioning: boolean;
+              default: boolean;
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -13834,6 +13849,7 @@ export interface paths {
             status?: 'active' | 'inactive';
             provisioning?: boolean;
             allIps?: boolean;
+            default?: boolean;
             remark?: string | null;
           };
         };
@@ -13862,6 +13878,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive';
               provisioning: boolean;
+              default: boolean;
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -13939,6 +13956,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'inactive';
                 provisioning: boolean;
+                default: boolean;
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -13951,6 +13969,63 @@ export interface paths {
               }[];
               canPush: boolean;
               pushProblem: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/pools/reconnect': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
             };
           };
         };
@@ -21995,6 +22070,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -22067,6 +22143,7 @@ export interface paths {
             fupCycle?: ('billing_cycle' | 'calendar_month') | null;
             validityDays?: number;
             ipPool?: string | null;
+            addressType?: ('private_dynamic' | 'public_dynamic') | null;
             simUse?: number;
             billingTypes?: ('prepaid' | 'postpaid')[];
             pricePaise?: number;
@@ -22121,6 +22198,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -24377,6 +24455,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'inactive';
                 provisioning: boolean;
+                default: boolean;
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -24438,6 +24517,8 @@ export interface paths {
             provisioning?: boolean;
             /** @default false */
             allIps?: boolean;
+            /** @default false */
+            default?: boolean;
             remark?: string;
           };
         };
@@ -24466,6 +24547,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive';
               provisioning: boolean;
+              default: boolean;
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -24599,6 +24681,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'active' | 'inactive';
                 provisioning: boolean;
+                default: boolean;
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -24611,6 +24694,63 @@ export interface paths {
               }[];
               canPush: boolean;
               pushProblem: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/nas/{id}/pools/reconnect': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default) (panel POST /nas/:id/pools/reconnect) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @constant */
+              ok: true;
             };
           };
         };
@@ -24771,6 +24911,7 @@ export interface paths {
             status?: 'active' | 'inactive';
             provisioning?: boolean;
             allIps?: boolean;
+            default?: boolean;
             remark?: string | null;
           };
         };
@@ -24799,6 +24940,7 @@ export interface paths {
               /** @enum {string} */
               status: 'active' | 'inactive';
               provisioning: boolean;
+              default: boolean;
               remark: string | null;
               inUse: number | null;
               sync: {

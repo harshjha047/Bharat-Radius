@@ -39,6 +39,7 @@ const schema = z
       .regex(/^[1-9]\d{0,4}$/, 'A whole number from 1'),
     validityUnit: z.enum(['days', 'weeks', 'months', 'years']),
     ipPool: z.string().regex(/^([\w.-]{1,64})?$/, 'Letters, digits, . _ -'),
+    addressType: z.enum(['', 'private_dynamic', 'public_dynamic']),
     simUse: z.string().regex(/^([1-9]|10)$/, '1–10'),
     prepaid: z.boolean(),
     postpaid: z.boolean(),
@@ -56,6 +57,10 @@ const schema = z
     message: 'A data cap needs an FUP speed',
   })
   .refine((v) => v.prepaid || v.postpaid, { path: ['prepaid'], message: 'Pick at least one' })
+  .refine((v) => !(v.addressType && v.ipPool), {
+    path: ['ipPool'],
+    message: 'Leave empty when an address type is picked',
+  })
   .refine(
     (v) => {
       const d = toDays(Number(v.validity), v.validityUnit);
@@ -92,6 +97,7 @@ function defaults(p?: Plan): Values {
     validity: String(validity.value),
     validityUnit: validity.unit,
     ipPool: p?.ipPool ?? '',
+    addressType: p?.addressType ?? '',
     simUse: String(p?.simUse ?? 1),
     prepaid: p ? p.billingTypes.includes('prepaid') : true,
     postpaid: p ? p.billingTypes.includes('postpaid') : false,
@@ -126,6 +132,7 @@ function toBody(v: Values, editing: boolean): Record<string, unknown> {
       fupCycle: v.fupCycle || nul,
       validityDays: toDays(Number(v.validity), v.validityUnit),
       ipPool: v.ipPool || nul,
+      addressType: v.addressType || nul,
       simUse: Number(v.simUse),
       billingTypes: [...(v.prepaid ? ['prepaid'] : []), ...(v.postpaid ? ['postpaid'] : [])],
       pricePaise: Math.round(Number(v.price) * 100),
@@ -317,10 +324,22 @@ export function PlanForm({
             <Input id="p-sac" inputMode="numeric" {...register('hsnSac')} />
           </Field>
           <Field
+            label="Address type"
+            htmlFor="p-addr"
+            error={err('addressType')}
+            hint="Private or public: each router hands out its own default pool of that kind (Routers → router → IP pools)."
+          >
+            <Select id="p-addr" {...register('addressType')}>
+              <option value="">By IP pool name (below)</option>
+              <option value="private_dynamic">Private, from the router’s default private pool</option>
+              <option value="public_dynamic">Public, from the router’s default public pool</option>
+            </Select>
+          </Field>
+          <Field
             label="IP pool"
             htmlFor="p-pool"
             error={err('ipPool')}
-            hint="Pick one of your routers’ IP pools (Routers → router → IP pools); empty = router default."
+            hint="Only without an address type: one pool name on every router; empty = router default."
           >
             <Input id="p-pool" list="p-pool-names" autoComplete="off" {...register('ipPool')} />
             <PoolNames />

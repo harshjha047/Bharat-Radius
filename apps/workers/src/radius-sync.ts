@@ -1,6 +1,6 @@
 import type { Db, ObjectId } from 'mongodb';
 import type pg from 'pg';
-import type { NasDeviceDoc, PlanDoc, ResellerDoc, SubscriberDoc, TenantDoc } from '@isp/db-mongo';
+import type { IpPoolDoc, NasDeviceDoc, PlanDoc, ResellerDoc, SubscriberDoc, TenantDoc } from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 
 type Tx = pg.PoolClient;
@@ -101,6 +101,12 @@ export class RadiusSync {
       return 'gone';
     }
     const secret = this.crypto.decrypt(n.radiusSecret, `nas.secret:${ext}`);
+    const defaults = await this.db
+      .collection<IpPoolDoc>('ip_pools')
+      .find({ nasId: id, default: true, status: 'active', provisioning: true })
+      .project<Pick<IpPoolDoc, 'name' | 'tag'>>({ name: 1, tag: 1 })
+      .toArray();
+    const poolOf = (tag: IpPoolDoc['tag']) => defaults.find((d) => d.tag === tag)?.name ?? null;
     const pgId = await inTx(this.pool, async (tx) => {
       const p = [
         ext,
@@ -111,9 +117,11 @@ export class RadiusSync {
         n.coaPort,
         n.location?.popName ?? n.description ?? null,
         n.resellerId?.toHexString() ?? null,
+        poolOf('private'),
+        poolOf('public'),
       ];
       const cols = `tenant_id = $2, nasname = $3::inet, shortname = $4, secret = $5, coa_port = $6, description = $7,
-                    reseller_ext = $8, updated_at = now()`;
+                    reseller_ext = $8, private_pool = $9, public_pool = $10, updated_at = now()`;
       return upsert(tx, [
         { sql: `UPDATE nas SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
@@ -121,8 +129,9 @@ export class RadiusSync {
           params: p,
         },
         {
-          sql: `INSERT INTO nas (external_id, tenant_id, nasname, shortname, secret, coa_port, description, reseller_ext)
-                VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8) RETURNING id`,
+          sql: `INSERT INTO nas (external_id, tenant_id, nasname, shortname, secret, coa_port, description, reseller_ext,
+                                 private_pool, public_pool)
+                VALUES ($1, $2, $3::inet, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
           params: p,
         },
       ]);
@@ -146,9 +155,10 @@ export class RadiusSync {
         plan.ipPool ?? null,
         plan.simUse,
         plan.status,
+        plan.addressType ?? null,
       ];
       const cols = `tenant_id = $2, name = $3, rate_limit = $4, fup_rate = $5, ip_pool = $6, sim_use = $7, status = $8,
-                    updated_at = now()`;
+                    addr_type = $9, updated_at = now()`;
       const planId = await upsert(tx, [
         { sql: `UPDATE plans SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
@@ -156,8 +166,8 @@ export class RadiusSync {
           params: p,
         },
         {
-          sql: `INSERT INTO plans (external_id, tenant_id, name, rate_limit, fup_rate, ip_pool, sim_use, status)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          sql: `INSERT INTO plans (external_id, tenant_id, name, rate_limit, fup_rate, ip_pool, sim_use, status, addr_type)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
           params: p,
         },
       ]);

@@ -59,6 +59,11 @@ export const PLAN_COLUMNS: readonly Column[] = [
   { key: 'burst_threshold_upload_mbps', example: '', help: '' },
   { key: 'burst_seconds', example: '', help: '1-3600' },
   { key: 'ip_pool', example: '', help: 'MikroTik /ip pool name; empty = router default' },
+  {
+    key: 'address_type',
+    example: '',
+    help: "private_dynamic or public_dynamic: the login router's default pool (leave ip_pool empty)",
+  },
   { key: 'sim_use', example: 1, help: 'Logins at once; empty = 1' },
   {
     key: 'extra_attributes',
@@ -144,6 +149,7 @@ function comparable(p: CreateInput | PlanDoc) {
     fupCycle: p.fup ? (p.fupCycle ?? 'billing_cycle') : null,
     validityDays: p.validityDays,
     ipPool: p.ipPool ?? null,
+    addressType: p.addressType ?? null,
     simUse: p.simUse,
     billingTypes: [...new Set(p.billingTypes)].sort(),
     pricePaise: p.pricePaise,
@@ -311,6 +317,7 @@ export class PlanExcel {
       fupCycle: get('fup_cycle').toLowerCase() || undefined,
       validityDays: num('validity_days', true),
       ipPool: get('ip_pool') || undefined,
+      addressType: get('address_type').toLowerCase() || undefined,
       simUse: num('sim_use', true),
       billingTypes: billing.length ? billing : undefined,
       pricePaise: price === undefined ? undefined : Math.round(price * 100),
@@ -329,6 +336,7 @@ export class PlanExcel {
       fupCycle: 'fup_cycle',
       validityDays: 'validity_days',
       ipPool: 'ip_pool',
+      addressType: 'address_type',
       simUse: 'sim_use',
       billingTypes: 'billing_types',
       pricePaise: 'price',
@@ -336,6 +344,8 @@ export class PlanExcel {
       hsnSac: 'hsn_sac',
       extraAttributes: 'extra_attributes',
     };
+    if (raw.ipPool && raw.addressType)
+      issues.push({ row, column: 'address_type', message: 'Fill address_type or ip_pool, not both' });
     const parsed = createBody.safeParse(raw);
     let input: CreateInput | undefined;
     if (!parsed.success) {

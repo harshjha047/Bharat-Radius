@@ -11,6 +11,7 @@ import {
   type ImportBatchDoc,
   type ImportRowDoc,
   type CoaLogDoc,
+  type IpPoolDoc,
   type NasDeviceDoc,
   type OutboxDoc,
   type PlanDoc,
@@ -441,6 +442,128 @@ describe('outbox → RADIUS', () => {
           .collection<CoaLogDoc>('coa_log')
           .countDocuments({ subscriberId: sid, 'trigger.type': 'expired' }),
       ).toBe(1);
+    } finally {
+      await nasDev.close();
+      await admin.end();
+    }
+  });
+
+  it("address types: router defaults and plan type synced; RADIUS replies the router's pool; Reconnect disconnects only typed-plan users", async () => {
+    const admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+    // Its own loopback address: router IPs are unique.
+    const nasDev = await startFakeNas('Router-Secret-12345', 'ack', '127.0.0.7');
+    try {
+      const t = await tenant();
+      const n = await nas(t, '127.0.0.7');
+      await db
+        .collection<NasDeviceDoc>('nas_devices')
+        .updateOne({ _id: n }, { $set: { coaPort: nasDev.port } });
+      const pool = (name: string, tag: 'private' | 'public', cidr: string, isDefault: boolean) => ({
+        _id: new ObjectId(),
+        tenantId: t,
+        nasId: n,
+        name,
+        cidr,
+        allIps: false,
+        tag,
+        status: 'active' as const,
+        provisioning: true,
+        ...(isDefault ? { default: true } : {}),
+        ...std(),
+      });
+      await db
+        .collection<IpPoolDoc>('ip_pools')
+        .insertMany([
+          pool('pp-priv', 'private', '100.64.70.0/24', true),
+          pool('pp-pub', 'public', '203.0.113.64/28', true),
+          pool('pp-other', 'public', '203.0.113.80/28', false),
+        ]);
+      const typed = await plan(t, 'Typed public');
+      await db
+        .collection<PlanDoc>('plans')
+        .updateOne({ _id: typed }, { $set: { addressType: 'public_dynamic' }, $unset: { ipPool: '' } });
+      const legacy = await plan(t, 'Legacy pool');
+      const subs: Record<string, ObjectId> = {};
+      for (const [k, planId] of [
+        ['typed', typed],
+        ['legacy', legacy],
+      ] as const) {
+        const sid = new ObjectId();
+        subs[k] = sid;
+        await db.collection<SubscriberDoc>('subscribers').insertOne({
+          _id: sid,
+          tenantId: t,
+          resellerId: null,
+          ancestors: [],
+          customerNo: `CA${k}`,
+          username: `at-${k}-${run}`,
+          pppoePassword: crypto.encrypt('pppoe-pw', `subscribers.pppoe:${sid.toHexString()}`),
+          name: 'Synthetic',
+          phone: '+919000000000',
+          address: { line1: 'x', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
+          billingType: 'prepaid',
+          planId,
+          expiresAt: new Date(Date.now() + 86_400_000),
+          status: 'active',
+          network: {},
+          kyc: { status: 'pending' },
+          tags: [],
+          search: [],
+          syncStatus: 'pending',
+          version: 0,
+          ...std(),
+        });
+        await enqueue(t, 'subscriber', sid);
+      }
+      await enqueue(t, 'nas', n);
+      await enqueue(t, 'plan', typed);
+      await enqueue(t, 'plan', legacy);
+      await worker.drain();
+
+      expect(
+        await one('SELECT private_pool, public_pool FROM nas WHERE external_id = $1', [n.toHexString()]),
+      ).toEqual({ private_pool: 'pp-priv', public_pool: 'pp-pub' });
+      expect(
+        await one('SELECT addr_type, ip_pool FROM plans WHERE external_id = $1', [typed.toHexString()]),
+      ).toEqual({ addr_type: 'public_dynamic', ip_pool: null });
+      const pool_ = async (u: string) =>
+        (
+          await admin.query<{ value: string }>(
+            `SELECT value FROM radius_reply('127.0.0.7', $1) WHERE attribute = 'Framed-Pool'`,
+            [u],
+          )
+        ).rows.map((r) => r.value);
+      expect(await pool_(`at-typed-${run}`)).toEqual(['pp-pub']);
+      // A pool-name plan replies with its own pool, as before address types.
+      expect(await pool_(`at-legacy-${run}`)).toEqual(['pool-home']);
+
+      const tid = (await one<{ id: number }>('SELECT id FROM tenants WHERE external_id = $1', [
+        t.toHexString(),
+      ]))!.id;
+      for (const k of ['typed', 'legacy'])
+        await admin.query(
+          `INSERT INTO radacct (tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, acctstarttime, acctupdatetime)
+           VALUES ($1, $2, $3, $4, '127.0.0.7', now(), now())`,
+          [tid, `at-${k}`, randomBytes(8).toString('hex'), `at-${k}-${run}`],
+        );
+      await db.collection<OutboxDoc>('outbox').insertOne({
+        _id: new ObjectId(),
+        tenantId: t,
+        entity: 'nas',
+        entityId: n,
+        coa: { action: 'disconnect', reason: 'network' },
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now(),
+        createdAt: now(),
+      });
+      expect(await worker.drain()).toBe(1);
+      expect(nasDev.received.map((r) => r.code)).toEqual([40]);
+      const logs = await db
+        .collection<CoaLogDoc>('coa_log')
+        .find({ subscriberId: { $in: Object.values(subs) } })
+        .toArray();
+      expect(logs.map((l) => l.subscriberId.toHexString())).toEqual([subs.typed!.toHexString()]);
     } finally {
       await nasDev.close();
       await admin.end();

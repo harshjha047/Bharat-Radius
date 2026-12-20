@@ -150,6 +150,7 @@ export const MIRRORS: readonly Mirror[] = [
   { c: IpPoolsController, m: 'create' },
   { c: IpPoolsController, m: 'script' },
   { c: IpPoolsController, m: 'sync' },
+  { c: IpPoolsController, m: 'reconnect', highImpact: true },
   { c: IpPoolsController, m: 'names' },
   { c: IpPoolsController, m: 'update' },
   { c: IpPoolsController, m: 'remove' },

@@ -101,11 +101,14 @@ export class OutboxWorker {
         // Setup verification: a test CoA from here, the same path and source address as real CoA.
         if (coaProbe && this.coa && r === 'synced')
           await this.coa.probeNas(row.entityId, coaProbe.requestedAt);
+        // Reconnect button (pools page): typed-plan users on this router log in again and get its current default.
+        if (coa && this.coa && r === 'synced')
+          await this.coa.forNasPools(row.tenantId, row.entityId.toHexString());
         return r;
       }
       case 'plan': {
         const r = await this.sync.plan(row.entityId);
-        if (coa && this.coa) await this.coa.forPlan(row.tenantId, row.entityId.toHexString(), coa.reason);
+        if (coa && this.coa) await this.coa.forPlan(row.tenantId, row.entityId.toHexString(), coa);
         return r;
       }
       case 'learn_window':
