@@ -142,6 +142,8 @@ export interface AlertInput {
   wallets: { low: number; frozen: number } | null;
   /** Paid online for a Public fixed plan but no address yet (staff only): customer label and router. */
   fixedIpPending?: { customer: string; router: string }[];
+  /** IP pools at 90% or more (advanced addressing, staff only). */
+  poolsFull?: { pool: string; router: string; used: number; total: number }[];
 }
 
 const pct = (x: number, digits = 0) => `${x.toFixed(digits)}%`;
@@ -288,6 +290,20 @@ export function buildAlerts(a: AlertInput): Alert[] {
   }
 
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2, positive: 3 };
+  const full = a.poolsFull ?? [];
+  if (full.length) {
+    const shown = full
+      .slice(0, 5)
+      .map(
+        (p) => `${p.pool} on ${p.router}: ${p.used} of ${p.total} (${Math.floor((p.used / p.total) * 100)}%)`,
+      );
+    out.push({
+      code: 'pool_usage',
+      severity: 'warning',
+      title: `${full.length} IP pool${full.length > 1 ? 's are' : ' is'} 90% or more used`,
+      detail: `${shown.join('; ')}${full.length > 5 ? `; and ${full.length - 5} more` : ''}. Add addresses to the pool or another pool before customers get none.`,
+    });
+  }
   const waiting = a.fixedIpPending ?? [];
   if (waiting.length) {
     const shown = waiting.slice(0, 5).map((w) => `${w.customer} on ${w.router}`);

@@ -157,6 +157,7 @@ export const MIRRORS: readonly Mirror[] = [
   { c: FixedIpController, m: 'release' },
   { c: IpPoolsController, m: 'names' },
   { c: IpPoolsController, m: 'staticIps' },
+  { c: IpPoolsController, m: 'check' },
   { c: IpPoolsController, m: 'update' },
   { c: IpPoolsController, m: 'remove' },
   { c: RouterSetupController, m: 'issue' },

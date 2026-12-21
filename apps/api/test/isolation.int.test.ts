@@ -53,6 +53,7 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/nas/:id/pools': 'nasA',
   '/api/v1/nas/:id/pools/sync': 'nasA',
   '/api/v1/nas/:id/pools/reconnect': 'nasA',
+  '/api/v1/nas/:id/pools/check': 'nasA',
   '/api/v1/nas/:id/pools/script': 'nasA',
   '/api/v1/ip-pools/:id': 'poolA',
   '/api/v1/resellers/:id/router-enroll': 'resellerA',
