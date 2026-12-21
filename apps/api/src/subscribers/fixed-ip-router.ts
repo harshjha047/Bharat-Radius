@@ -7,6 +7,10 @@ import { MONGO } from '../infra/infra.module.js';
 import { NasService } from '../network/nas.js';
 import { SessionsService } from '../sessions/sessions.js';
 
+/** A new customer on a Public fixed plan has no previous session to take a router from (create and import). */
+export const FIXED_NEEDS_ROUTER =
+  'A Public fixed plan takes its address from a router, and a new customer has no previous session. Pick the router when adding the customer in the panel, or import on another plan and change it after the first login.';
+
 /**
  * Where an automatic fixed public IP comes from when a subscriber moves onto a Public fixed plan (recharge, plan
  * change, payment link): the router of their last session. Refuses (409, in words) when there is none, it is not
@@ -19,6 +23,13 @@ export class FixedIpRouter {
     @Inject(SessionsService) private readonly sessions: SessionsService,
     @Inject(NasService) private readonly nas: NasService,
   ) {}
+
+  /** A router the caller manages, for a fixed address chosen by staff (create): 409 in words otherwise. */
+  async managed(ctx: AuthContext, nasId: ObjectId): Promise<NasDeviceDoc> {
+    return this.nas.doc(ctx, nasId, 'manage').catch(() => {
+      throw conflict('That router is not one you manage.');
+    });
+  }
 
   /** ctx null: the signed-in customer (portal), who has no router scope. */
   async forSubscriber(ctx: AuthContext | null, s: SubscriberDoc): Promise<ObjectId> {

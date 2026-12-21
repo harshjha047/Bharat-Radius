@@ -313,7 +313,13 @@ export interface PaymentDoc {
 }
 
 export type TemplateKey =
-  'expiry_reminder' | 'expired' | 'payment_receipt' | 'invoice_issued' | 'overdue_suspended' | 'otp';
+  | 'expiry_reminder'
+  | 'expired'
+  | 'payment_receipt'
+  | 'invoice_issued'
+  | 'overdue_suspended'
+  | 'otp'
+  | 'fixed_ip_pending';
 
 export interface MessageTemplateDoc {
   _id: ObjectId;

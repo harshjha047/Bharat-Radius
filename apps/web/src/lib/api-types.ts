@@ -5065,6 +5065,7 @@ export interface paths {
             tags?: string[];
             notes?: string;
             resellerId?: string | null;
+            routerId?: string;
           };
         };
       };
@@ -6687,6 +6688,7 @@ export interface paths {
             tags?: string[];
             notes?: string;
             resellerId?: string | null;
+            routerId?: string;
           };
         };
       };

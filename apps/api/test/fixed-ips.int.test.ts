@@ -3,7 +3,13 @@ import { ObjectId } from 'mongodb';
 import pg from 'pg';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { OutboxDoc, SubscriberDoc } from '@isp/db-mongo';
+import {
+  performRecharge,
+  type BillingTenant,
+  type OutboxDoc,
+  type PlanDoc,
+  type SubscriberDoc,
+} from '@isp/db-mongo';
 import {
   HOST,
   roleId,
@@ -17,6 +23,8 @@ import {
   type Harness,
 } from './harness.js';
 import { COLUMNS, XLSX_MIME } from '../src/subscribers/excel.js';
+import { SessionsService } from '../src/sessions/sessions.js';
+import { FIXED_NEEDS_ROUTER } from '../src/subscribers/fixed-ip-router.js';
 
 /** Per-router address pools, part (b): fixed public IPs (docs/design/per-router-ip-pools.md). Synthetic data. */
 let h: Harness;
@@ -379,15 +387,120 @@ describe('resellers', () => {
       ).status,
     ).toBe(201);
     const mine = await customer(id.r1);
-    // Router a is the ISP's: 404, or 403 once the reseller's customers have sessions through it (seen, not managed).
-    const refused = [403, 404];
-    expect(refused).toContain((await assign(rUser, mine, { nasId: id.a })).status);
+    // Router a is the ISP's and none of the reseller's customers has used it yet: not even visible (404).
+    expect((await assign(rUser, mine, { nasId: id.a })).status).toBe(404);
     const ok = await assign(rUser, mine, { nasId: id.r });
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     expect(ok.body.network.staticIp).toBe('198.51.100.65');
     const ispCustomer = await customer();
     expect((await assign(rUser, ispCustomer, { nasId: id.r })).status).toBe(404);
-    expect(refused).toContain((await rUser.req('GET', `${N}/${id.a}/fixed-ips/free`)).status);
+    expect((await rUser.req('GET', `${N}/${id.a}/fixed-ips/free`)).status).toBe(404);
+  });
+});
+
+describe('create on a Public fixed plan', () => {
+  const body = (username: string, extra: object = {}) => ({
+    username,
+    name: 'Synthetic Fixed',
+    phone: '+919000000401',
+    address: { line1: '12 MG Road', city: 'Delhi', state: 'Delhi', pincode: '110001' },
+    planId: id.fixedPlan,
+    ...extra,
+  });
+
+  it('needs a router (same message as the import); takes the next free address in the same insert', async () => {
+    const none = await admin.req('POST', S, body('fx-new-1'));
+    expect(none.status).toBe(409);
+    expect(none.body.error.message).toBe(FIXED_NEEDS_ROUTER);
+    expect(await subs().countDocuments({ username: 'fx-new-1' })).toBe(0);
+
+    const ok = await admin.req('POST', S, body('fx-new-2', { routerId: id.a }));
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body.network.fixedNasId).toBe(id.a);
+    expect(ok.body.network.staticIp).toMatch(/^203\.0\.113\./);
+    const doc = await subs().findOne({ username: 'fx-new-2' });
+    expect(doc?.network.fixedPoolId?.toHexString()).toBe(id.poolA);
+
+    expect(
+      (
+        await admin.req(
+          'POST',
+          S,
+          body('fx-new-3', { routerId: id.a, network: { staticIp: '198.51.100.20' } }),
+        )
+      ).status,
+    ).toBe(409);
+  });
+
+  it('a reseller picks only a router it manages', async () => {
+    const other = await rUser.req('POST', S, body('fx-new-r1', { routerId: id.a }));
+    expect(other.status).toBe(409);
+    expect(other.body.error.message).toBe('That router is not one you manage.');
+    const own = await rUser.req('POST', S, body('fx-new-r2', { routerId: id.r }));
+    expect(own.status, JSON.stringify(own.body)).toBe(201);
+    expect(own.body.network.fixedNasId).toBe(id.r);
+  });
+});
+
+describe('paid online while the fixed pools are full (race path)', () => {
+  it('recharges anyway, marks the customer for the staff alert and texts the owning reseller', async () => {
+    const empty = await admin.req('POST', N, { name: 'Router empty', ip: '192.0.2.13' });
+    expect(empty.status).toBe(201);
+    await h.db
+      .collection('resellers')
+      .updateOne({ _id: new ObjectId(id.r1) }, { $set: { phone: '+919000000501' } });
+    const s = await customer(id.r1);
+    await subs().updateOne({ _id: new ObjectId(s) }, { $set: { planId: new ObjectId(id.privPlan) } });
+    const sub = (await subs().findOne({ _id: new ObjectId(s) }))!;
+    const fixedPlan = (await h.db.collection<PlanDoc>('plans').findOne({ _id: new ObjectId(id.fixedPlan) }))!;
+    const tenantDoc = (await h.db.collection<BillingTenant>('tenants').findOne({ _id: tenant }))!;
+    await h.client.withSession((session) =>
+      session.withTransaction(() =>
+        performRecharge(h.db, session, {
+          tenant: tenantDoc,
+          subscriber: sub,
+          plan: fixedPlan,
+          channel: 'online',
+          customerPricePaise: 49_900,
+          invoice: false,
+          idempotencyKey: `fx-race-${s}`,
+          actor: 'system',
+          fixedNasId: new ObjectId(empty.body.id),
+          alreadyPaid: true,
+        }),
+      ),
+    );
+    const after = (await subs().findOne({ _id: new ObjectId(s) }))!;
+    expect(after.planId?.toHexString()).toBe(id.fixedPlan);
+    expect(after.network.staticIp).toBeUndefined();
+    expect(after.network.fixedIpPending?.nasId?.toHexString()).toBe(empty.body.id);
+    const sms = await h.db.collection('notifications').findOne({ templateKey: 'fixed_ip_pending' });
+    expect(sms).toMatchObject({
+      to: '+919000000501',
+      vars: [`${sub.customerNo} (${sub.username})`, 'Router empty'],
+    });
+    // Not paid yet (staff recharge, payment link): refused instead, before anything is written.
+    const s2 = await customer(id.r1);
+    await subs().updateOne({ _id: new ObjectId(s2) }, { $set: { planId: new ObjectId(id.privPlan) } });
+    const sub2 = (await subs().findOne({ _id: new ObjectId(s2) }))!;
+    await expect(
+      h.client.withSession((session) =>
+        session.withTransaction(() =>
+          performRecharge(h.db, session, {
+            tenant: tenantDoc,
+            subscriber: sub2,
+            plan: fixedPlan,
+            channel: 'staff',
+            customerPricePaise: 49_900,
+            invoice: false,
+            idempotencyKey: `fx-race-${s2}`,
+            actor: 'system',
+            fixedNasId: new ObjectId(empty.body.id),
+          }),
+        ),
+      ),
+    ).rejects.toThrow(/No free address/);
+    expect(await h.db.collection('recharges').countDocuments({ subscriberId: sub2._id })).toBe(0);
   });
 });
 
@@ -453,6 +566,9 @@ describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
         const denied = await rUser.req('PATCH', `${S}/${r.s}`, { planId: id.fixedPlan });
         expect(denied.status).toBe(409);
         expect(denied.body.error.message).toContain('which you do not manage');
+        // Now a reseller customer has used router a: the reseller sees it but cannot manage it (403, not 404).
+        h.app.get(SessionsService).forgetBranches();
+        expect((await rUser.req('GET', `${N}/${id.a}/fixed-ips/free`)).status).toBe(403);
 
         // Router r has fixed pool fx-r (198.51.100.64/28, 14 hosts); fill it, then the next move is refused.
         const full = await onPriv(id.r1);

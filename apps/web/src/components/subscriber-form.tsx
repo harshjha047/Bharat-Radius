@@ -1,5 +1,6 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -83,6 +84,8 @@ const schema = z
     gstin: z.union([z.literal(''), z.string().regex(/^\d{2}[0-9A-Z]{13}$/, '15-character GSTIN')]),
     billingType: z.enum(['prepaid', 'postpaid']),
     planId: opt,
+    /** Create only, Public fixed plan: the router whose fixed pools give the address. */
+    routerId: opt,
     expiresAt: opt,
     staticIp: opt,
     macLock: opt,
@@ -119,6 +122,7 @@ function defaults(s?: Subscriber): SubscriberFormValues {
     gstin: s?.gstin ?? '',
     billingType: s?.billingType ?? 'prepaid',
     planId: s?.planId ?? '',
+    routerId: '',
     expiresAt: istDateInput(s?.expiresAt),
     staticIp: s?.network.staticIp ?? '',
     macLock: s?.network.macLock ?? '',
@@ -188,6 +192,7 @@ export function toBody(
   if (changed('gstin')) b.gstin = nul(v.gstin);
   if (changed('billingType')) b.billingType = v.billingType;
   if (changed('planId')) b.planId = nul(v.planId);
+  if (dirty === null && v.routerId) b.routerId = v.routerId;
   if (changed('expiresAt'))
     b.expiresAt = v.expiresAt ? endOfDayIst(v.expiresAt) : dirty === null ? undefined : null;
   if (NETWORK.some(changed)) {
@@ -271,6 +276,13 @@ export function SubscriberForm({
   const [planId, billingType] = useWatch({ control, name: ['planId', 'billingType'] });
   const [expiryTouched, setExpiryTouched] = useState(false);
   const planDays = billingType === 'prepaid' ? (byId.get(planId)?.validityDays ?? 0) : 0;
+  // A new customer on a Public fixed plan: pick the router; its next free fixed address is assigned on save.
+  const fixedPlan = !editing && byId.get(planId)?.addressType === 'public_fixed';
+  const routers = useQuery({
+    queryKey: ['nas', 'all'],
+    queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),
+    enabled: fixedPlan,
+  });
   const planExpiry = !editing && planDays > 0 ? planValidUntil(planDays) : '';
   useEffect(() => {
     // No plan, no validity, or not prepaid: an untouched date is cleared (postpaid never expires by date).
@@ -431,6 +443,25 @@ export function SubscriberForm({
                 ))}
             </Select>
           </Field>
+          {fixedPlan ? (
+            <Field
+              label="Router for the fixed IP"
+              htmlFor="routerId"
+              error={err('routerId')}
+              hint="The next free address of this router's fixed pools is assigned when you save."
+            >
+              <Select id="routerId" {...register('routerId')}>
+                <option value="">Choose a router…</option>
+                {routers.data?.items
+                  .filter((r) => r.canManage)
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Billing" htmlFor="billingType" error={err('billingType')}>
             <Select id="billingType" {...register('billingType')}>
               <option value="prepaid">Prepaid</option>

@@ -40,6 +40,8 @@ export const TEMPLATE_VARS: Record<TemplateKey, string[]> = {
   invoice_issued: ['customer name', 'invoice number', 'amount', 'due date'],
   overdue_suspended: ['customer name'],
   otp: ['code'],
+  // To the owning reseller (not the customer): a paid Public fixed recharge is waiting for an address.
+  fixed_ip_pending: ['customer (no. and username)', 'router'],
 };
 
 const secret = z.string().trim().min(8).max(200);

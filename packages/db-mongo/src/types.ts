@@ -625,6 +625,11 @@ export interface SubscriberDoc extends Standard {
     /** public_fixed: staticIp was assigned from this fixed pool, routed to this router (only it may log them in). */
     fixedPoolId?: ObjectId;
     fixedNasId?: ObjectId;
+    /**
+     * Paid online for a Public fixed plan, but no address could be assigned (the router's pools filled up after the
+     * link was made): staff are alerted (insights) until an address is assigned from the Fixed IP card.
+     */
+    fixedIpPending?: { nasId: ObjectId | null; at: Date };
     macLock?: string;
     simUse?: number;
     popName?: string;

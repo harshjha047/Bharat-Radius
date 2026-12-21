@@ -11380,6 +11380,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "routerId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{24}$"
                   }
                 },
                 "required": ["username", "name", "phone", "address"]
@@ -15211,6 +15215,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "routerId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{24}$"
                   }
                 },
                 "required": ["username", "name", "phone", "address"]

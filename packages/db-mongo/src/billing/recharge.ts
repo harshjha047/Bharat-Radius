@@ -2,7 +2,7 @@ import { ObjectId, type ClientSession, type Db } from 'mongodb';
 import { coaFor } from '../coa-policy.js';
 import { releaseFixedIp } from '../subscriber-write.js';
 import { addressKind, firstFreeFixedIp, fixedIpFields } from '../fixed-ip.js';
-import type { OutboxDoc, PlanDoc, SubscriberDoc } from '../types.js';
+import type { NasDeviceDoc, OutboxDoc, PlanDoc, ResellerDoc, SubscriberDoc } from '../types.js';
 import { invoices, issueCreditNote, issueInvoice, type BillingTenant } from './invoices.js';
 import { addToTotals, isUnlimited, move } from './ledger.js';
 import {
@@ -64,6 +64,36 @@ export async function updateSubscriber(
   if (!u) throw new MoneyError(409, 'CONFLICT', 'The subscriber was changed at the same time; try again');
   await enqueueSubscriberSync(db, session, u, coa ?? coaFor(cur, u));
   return u;
+}
+
+/** SMS to the owning reseller (template fixed_ip_pending): which customer waits for an address, on which router. */
+async function fixedIpPendingNotice(
+  db: Db,
+  session: ClientSession,
+  s: SubscriberDoc,
+  nasId: ObjectId | null,
+  key: string,
+) {
+  if (!s.resellerId) return; // a direct ISP customer: the staff alert is enough
+  const [reseller, router] = await Promise.all([
+    db
+      .collection<ResellerDoc>('resellers')
+      .findOne({ _id: s.resellerId }, { session, projection: { phone: 1 } }),
+    nasId
+      ? db
+          .collection<NasDeviceDoc>('nas_devices')
+          .findOne({ _id: nasId }, { session, projection: { name: 1 } })
+      : null,
+  ]);
+  if (!reseller?.phone) return;
+  await notify(db, session, {
+    tenantId: s.tenantId,
+    to: reseller.phone,
+    key: 'fixed_ip_pending',
+    vars: [`${s.customerNo}${s.username ? ` (${s.username})` : ''}`, router?.name ?? 'unknown router'],
+    dedupeKey: `fixed_ip_pending:${key}`,
+    ref: { type: 'subscriber', id: s._id },
+  });
 }
 
 export interface RechargeInput {
@@ -147,7 +177,11 @@ export async function performRecharge(
   if (r.plan.addressType === 'public_fixed' && !s.network.fixedPoolId) {
     const c = r.fixedNasId ? await firstFreeFixedIp(db, s.tenantId, r.fixedNasId, session) : null;
     if (c) fixed = fixedIpFields(c.ip, c.pool);
-    else if (!r.alreadyPaid)
+    else if (r.alreadyPaid) {
+      // Paid online and the pools filled up meanwhile: recharge anyway, flag it for staff and tell the reseller.
+      fixed = { 'network.fixedIpPending': { nasId: r.fixedNasId ?? null, at: r.now ?? new Date() } };
+      await fixedIpPendingNotice(db, session, s, r.fixedNasId ?? null, r.idempotencyKey);
+    } else
       throw new MoneyError(
         409,
         'CONFLICT',

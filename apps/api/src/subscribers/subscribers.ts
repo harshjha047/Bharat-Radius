@@ -46,7 +46,7 @@ import {
   type IpPoolDoc,
   type NasDeviceDoc,
 } from '@isp/db-mongo';
-import { FixedIpRouter } from './fixed-ip-router.js';
+import { FIXED_NEEDS_ROUTER, FixedIpRouter } from './fixed-ip-router.js';
 import { overlaps } from '../network/ipv4.js';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
@@ -139,6 +139,8 @@ export const createBody = z
     notes: z.string().max(2000).optional(),
     /** Owning reseller; null = direct ISP customer. A reseller's own customers default to that reseller. */
     resellerId: objectId.nullable().optional(),
+    /** Public fixed plan: the router (one the caller manages) whose fixed pools give the next free address. */
+    routerId: objectId.optional(),
   })
   .superRefine((b, c) => {
     const problem = connectionProblem(b.connectionType, b.network ?? {});
@@ -740,6 +742,22 @@ export class SubscribersService {
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
     const warning = b.network?.staticIp ? await this.staticIpCheck(ctx.tenantId, b.network.staticIp) : null;
+    // Public fixed plan: the next free address of the chosen router, written with the subscriber (one insert).
+    let fixedNet: Partial<SubscriberDoc['network']> = {};
+    const plan = b.planId
+      ? await this.mongo.db
+          .collection<PlanDoc>('plans')
+          .findOne({ _id: b.planId }, { projection: { addressType: 1 } })
+      : null;
+    if (plan?.addressType === 'public_fixed') {
+      if (!b.routerId) throw conflict(FIXED_NEEDS_ROUTER);
+      if (b.network?.staticIp)
+        throw conflict('A Public fixed plan gets its address from the router; leave the static IP empty');
+      const n = await this.fixedRouter.managed(ctx, b.routerId);
+      const c = await firstFreeFixedIp(this.mongo.db, ctx.tenantId, n._id);
+      if (!c) throw conflict(`No free address in the fixed pools of router ${n.name}. Nothing was changed.`);
+      fixedNet = { staticIp: c.ip, fixedPoolId: c.pool._id, fixedNasId: c.pool.nasId };
+    }
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
       .findOne({ _id: ctx.tenantId }, { projection: { stateCode: 1 } });
@@ -754,7 +772,9 @@ export class SubscribersService {
           actor: ctx.userId.toHexString(),
           ...owner,
         },
-        toNewSubscriber(b, plain, tenant?.stateCode),
+        (({ network, ...rest }) => ({ ...rest, network: { ...network, ...fixedNet } }))(
+          toNewSubscriber(b, plain, tenant?.stateCode),
+        ),
       );
       noteChange({ after: doc, entityId: doc._id });
       return withWarning(await this.view(ctx, doc, b.pppoePassword ? undefined : plain), warning);

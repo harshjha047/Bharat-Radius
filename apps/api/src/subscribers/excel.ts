@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, Inject, Injectable, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { FIXED_NEEDS_ROUTER } from './fixed-ip-router.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ObjectId, type Filter } from 'mongodb';
 import readXlsxFile from 'read-excel-file/node';
@@ -526,8 +527,7 @@ export class SubscriberExcel {
           rowIssues.push({
             row,
             column: 'plan',
-            message:
-              'A Public fixed plan takes its address from the router of the last session; a new customer has none. Import on another plan and change it after the first login.',
+            message: FIXED_NEEDS_ROUTER,
           });
         } else planId = p._id;
       }

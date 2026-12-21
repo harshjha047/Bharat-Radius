@@ -140,6 +140,8 @@ export interface AlertInput {
   expiringNext7: { n: number; valuePaise: number };
   topResellerShare: { name: string; share: number } | null;
   wallets: { low: number; frozen: number } | null;
+  /** Paid online for a Public fixed plan but no address yet (staff only): customer label and router. */
+  fixedIpPending?: { customer: string; router: string }[];
 }
 
 const pct = (x: number, digits = 0) => `${x.toFixed(digits)}%`;
@@ -286,6 +288,16 @@ export function buildAlerts(a: AlertInput): Alert[] {
   }
 
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2, positive: 3 };
+  const waiting = a.fixedIpPending ?? [];
+  if (waiting.length) {
+    const shown = waiting.slice(0, 5).map((w) => `${w.customer} on ${w.router}`);
+    out.push({
+      code: 'fixed_ip_pending',
+      severity: 'critical',
+      title: `${waiting.length} paid customer${waiting.length > 1 ? 's' : ''} on a Public fixed plan without an address`,
+      detail: `${shown.join('; ')}${waiting.length > 5 ? `; and ${waiting.length - 5} more` : ''}. They cannot log in until an address is assigned from the customer's Fixed IP card.`,
+    });
+  }
   return out.sort((x, y) => order[x.severity] - order[y.severity]);
 }
 

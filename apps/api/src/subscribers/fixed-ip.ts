@@ -117,7 +117,8 @@ export class FixedIpService {
   /** Writes the address (unique per ISP by index); null when someone else holds it. Disconnects a live session. */
   private async write(ctx: AuthContext, cur: SubscriberDoc, ip: string, pool: IpPoolDoc) {
     try {
-      return await this.save(ctx, cur, fixedIpFields(ip, pool));
+      // An assigned address ends a pending one (paid online while the pools were full).
+      return await this.save(ctx, cur, fixedIpFields(ip, pool), { 'network.fixedIpPending': '' });
     } catch (e) {
       if ((e as { code?: number }).code === 11000) return null;
       throw e;
