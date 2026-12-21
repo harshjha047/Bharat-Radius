@@ -3520,6 +3520,8 @@ export interface paths {
             }[];
             /** @enum {string} */
             status?: 'active' | 'archived';
+            /** @constant */
+            confirmDisconnect?: true;
           };
         };
       };
@@ -22160,6 +22162,8 @@ export interface paths {
             }[];
             /** @enum {string} */
             status?: 'active' | 'archived';
+            /** @constant */
+            confirmDisconnect?: true;
           };
         };
       };

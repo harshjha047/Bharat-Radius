@@ -1,9 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { IpPoolDoc, OutboxDoc, PlanDoc } from '@isp/db-mongo';
+import { L1_ONLY_PERMISSIONS, RESELLER_PERMISSIONS } from '@isp/shared';
 import {
   HOST,
   roleId,
+  seedSubscriber,
   seedTenant,
   seedUser,
   signIn,
@@ -186,10 +190,18 @@ describe('plan address type', () => {
     id.typed = typed.body.id;
     id.legacy = legacy.body.id;
 
-    // Switching modes clears the other field.
-    const toType = await admin.req('PATCH', `/api/v1/plans/${id.legacy}`, { addressType: 'private_dynamic' });
+    // Switching modes clears the other field (and changes the type, so it is confirmed).
+    const toType = await admin.req('PATCH', `/api/v1/plans/${id.legacy}`, {
+      addressType: 'private_dynamic',
+      confirmDisconnect: true,
+    });
     expect(toType.body).toMatchObject({ ipPool: null, addressType: 'private_dynamic' });
-    const back = await admin.req('PATCH', `/api/v1/plans/${id.legacy}`, { ipPool: 'pool-home' });
+    const unconfirmed = await admin.req('PATCH', `/api/v1/plans/${id.legacy}`, { ipPool: 'pool-home' });
+    expect(unconfirmed.status).toBe(409);
+    const back = await admin.req('PATCH', `/api/v1/plans/${id.legacy}`, {
+      ipPool: 'pool-home',
+      confirmDisconnect: true,
+    });
     expect(back.body).toMatchObject({ ipPool: 'pool-home', addressType: null });
     const doc = await h.db.collection<PlanDoc>('plans').findOne({ _id: new ObjectId(id.legacy) });
     expect(doc && 'addressType' in doc).toBe(false);
@@ -202,7 +214,19 @@ describe('plan address type', () => {
         .sort({ _id: 1 })
         .toArray();
     await admin.req('PATCH', `/api/v1/plans/${id.typed}`, { downloadKbps: 60_000 });
-    await admin.req('PATCH', `/api/v1/plans/${id.typed}`, { addressType: 'private_dynamic' });
+    // Without the confirm flag: 409 with the count (null when RADIUS cannot be read), nothing saved or queued.
+    const ask = await admin.req('PATCH', `/api/v1/plans/${id.typed}`, { addressType: 'private_dynamic' });
+    expect(ask.status).toBe(409);
+    expect(ask.body.error.details).toMatchObject({ confirm: 'confirmDisconnect' });
+    expect(
+      (await h.db.collection<PlanDoc>('plans').findOne({ _id: new ObjectId(id.typed) }))?.addressType,
+    ).toBe('public_dynamic');
+    expect((await rows(id.typed!)).length).toBe(1);
+    const ok = await admin.req('PATCH', `/api/v1/plans/${id.typed}`, {
+      addressType: 'private_dynamic',
+      confirmDisconnect: true,
+    });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect((await rows(id.typed!)).map((r) => r.coa)).toEqual([
       { action: 'update', reason: 'plan_change' },
       { action: 'disconnect', reason: 'plan_change' },
@@ -213,3 +237,90 @@ describe('plan address type', () => {
     expect((await rows(id.legacy!)).length).toBe(n);
   });
 });
+
+// The live count needs the RADIUS database (CI); scope: a reseller counts only its own branch's users.
+describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
+  'address type change: "This disconnects N online users"',
+  () => {
+    it('counts fresh sessions on the plan, scope-aware; confirmed change goes through', async () => {
+      const run = randomBytes(3).toString('hex');
+      const pgAdmin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+      try {
+        // A top-level reseller with Manage plans makes its own plan.
+        const perms = RESELLER_PERMISSIONS.filter((p) => !L1_ONLY_PERMISSIONS.includes(p));
+        expect(
+          (await admin.req('PATCH', `/api/v1/resellers/${id.r1}`, { permissions: [...perms, 'plans.write'] }))
+            .status,
+        ).toBe(200);
+        const own = await rUser.req('POST', '/api/v1/plans', {
+          name: `Branch ${run}`,
+          downloadKbps: 20_000,
+          uploadKbps: 20_000,
+          pricePaise: 30_000,
+        });
+        expect(own.status, JSON.stringify(own.body)).toBe(201);
+        const mine = `at-mine-${run}`;
+        const sid = await seedSubscriber(h, tenant, mine);
+        await h.db
+          .collection('subscribers')
+          .updateOne({ _id: sid }, { $set: { resellerId: new ObjectId(id.r1) } });
+
+        // What the worker and FreeRADIUS would have written: 2 fresh sessions on the plan (one outside the reseller's
+        // branch), 1 stale, 1 on another plan.
+        const tid = (
+          await pgAdmin.query<{ id: number }>(
+            'INSERT INTO tenants (external_id, slug, name) VALUES ($1, $2, $2) RETURNING id',
+            [tenant.toHexString(), `addrtypes${run}`],
+          )
+        ).rows[0]!.id;
+        const planRow = async (ext: string, name: string) =>
+          (
+            await pgAdmin.query<{ id: number }>(
+              `INSERT INTO plans (external_id, tenant_id, name, rate_limit) VALUES ($1, $2, $3, '1M/1M') RETURNING id`,
+              [ext, tid, name],
+            )
+          ).rows[0]!.id;
+        const onPlan = await planRow(own.body.id, `b-${run}`);
+        const other = await planRow(new ObjectId().toHexString(), `o-${run}`);
+        const users: [string, number, string][] = [
+          [mine, onPlan, '1 minute'],
+          [`at-foreign-${run}`, onPlan, '1 minute'],
+          [`at-stale-${run}`, onPlan, '3 hours'],
+          [`at-other-${run}`, other, '1 minute'],
+        ];
+        for (const [u, planId, age] of users) {
+          await pgAdmin.query(
+            `INSERT INTO subscribers (external_id, tenant_id, username, password_enc, plan_id)
+           VALUES ($1, $2, $3, radius_encrypt_password('x', 'k'), $4)`,
+            [new ObjectId().toHexString(), tid, u, planId],
+          );
+          await pgAdmin.query(
+            `INSERT INTO radacct (tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, acctstarttime, acctupdatetime)
+           VALUES ($1, 'x', $2, $3, '192.0.2.3', now() - interval '4 hours', now() - $4::interval)`,
+            [tid, randomBytes(8).toString('hex'), u, age],
+          );
+        }
+        const path = `/api/v1/plans/${own.body.id}`;
+        const isp = await admin.req('PATCH', path, { addressType: 'public_dynamic' });
+        expect(isp.status).toBe(409);
+        expect(isp.body.error).toMatchObject({
+          message: 'This disconnects 2 online users; confirm to save.',
+          details: { online: 2 },
+        });
+        const branch = await rUser.req('PATCH', path, { addressType: 'public_dynamic' });
+        expect(branch.body.error).toMatchObject({
+          message: 'This disconnects 1 online user; confirm to save.',
+          details: { online: 1 },
+        });
+        const done = await rUser.req('PATCH', path, {
+          addressType: 'public_dynamic',
+          confirmDisconnect: true,
+        });
+        expect(done.status, JSON.stringify(done.body)).toBe(200);
+        expect(done.body.addressType).toBe('public_dynamic');
+      } finally {
+        await pgAdmin.end();
+      }
+    });
+  },
+);

@@ -7332,6 +7332,10 @@
                   "status": {
                     "type": "string",
                     "enum": ["active", "archived"]
+                  },
+                  "confirmDisconnect": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }
@@ -49425,6 +49429,10 @@
                   "status": {
                     "type": "string",
                     "enum": ["active", "archived"]
+                  },
+                  "confirmDisconnect": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }

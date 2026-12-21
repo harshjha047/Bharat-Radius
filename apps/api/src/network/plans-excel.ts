@@ -473,6 +473,16 @@ export class PlanExcel {
       }
       const patch = diff(comparable(ex), comparable(p.input));
       if (p.status !== ex.status) patch.status = p.status;
+      if ('addressType' in patch) {
+        // It disconnects the plan's online users, so it is confirmed in the plan form, never by a file.
+        res.errors.push({
+          row,
+          column: 'address_type',
+          message: 'Change the address type in the plan form (it disconnects online users)',
+        });
+        res.counts.invalid++;
+        continue;
+      }
       // Only the changed fields go through the PATCH rules, so a valid file never trips a cross-field check twice.
       const checked = updateBody.safeParse(patch);
       if (Object.keys(patch).length && !checked.success) {

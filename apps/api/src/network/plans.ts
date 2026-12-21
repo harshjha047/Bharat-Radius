@@ -16,6 +16,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 
 /** Set by radius_reply() from plan and subscriber fields; a plan attribute must not override them. */
@@ -114,6 +115,8 @@ export const updateBody = z
     hsnSac: fields.hsnSac.optional(),
     extraAttributes: fields.extraAttributes.optional(),
     status: z.enum(['active', 'archived']).optional(),
+    /** Required to change the address type: online users on the plan are disconnected (409 with the count without it). */
+    confirmDisconnect: z.literal(true).optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
 export const listQuery = pageQuery.extend({
@@ -210,6 +213,7 @@ export class PlansService {
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(Outbox) private readonly outbox: Outbox,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
   ) {}
 
   private col(ctx: AuthContext) {
@@ -332,7 +336,26 @@ export class PlansService {
       ...derived,
     };
     const unset: Record<string, ''> = {};
-    for (const [k, v] of Object.entries(b)) {
+    const { confirmDisconnect, ...changes } = b;
+    // A pool name replaces the address type, so it changes the type too.
+    const nextType =
+      changes.addressType !== undefined
+        ? changes.addressType
+        : changes.ipPool
+          ? null
+          : (cur.addressType ?? null);
+    if (nextType !== (cur.addressType ?? null) && !confirmDisconnect) {
+      const online = await this.sessions.onlineOnPlan(ctx, cur.tenantId, id);
+      throw new AppError(
+        409,
+        'CONFLICT',
+        online === null
+          ? 'Online users could not be counted. Changing the address type disconnects everyone online on this plan; confirm to save.'
+          : `This disconnects ${online} online user${online === 1 ? '' : 's'}; confirm to save.`,
+        { online, confirm: 'confirmDisconnect' },
+      );
+    }
+    for (const [k, v] of Object.entries(changes)) {
       if (v === null) unset[k] = '';
       else if (v !== undefined) set[k] = k === 'billingTypes' ? [...new Set(v as string[])] : v;
     }
