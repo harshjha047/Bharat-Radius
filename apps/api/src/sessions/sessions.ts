@@ -444,6 +444,33 @@ export class SessionsService {
     return { tenantId: s.tenantId, username };
   }
 
+  /**
+   * Users online now (fresh sessions) on a plan, limited to the caller's branch for a reseller. null: the RADIUS
+   * database is not reachable.
+   */
+  async onlineOnPlan(ctx: AuthContext, tenantId: ObjectId, planId: ObjectId): Promise<number | null> {
+    try {
+      const { mongoId, branch } = await this.scopeFor(ctx, tenantId.toHexString());
+      if (branch && !branch.usernames.length) return 0;
+      const t = await this.pgTenant(mongoId);
+      if (!t) return 0;
+      const params: unknown[] = [t.id, t.interim, planId.toHexString()];
+      const mine = branch ? `AND a.username = ANY($${params.push(branch.usernames)}::text[])` : '';
+      const { rows } = await this.db().query<{ n: string }>(
+        `SELECT count(DISTINCT lower(a.username)) AS n
+           FROM radacct a
+           JOIN subscribers s ON s.tenant_id = a.tenant_id AND lower(s.username) = lower(a.username)
+          WHERE a.tenant_id = $1 AND a.acctstoptime IS NULL
+            AND a.acctupdatetime > now() - make_interval(secs => 3 * $2::int)
+            AND s.plan_id = (SELECT id FROM plans WHERE external_id = $3) ${mine}`,
+        params,
+      );
+      return Number(rows[0]?.n ?? 0);
+    } catch {
+      return null;
+    }
+  }
+
   async live(ctx: AuthContext, q: z.output<typeof liveQuery>) {
     const { mongoId, branch } = await this.scopeFor(ctx, q.tenantId);
     const t = await this.pgTenant(mongoId);

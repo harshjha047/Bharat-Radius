@@ -70,3 +70,66 @@ describe('migration order 034 → 035', () => {
     await expect(subs.insertOne(sub({ status: 'paused', pppoePassword: pw }))).rejects.toThrow(/validation/);
   });
 });
+
+describe('migration 036 (router default pools) after 035', () => {
+  it('marks a default only where it is the only active, offered pool of its tag, and queues those routers', async () => {
+    await MIGRATIONS.find((m) => m.id === '035_password_learning')!.up(db);
+    const now = new Date();
+    const t = new ObjectId();
+    const [one, two, idle] = [new ObjectId(), new ObjectId(), new ObjectId()];
+    const pool = (
+      nasId: ObjectId,
+      name: string,
+      cidr: string,
+      tag: string,
+      o: Record<string, unknown> = {},
+    ) => ({
+      _id: new ObjectId(),
+      tenantId: t,
+      nasId,
+      name,
+      cidr,
+      allIps: false,
+      tag,
+      status: 'active',
+      provisioning: true,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: 't',
+      updatedBy: 't',
+      ...o,
+    });
+    await db
+      .collection('ip_pools')
+      .insertMany([
+        pool(one, 'only-priv', '100.64.0.0/24', 'private'),
+        pool(one, 'only-pub', '203.0.113.0/28', 'public'),
+        pool(two, 'priv-1', '100.64.1.0/24', 'private'),
+        pool(two, 'priv-2', '100.64.2.0/24', 'private'),
+        pool(idle, 'not-offered', '100.64.3.0/24', 'private', { provisioning: false }),
+      ]);
+    await MIGRATIONS.find((m) => m.id === '036_ip_address_types')!.up(db);
+    const defaults = await db
+      .collection('ip_pools')
+      .find({ default: true })
+      .map((p) => p.name as string)
+      .toArray();
+    expect(defaults.sort()).toEqual(['only-priv', 'only-pub']);
+    expect(
+      await db
+        .collection('outbox')
+        .find({ entity: 'nas' })
+        .map((r) => r.entityId.toHexString())
+        .toArray(),
+    ).toEqual([one.toHexString()]);
+    // One default per router and tag, enforced by the index.
+    await expect(
+      db
+        .collection('ip_pools')
+        .updateOne({ name: 'priv-1' }, { $set: { default: true } })
+        .then(() => db.collection('ip_pools').updateOne({ name: 'priv-2' }, { $set: { default: true } })),
+    ).rejects.toThrow(/duplicate key/);
+    // No plan gets a type: pool-name plans reply as before.
+    expect(await db.collection('plans').countDocuments({ addressType: { $exists: true } })).toBe(0);
+  });
+});

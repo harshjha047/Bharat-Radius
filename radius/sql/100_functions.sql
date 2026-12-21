@@ -58,7 +58,8 @@ BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.status AS sstatus, sub.mac_lock, sub.password_enc, sub.conn_type,
          coalesce(sub.sim_use, pl.sim_use, 1) AS sim, t.id AS tid, t.status AS tstatus, t.interim_interval AS interim,
          t.expired_mode = 'reject' AND (sub.plan_id IS NULL OR sub.expires_at <= now()) AS expired,
-         sub.pw_state, sub.reseller_ext AS sub_reseller, n.reseller_ext AS nas_reseller, w.mode AS learn_mode
+         sub.pw_state, sub.reseller_ext AS sub_reseller, n.reseller_ext AS nas_reseller, w.mode AS learn_mode,
+         sub.static_ip, pl.addr_type, n.public_pool
     INTO s
     FROM nas n
     JOIN tenants t ON t.id = n.tenant_id
@@ -85,6 +86,9 @@ BEGIN
     WHEN s.conn_type <> 'static' AND s.mac_lock IS NOT NULL AND s.mac_lock IS DISTINCT FROM v_mac
       THEN 'MAC address not allowed'
     WHEN s.expired THEN 'Subscriber account expired'
+    -- A public plan never falls back to the router's own (usually private) PPP profile pool.
+    WHEN s.addr_type = 'public_dynamic' AND s.conn_type = 'pppoe' AND s.static_ip IS NULL AND s.public_pool IS NULL
+      THEN 'No public address pool on this router'
   END;
 
   -- Simultaneous-use: only sessions heard from within 3 interim periods count, so a crashed router cannot lock users out.
@@ -211,7 +215,10 @@ DECLARE
   v_user text := coalesce(radius_static_user(p_nas, p_user), p_user);
 BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.plan_id, sub.expires_at, sub.static_ip, sub.fup_active, sub.conn_type,
-         pl.rate_limit, pl.fup_rate, pl.ip_pool,
+         pl.rate_limit, pl.fup_rate,
+         -- Address type: the login router's default pool; no type: the plan's own pool name (as before types).
+         CASE pl.addr_type WHEN 'private_dynamic' THEN n.private_pool WHEN 'public_dynamic' THEN n.public_pool
+              ELSE pl.ip_pool END AS ip_pool,
          t.expired_rate, t.expired_address_list, t.expired_session_secs, t.interim_interval
     INTO r
     FROM nas n

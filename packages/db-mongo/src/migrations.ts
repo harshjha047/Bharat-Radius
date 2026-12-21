@@ -1,4 +1,4 @@
-import type { ObjectId } from 'mongodb';
+import { ObjectId as Oid, type Db, type ObjectId } from 'mongodb';
 import { ensureCollection, ensureIndexes, USERNAME_COLLATION, type Migration } from './helpers.js';
 
 const oid = { bsonType: 'objectId' };
@@ -1620,6 +1620,72 @@ const passwordLearning: Migration = {
   },
 };
 
+/** Adds properties to a collection's current validator (patched, not rewritten; composes in either order). */
+async function addProperties(db: Db, name: string, props: Record<string, unknown>) {
+  const [info] = await db.listCollections({ name }).toArray();
+  const current = (
+    info as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
+  )?.options?.validator?.$jsonSchema;
+  if (!current) return;
+  const schema = structuredClone(current) as { properties?: Record<string, unknown> };
+  schema.properties = { ...schema.properties, ...props };
+  await ensureCollection(db, name, schema);
+}
+
+/**
+ * Per-router address pools (docs/design/per-router-ip-pools.md): a plan's address type picks the login router's
+ * default pool. A pool becomes default only where it is the router's only active, offered pool of its tag; elsewhere
+ * the panel asks. No plan gets a type, so RADIUS replies stay as they were.
+ */
+const ipAddressTypes: Migration = {
+  id: '036_ip_address_types',
+  async up(db) {
+    await addProperties(db, 'plans', { addressType: { enum: ['private_dynamic', 'public_dynamic'] } });
+    await addProperties(db, 'ip_pools', { default: { bsonType: 'bool' } });
+    await ensureIndexes(db, 'ip_pools', [
+      {
+        key: { tenantId: 1, nasId: 1, tag: 1 },
+        name: 'one_default_per_router_tag',
+        unique: true,
+        partialFilterExpression: { default: true },
+      },
+    ]);
+    const groups = await db
+      .collection('ip_pools')
+      .aggregate<{ _id: { tenantId: ObjectId; nasId: ObjectId }; ids: ObjectId[]; hasDefault: boolean }>([
+        { $match: { status: 'active', provisioning: true } },
+        {
+          $group: {
+            _id: { tenantId: '$tenantId', nasId: '$nasId', tag: '$tag' },
+            ids: { $push: '$_id' },
+            hasDefault: { $max: { $eq: ['$default', true] } },
+          },
+        },
+        { $match: { 'ids.1': { $exists: false }, hasDefault: false } },
+      ])
+      .toArray();
+    if (!groups.length) return;
+    await db
+      .collection('ip_pools')
+      .updateMany({ _id: { $in: groups.flatMap((g) => g.ids) } }, { $set: { default: true } });
+    // The routers' RADIUS rows carry the default pool names: sync them.
+    const now = new Date();
+    const routers = new Map(groups.map((g) => [g._id.nasId.toHexString(), g._id]));
+    await db.collection('outbox').insertMany(
+      [...routers.values()].map((r) => ({
+        _id: new Oid(),
+        tenantId: r.tenantId,
+        entity: 'nas',
+        entityId: r.nasId,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now,
+        createdAt: now,
+      })),
+    );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1656,4 +1722,5 @@ export const MIGRATIONS: readonly Migration[] = [
   rechargeBatches,
   subscriberNewInactive,
   passwordLearning,
+  ipAddressTypes,
 ];

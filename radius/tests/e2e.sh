@@ -178,6 +178,37 @@ check "static IP -> Framed-IP-Address" has "$r" "Framed-IP-Address = 100.64.9.9"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pool,User-Password=Pa55-x')"
 check "plan pool -> Framed-Pool" has "$r" 'Framed-Pool = "pool-e2e"'
 check "plan_attributes appended" has "$r" "Idle-Timeout = 900"
+
+echo "[Address types: the login router's default pool]"
+q -1 -v key="$RADIUS_PW_KEY" <<'SQL' >/dev/null
+INSERT INTO plans (tenant_id, name, rate_limit, ip_pool, sim_use, addr_type)
+SELECT id, 'priv', '10M/10M', NULL, 1, 'private_dynamic' FROM tenants WHERE slug = 'e2e-a' UNION ALL
+SELECT id, 'pub', '10M/10M', NULL, 1, 'public_dynamic' FROM tenants WHERE slug = 'e2e-a';
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, expires_at)
+SELECT t.id, u.name, radius_encrypt_password('Pa55-x', :'key'), p.id, 'active', now() + interval '30 days'
+  FROM tenants t JOIN (VALUES ('e2e-priv', 'priv'), ('e2e-pub', 'pub')) AS u(name, plan) ON true
+  JOIN plans p ON p.tenant_id = t.id AND p.name = u.plan
+ WHERE t.slug = 'e2e-a';
+SQL
+legacy_reply() { q -c "SELECT string_agg(attribute || ' ' || value, ';' ORDER BY attribute) FROM radius_reply('$NAS_A', 'e2e-pool') WHERE attribute <> 'Session-Timeout'"; }
+LEGACY_BEFORE="$(legacy_reply)"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-priv,User-Password=Pa55-x')"
+check "private type, router has no default: accepted without Framed-Pool (router's own pool)" \
+  has "$r" "Received Access-Accept"
+check "  no Framed-Pool sent" lacks "$r" "Framed-Pool"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pub,User-Password=Pa55-x')"
+check "public type, router has no default public pool: rejected" has "$r" "Received Access-Reject"
+check "  reason logged: No public address pool on this router" \
+  eq "$(reason "$TA" e2e-pub)" "No public address pool on this router"
+q -c "UPDATE nas SET private_pool = 'e2e-priv-pool', public_pool = 'e2e-pub-pool' WHERE nasname = '$NAS_A'" >/dev/null
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-priv,User-Password=Pa55-x')"
+check "private type -> the router's default private pool" has "$r" 'Framed-Pool = "e2e-priv-pool"'
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pub,User-Password=Pa55-x')"
+check "public type -> the router's default public pool" has "$r" 'Framed-Pool = "e2e-pub-pool"'
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pool,User-Password=Pa55-x')"
+check "legacy plan with a pool name: still its own pool on a router with defaults" has "$r" 'Framed-Pool = "pool-e2e"'
+check "  legacy plan reply identical with and without router defaults" eq "$(legacy_reply)" "$LEGACY_BEFORE"
+q -c "UPDATE nas SET private_pool = NULL, public_pool = NULL WHERE nasname = '$NAS_A'" >/dev/null
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fup,User-Password=Pa55-x')"
 check "FUP active -> FUP speed + address list 'fup'" has "$(tr '\n' ' ' <<<"$r")" 'Mikrotik-Rate-Limit = "5M/5M".*Mikrotik-Address-List = "fup"'
 

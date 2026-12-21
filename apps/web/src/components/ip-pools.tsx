@@ -38,6 +38,7 @@ export function IpPools({ nasId }: { nasId: string }) {
   const [editing, setEditing] = useState<Pool | 'new' | null>(null);
   const [removing, setRemoving] = useState<Pool | null>(null);
   const [script, setScript] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
   const sync = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/pools/sync', { params: { path: { id: nasId } } })),
@@ -54,6 +55,14 @@ export function IpPools({ nasId }: { nasId: string }) {
       setRemoving(null);
       refresh();
       toast.success('Pool deleted');
+    },
+  });
+  const reconnect = useMutation({
+    mutationFn: () =>
+      unwrap(api.POST('/api/v1/nas/{id}/pools/reconnect', { params: { path: { id: nasId } } })),
+    onSuccess: () => {
+      setReconnecting(false);
+      toast.success('Users on address-type plans are being reconnected');
     },
   });
   const showScript = useMutation({
@@ -84,6 +93,9 @@ export function IpPools({ nasId }: { nasId: string }) {
                 <RefreshCw /> Push all
               </Button>
             ) : null}
+            <Button variant="outline" onClick={() => setReconnecting(true)}>
+              Reconnect
+            </Button>
           </>
         ) : null}
         {write ? (
@@ -108,6 +120,7 @@ export function IpPools({ nasId }: { nasId: string }) {
                 <Badge tone={p.tag === 'public' ? 'info' : 'neutral'}>
                   {p.tag === 'public' ? 'Public' : 'Private'}
                 </Badge>
+                {p.default ? <Badge tone="success">Default</Badge> : null}
                 {p.status === 'inactive' ? <Badge tone="neutral">Inactive</Badge> : null}
                 {!p.provisioning ? <Badge tone="neutral">Not offered</Badge> : null}
               </span>
@@ -222,6 +235,17 @@ export function IpPools({ nasId }: { nasId: string }) {
         loading={remove.isPending}
         onConfirm={() => removing && remove.mutate(removing)}
       />
+
+      <ConfirmDialog
+        open={reconnecting}
+        onOpenChange={setReconnecting}
+        title="Reconnect users on this router?"
+        description="Users online through this router on a plan with an address type are disconnected; their routers dial again and get an address from this router’s current default pool. Use it after changing a default."
+        confirmLabel="Reconnect"
+        destructive
+        loading={reconnect.isPending}
+        onConfirm={() => reconnect.mutate()}
+      />
     </div>
   );
 }
@@ -245,6 +269,7 @@ function PoolForm({
     status: pool?.status ?? 'active',
     provisioning: pool?.provisioning ?? true,
     allIps: pool?.allIps ?? false,
+    default: pool?.default ?? false,
     remark: pool?.remark ?? '',
   });
   const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
@@ -265,6 +290,7 @@ function PoolForm({
         status: v.status,
         provisioning: v.provisioning,
         allIps: v.allIps,
+        default: v.default,
         remark: v.remark.trim() || (pool ? null : undefined),
       };
       return pool
@@ -356,6 +382,10 @@ function PoolForm({
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
           All IPs (include network and broadcast; routed public blocks)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
+          Default {tag} pool of this router (plans with a {tag} address type use it)
         </label>
         <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
           <Textarea

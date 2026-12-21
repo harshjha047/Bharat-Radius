@@ -6210,6 +6210,17 @@
                           "ipPool": {
                             "type": ["string", "null"]
                           },
+                          "addressType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["private_dynamic", "public_dynamic"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "simUse": {
                             "type": "number"
                           },
@@ -6274,6 +6285,7 @@
                           "fupCycle",
                           "validityDays",
                           "ipPool",
+                          "addressType",
                           "simUse",
                           "billingTypes",
                           "pricePaise",
@@ -6436,6 +6448,10 @@
                   "ipPool": {
                     "type": "string",
                     "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "addressType": {
+                    "type": "string",
+                    "enum": ["private_dynamic", "public_dynamic"]
                   },
                   "simUse": {
                     "default": 1,
@@ -6661,6 +6677,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -6725,6 +6752,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -6936,6 +6964,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -7000,6 +7039,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -7207,6 +7247,17 @@
                       }
                     ]
                   },
+                  "addressType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["private_dynamic", "public_dynamic"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "simUse": {
                     "type": "integer",
                     "minimum": 1,
@@ -7281,6 +7332,10 @@
                   "status": {
                     "type": "string",
                     "enum": ["active", "archived"]
+                  },
+                  "confirmDisconnect": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }
@@ -7429,6 +7484,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -7493,6 +7559,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -20023,6 +20090,17 @@
                           "ipPool": {
                             "type": ["string", "null"]
                           },
+                          "addressType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["private_dynamic", "public_dynamic"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "simUse": {
                             "type": "number"
                           },
@@ -20087,6 +20165,7 @@
                           "fupCycle",
                           "validityDays",
                           "ipPool",
+                          "addressType",
                           "simUse",
                           "billingTypes",
                           "pricePaise",
@@ -20254,6 +20333,10 @@
                   "ipPool": {
                     "type": "string",
                     "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "addressType": {
+                    "type": "string",
+                    "enum": ["private_dynamic", "public_dynamic"]
                   },
                   "simUse": {
                     "default": 1,
@@ -20479,6 +20562,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -20543,6 +20637,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -31386,6 +31481,9 @@
                           "provisioning": {
                             "type": "boolean"
                           },
+                          "default": {
+                            "type": "boolean"
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -31435,6 +31533,7 @@
                           "tag",
                           "status",
                           "provisioning",
+                          "default",
                           "remark",
                           "inUse",
                           "sync",
@@ -31545,6 +31644,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "default": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "remark": {
                     "type": "string",
                     "maxLength": 300
@@ -31608,6 +31711,9 @@
                     "provisioning": {
                       "type": "boolean"
                     },
+                    "default": {
+                      "type": "boolean"
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -31657,6 +31763,7 @@
                     "tag",
                     "status",
                     "provisioning",
+                    "default",
                     "remark",
                     "inUse",
                     "sync",
@@ -31755,6 +31862,9 @@
                   "allIps": {
                     "type": "boolean"
                   },
+                  "default": {
+                    "type": "boolean"
+                  },
                   "remark": {
                     "anyOf": [
                       {
@@ -31824,6 +31934,9 @@
                     "provisioning": {
                       "type": "boolean"
                     },
+                    "default": {
+                      "type": "boolean"
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -31873,6 +31986,7 @@
                     "tag",
                     "status",
                     "provisioning",
+                    "default",
                     "remark",
                     "inUse",
                     "sync",
@@ -32067,6 +32181,9 @@
                           "provisioning": {
                             "type": "boolean"
                           },
+                          "default": {
+                            "type": "boolean"
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -32116,6 +32233,7 @@
                           "tag",
                           "status",
                           "provisioning",
+                          "default",
                           "remark",
                           "inUse",
                           "sync",
@@ -32132,6 +32250,80 @@
                     }
                   },
                   "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/reconnect": {
+      "post": {
+        "summary": "Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
                   "additionalProperties": false
                 }
               }
@@ -48864,6 +49056,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -48928,6 +49131,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -49140,6 +49344,17 @@
                       }
                     ]
                   },
+                  "addressType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["private_dynamic", "public_dynamic"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "simUse": {
                     "type": "integer",
                     "minimum": 1,
@@ -49214,6 +49429,10 @@
                   "status": {
                     "type": "string",
                     "enum": ["active", "archived"]
+                  },
+                  "confirmDisconnect": {
+                    "type": "boolean",
+                    "const": true
                   }
                 }
               }
@@ -49362,6 +49581,17 @@
                     "ipPool": {
                       "type": ["string", "null"]
                     },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "simUse": {
                       "type": "number"
                     },
@@ -49426,6 +49656,7 @@
                     "fupCycle",
                     "validityDays",
                     "ipPool",
+                    "addressType",
                     "simUse",
                     "billingTypes",
                     "pricePaise",
@@ -54209,6 +54440,9 @@
                           "provisioning": {
                             "type": "boolean"
                           },
+                          "default": {
+                            "type": "boolean"
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -54258,6 +54492,7 @@
                           "tag",
                           "status",
                           "provisioning",
+                          "default",
                           "remark",
                           "inUse",
                           "sync",
@@ -54373,6 +54608,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "default": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "remark": {
                     "type": "string",
                     "maxLength": 300
@@ -54436,6 +54675,9 @@
                     "provisioning": {
                       "type": "boolean"
                     },
+                    "default": {
+                      "type": "boolean"
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -54485,6 +54727,7 @@
                     "tag",
                     "status",
                     "provisioning",
+                    "default",
                     "remark",
                     "inUse",
                     "sync",
@@ -54675,6 +54918,9 @@
                           "provisioning": {
                             "type": "boolean"
                           },
+                          "default": {
+                            "type": "boolean"
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -54724,6 +54970,7 @@
                           "tag",
                           "status",
                           "provisioning",
+                          "default",
                           "remark",
                           "inUse",
                           "sync",
@@ -54740,6 +54987,86 @@
                     }
                   },
                   "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/{id}/pools/reconnect": {
+      "post": {
+        "summary": "Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default) (panel POST /nas/:id/pools/reconnect)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "highImpact": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
                   "additionalProperties": false
                 }
               }
@@ -54918,6 +55245,9 @@
                   "allIps": {
                     "type": "boolean"
                   },
+                  "default": {
+                    "type": "boolean"
+                  },
                   "remark": {
                     "anyOf": [
                       {
@@ -54987,6 +55317,9 @@
                     "provisioning": {
                       "type": "boolean"
                     },
+                    "default": {
+                      "type": "boolean"
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -55036,6 +55369,7 @@
                     "tag",
                     "status",
                     "provisioning",
+                    "default",
                     "remark",
                     "inUse",
                     "sync",

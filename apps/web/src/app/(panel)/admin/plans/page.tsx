@@ -10,8 +10,8 @@ import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/input';
-import { ErrorState, PageHeader } from '@/components/ui/misc';
-import { api, unwrap } from '@/lib/api';
+import { ConfirmDialog, ErrorState, PageHeader } from '@/components/ui/misc';
+import { api, ApiError, unwrap } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import { usePlans, type Plan } from '@/lib/queries';
 import { fmtBytes, fmtKbps, fmtRupees, plural } from '@/lib/utils';
@@ -23,6 +23,10 @@ export default function PlansPage() {
   const [editing, setEditing] = useState<Plan | 'new' | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [importing, setImporting] = useState(false);
+  /** An address-type change waiting for "disconnects N online users" to be confirmed. */
+  const [confirming, setConfirming] = useState<{ body: Record<string, unknown>; message: string } | null>(
+    null,
+  );
   const write = can('plans.write');
   const me = useMe().data?.user;
   const reseller = me?.type === 'reseller';
@@ -197,12 +201,41 @@ export default function PlansPage() {
               key={editing === 'new' ? 'new' : editing.id}
               plan={editing === 'new' ? undefined : editing}
               submitting={save.isPending}
-              onSubmit={(b) => save.mutateAsync(b)}
+              onSubmit={async (b) => {
+                try {
+                  await save.mutateAsync(b);
+                } catch (e) {
+                  const d =
+                    e instanceof ApiError ? (e.details as { confirm?: string } | undefined) : undefined;
+                  if (e instanceof ApiError && e.status === 409 && d?.confirm === 'confirmDisconnect')
+                    setConfirming({ body: b, message: e.message });
+                  else throw e;
+                }
+              }}
               onCancel={() => setEditing(null)}
             />
           ) : null}
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={!!confirming}
+        onOpenChange={(o) => !o && setConfirming(null)}
+        title="Change the address type?"
+        description={`${confirming?.message ?? ''} Their routers dial again and get an address of the new type.`}
+        confirmLabel="Change and disconnect"
+        destructive
+        loading={save.isPending}
+        onConfirm={() =>
+          confirming &&
+          save.mutateAsync({ ...confirming.body, confirmDisconnect: true }).then(
+            () => setConfirming(null),
+            (e: Error) => {
+              setConfirming(null);
+              toast.error(e.message);
+            },
+          )
+        }
+      />
       <Dialog open={importing} onOpenChange={setImporting}>
         <DialogContent wide title="Import plans">
           {importing ? (

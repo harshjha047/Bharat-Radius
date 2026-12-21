@@ -59,6 +59,11 @@ export const PLAN_COLUMNS: readonly Column[] = [
   { key: 'burst_threshold_upload_mbps', example: '', help: '' },
   { key: 'burst_seconds', example: '', help: '1-3600' },
   { key: 'ip_pool', example: '', help: 'MikroTik /ip pool name; empty = router default' },
+  {
+    key: 'address_type',
+    example: '',
+    help: "private_dynamic or public_dynamic: the login router's default pool (leave ip_pool empty)",
+  },
   { key: 'sim_use', example: 1, help: 'Logins at once; empty = 1' },
   {
     key: 'extra_attributes',
@@ -144,6 +149,7 @@ function comparable(p: CreateInput | PlanDoc) {
     fupCycle: p.fup ? (p.fupCycle ?? 'billing_cycle') : null,
     validityDays: p.validityDays,
     ipPool: p.ipPool ?? null,
+    addressType: p.addressType ?? null,
     simUse: p.simUse,
     billingTypes: [...new Set(p.billingTypes)].sort(),
     pricePaise: p.pricePaise,
@@ -311,6 +317,7 @@ export class PlanExcel {
       fupCycle: get('fup_cycle').toLowerCase() || undefined,
       validityDays: num('validity_days', true),
       ipPool: get('ip_pool') || undefined,
+      addressType: get('address_type').toLowerCase() || undefined,
       simUse: num('sim_use', true),
       billingTypes: billing.length ? billing : undefined,
       pricePaise: price === undefined ? undefined : Math.round(price * 100),
@@ -329,6 +336,7 @@ export class PlanExcel {
       fupCycle: 'fup_cycle',
       validityDays: 'validity_days',
       ipPool: 'ip_pool',
+      addressType: 'address_type',
       simUse: 'sim_use',
       billingTypes: 'billing_types',
       pricePaise: 'price',
@@ -336,6 +344,8 @@ export class PlanExcel {
       hsnSac: 'hsn_sac',
       extraAttributes: 'extra_attributes',
     };
+    if (raw.ipPool && raw.addressType)
+      issues.push({ row, column: 'address_type', message: 'Fill address_type or ip_pool, not both' });
     const parsed = createBody.safeParse(raw);
     let input: CreateInput | undefined;
     if (!parsed.success) {
@@ -463,6 +473,16 @@ export class PlanExcel {
       }
       const patch = diff(comparable(ex), comparable(p.input));
       if (p.status !== ex.status) patch.status = p.status;
+      if ('addressType' in patch) {
+        // It disconnects the plan's online users, so it is confirmed in the plan form, never by a file.
+        res.errors.push({
+          row,
+          column: 'address_type',
+          message: 'Change the address type in the plan form (it disconnects online users)',
+        });
+        res.counts.invalid++;
+        continue;
+      }
       // Only the changed fields go through the PATCH rules, so a valid file never trips a cross-field check twice.
       const checked = updateBody.safeParse(patch);
       if (Object.keys(patch).length && !checked.success) {

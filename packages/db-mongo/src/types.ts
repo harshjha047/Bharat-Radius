@@ -147,6 +147,8 @@ export interface IpPoolDoc extends Standard {
   status: 'active' | 'inactive';
   /** Offered to plans and customers. */
   provisioning: boolean;
+  /** The router's default pool for its tag: plans with an address type get it (at most one per router and tag). */
+  default?: boolean;
   remark?: string;
   /** Last push to the router. manual: the panel cannot write there (paste the commands). */
   sync?: { state: 'synced' | 'manual' | 'failed'; at: Date; message?: string };
@@ -411,6 +413,9 @@ export interface NasDiscovered {
   errors: string[];
 }
 
+export const PLAN_ADDRESS_TYPES = ['private_dynamic', 'public_dynamic'] as const;
+export type PlanAddressType = (typeof PLAN_ADDRESS_TYPES)[number];
+
 export interface PlanDoc extends Standard {
   _id: ObjectId;
   tenantId: ObjectId;
@@ -437,6 +442,9 @@ export interface PlanDoc extends Standard {
   fupRate?: string;
   fupCycle?: 'billing_cycle' | 'calendar_month';
   validityDays: number;
+  /** Address from the login router's default pool of this kind (docs/design/per-router-ip-pools.md). */
+  addressType?: PlanAddressType;
+  /** Legacy: one RouterOS pool name sent as Framed-Pool on every router (never together with addressType). */
   ipPool?: string;
   simUse: number;
   billingTypes: ('prepaid' | 'postpaid')[];
