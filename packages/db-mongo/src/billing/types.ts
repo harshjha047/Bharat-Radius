@@ -273,6 +273,8 @@ export type PaymentStatus = 'created' | 'pending' | 'captured' | 'failed' | 'ref
 export interface PaymentPurpose {
   type: 'recharge' | 'invoice';
   planId?: ObjectId;
+  /** Public fixed plan: the router (checked when the link was made) to take the customer's fixed address from. */
+  fixedNasId?: ObjectId;
   invoiceId?: ObjectId;
 }
 
@@ -311,7 +313,13 @@ export interface PaymentDoc {
 }
 
 export type TemplateKey =
-  'expiry_reminder' | 'expired' | 'payment_receipt' | 'invoice_issued' | 'overdue_suspended' | 'otp';
+  | 'expiry_reminder'
+  | 'expired'
+  | 'payment_receipt'
+  | 'invoice_issued'
+  | 'overdue_suspended'
+  | 'otp'
+  | 'fixed_ip_pending';
 
 export interface MessageTemplateDoc {
   _id: ObjectId;

@@ -247,6 +247,7 @@ export class RadiusSync {
         pwState,
         s.learnEpoch ?? 0,
         s.resellerId?.toHexString() ?? null,
+        s.network.fixedNasId?.toHexString() ?? null,
       ];
       const keep = `subscribers.pw_state = 'learned' AND subscribers.learn_epoch = $15 AND $14 = 'pending'`;
       const cols = `tenant_id = $2, username = $3,
@@ -254,7 +255,8 @@ export class RadiusSync {
                                         ELSE radius_encrypt_password($4, $5) END,
                     pw_state = CASE WHEN ${keep} THEN 'learned' ELSE $14 END,
                     plan_id = $6, status = $7, expires_at = $8, static_ip = $9::inet, mac_lock = $10, sim_use = $11,
-                    fup_active = $12, conn_type = $13, learn_epoch = $15, reseller_ext = $16, updated_at = now()`;
+                    fup_active = $12, conn_type = $13, learn_epoch = $15, reseller_ext = $16, fixed_nas_ext = $17,
+                    updated_at = now()`;
       const pgId = await upsert(tx, [
         { sql: `UPDATE subscribers SET ${cols} WHERE external_id = $1 RETURNING id`, params: p },
         {
@@ -265,9 +267,9 @@ export class RadiusSync {
         {
           sql: `INSERT INTO subscribers (external_id, tenant_id, username, password_enc, plan_id, status, expires_at,
                                          static_ip, mac_lock, sim_use, fup_active, conn_type, pw_state, learn_epoch,
-                                         reseller_ext)
+                                         reseller_ext, fixed_nas_ext)
                 VALUES ($1, $2, $3, radius_encrypt_password($4, $5), $6, $7, $8, $9::inet, $10, $11, $12, $13, $14,
-                        $15, $16)
+                        $15, $16, $17)
                 RETURNING id`,
           params: p,
         },

@@ -29,6 +29,7 @@ import { AppError, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, objectId, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { FixedIpRouter } from '../subscribers/fixed-ip-router.js';
 import { Outbox } from '../sync/outbox.js';
 import { assertBranchOpen, idempotencyKey, istDayRange, requireTenant } from './common.js';
 
@@ -109,6 +110,7 @@ export class PaymentsService {
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
+    @Inject(FixedIpRouter) private readonly fixedRouter: FixedIpRouter,
   ) {}
 
   private get db() {
@@ -207,7 +209,7 @@ export class PaymentsService {
       .collection<SubscriberDoc>('subscribers')
       .findOne({ _id: b.subscriberId, status: { $ne: 'deleted' } });
     if (!s) throw notFound('Subscriber');
-    const doc = await this.createLink(s, b, ctx.userId.toHexString());
+    const doc = await this.createLink(s, b, ctx.userId.toHexString(), ctx);
     return (await this.withSubs([doc]))(doc);
   }
 
@@ -219,6 +221,8 @@ export class PaymentsService {
     s: SubscriberDoc,
     b: { gateway: 'razorpay' | 'cashfree'; planId?: ObjectId | undefined; invoiceId?: ObjectId | undefined },
     actor: string,
+    /** Staff (router scope applies); absent: the signed-in customer. */
+    ctx?: AuthContext,
   ): Promise<PaymentDoc> {
     const tenantId = s.tenantId;
     const tenant = (await this.db.collection<BillingTenant>('tenants').findOne({ _id: tenantId }))!;
@@ -240,7 +244,12 @@ export class PaymentsService {
       }
       amount = grossPrice(await customerPrice(this.db, s.resellerId, plan), plan.gstRatePercent);
       purposeText = `${plan.name} recharge for ${s.username ?? s.customerNo}`;
-      purpose = { type: 'recharge', planId: plan._id };
+      // Public fixed plan: refuse now if no address can come from the last router (the customer has not paid yet).
+      const fixedNasId =
+        plan.addressType === 'public_fixed' && !s.network.fixedPoolId
+          ? await this.fixedRouter.forSubscriber(ctx ?? null, s)
+          : undefined;
+      purpose = { type: 'recharge', planId: plan._id, ...(fixedNasId ? { fixedNasId } : {}) };
     } else {
       const inv = await this.db
         .collection<InvoiceDoc>('invoices')

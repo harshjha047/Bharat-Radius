@@ -9,3 +9,4 @@ export * from './coa-policy.js';
 export * from './billing/index.js';
 export * from './plans.js';
 export * from './integrations.js';
+export * from './fixed-ip.js';

@@ -62,6 +62,8 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/subscribers/:id/suspend': 'subA',
   '/api/v1/subscribers/:id/activate': 'subA',
   '/api/v1/subscribers/:id/kick': 'subA',
+  '/api/v1/subscribers/:id/fixed-ip': 'subA',
+  '/api/v1/nas/:id/fixed-ips/free': 'nasA',
   '/api/v1/subscribers/:id/mac-reset': 'subA',
   '/api/v1/subscribers/:id/portal-reset': 'subA',
   '/api/v1/subscribers/:id/access-log': 'subA',
@@ -180,6 +182,7 @@ const NOT_RECORD_ROUTES = new Set([
 ]);
 
 const BODIES: Record<string, unknown> = {
+  'POST /api/v1/subscribers/:id/fixed-ip': { nasId: '0123456789abcdef01234567' },
   'PUT /api/v1/nas/:id/api': { enabled: true, username: 'api', password: 'x' },
   'POST /api/v1/nas/:id/setup': {},
   'POST /api/v1/nas/:id/setup/push': { username: 'tenant-b', password: 'not-a-real-pw' },

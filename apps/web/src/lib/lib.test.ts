@@ -122,6 +122,7 @@ describe('PATCH bodies', () => {
     gstin: '',
     billingType: 'prepaid',
     planId: '',
+    routerId: '',
     expiresAt: '',
     staticIp: '',
     macLock: '',

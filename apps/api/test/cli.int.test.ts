@@ -76,3 +76,29 @@ describe('cli reset-password', () => {
     expect(() => run(['--tenant', 'clitest', '--email', 'a@cli.in'], 'short\n')).toThrow(/password/);
   });
 });
+
+describe('cli tenant-feature', () => {
+  it('turns advanced addressing on and off for one ISP, audited; refuses bad values and unknown ISPs', async () => {
+    const run = (args: string[]) =>
+      execFileSync(process.execPath, [CLI, 'tenant-feature', ...args], {
+        env: { ...process.env, MONGO_URL: h.config.MONGO_URL },
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+    const flag = async () =>
+      (await h.db.collection('tenants').findOne({ slug: 'clitest' }))?.features?.advancedAddressing;
+    expect(run(['--tenant', 'clitest', '--advanced-addressing', 'on'])).toContain('advanced addressing on');
+    expect(await flag()).toBe(true);
+    run(['--tenant', 'clitest', '--advanced-addressing', 'off']);
+    expect(await flag()).toBe(false);
+    const audit = await h.db
+      .collection('audit_logs')
+      .find({ action: 'tenant.feature', 'actor.id': 'cli' })
+      // Two CLI processes in the same second: ObjectIds from different processes do not sort by time.
+      .sort({ createdAt: 1 })
+      .toArray();
+    expect(audit.map((a) => a.after)).toEqual([{ advancedAddressing: true }, { advancedAddressing: false }]);
+    expect(() => run(['--tenant', 'clitest', '--advanced-addressing', 'yes'])).toThrow(/on or off/);
+    expect(() => run(['--tenant', 'nobody', '--advanced-addressing', 'on'])).toThrow(/no tenant/);
+  });
+});

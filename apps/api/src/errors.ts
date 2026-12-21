@@ -26,6 +26,7 @@ export type ErrorCode =
   | 'LINK_EXPIRED'
   | 'MAINTENANCE'
   | 'ROUTER_UNAVAILABLE'
+  | 'FEATURE_OFF'
   | 'INTERNAL';
 
 /** The only error type services throw on purpose; anything else becomes INTERNAL with the request id. */

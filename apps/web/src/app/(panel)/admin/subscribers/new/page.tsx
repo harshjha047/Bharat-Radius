@@ -9,6 +9,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { PageHeader, SecretBox } from '@/components/ui/misc';
 import { api, unwrap } from '@/lib/api';
 import type { Subscriber } from '@/lib/queries';
+import { toast } from '@/lib/toast';
 
 function NewSubscriber() {
   const router = useRouter();
@@ -26,6 +27,7 @@ function NewSubscriber() {
       unwrap(api.POST('/api/v1/subscribers', { body: body as never })),
     onSuccess: (s) => {
       void qc.invalidateQueries({ queryKey: ['subscribers'] });
+      for (const w of s.warnings ?? []) toast.warning(w);
       if (s.pppoePassword) setCreated(s);
       else router.replace(`/admin/subscribers/${s.id}`);
     },

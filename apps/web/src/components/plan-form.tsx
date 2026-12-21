@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
+import { useAdvancedAddressing } from '@/lib/auth';
 import { api, unwrap } from '@/lib/api';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import type { Plan } from '@/lib/queries';
@@ -39,7 +40,7 @@ const schema = z
       .regex(/^[1-9]\d{0,4}$/, 'A whole number from 1'),
     validityUnit: z.enum(['days', 'weeks', 'months', 'years']),
     ipPool: z.string().regex(/^([\w.-]{1,64})?$/, 'Letters, digits, . _ -'),
-    addressType: z.enum(['', 'private_dynamic', 'public_dynamic']),
+    addressType: z.enum(['', 'private_dynamic', 'public_dynamic', 'public_fixed']),
     simUse: z.string().regex(/^([1-9]|10)$/, '1–10'),
     prepaid: z.boolean(),
     postpaid: z.boolean(),
@@ -178,6 +179,8 @@ export function PlanForm({
   onCancel: () => void;
 }) {
   const editing = !!plan;
+  // Without the feature the type is hidden, unless this plan already has one (kept as it is).
+  const showType = useAdvancedAddressing() || !!plan?.addressType;
   const {
     register,
     handleSubmit,
@@ -323,18 +326,23 @@ export function PlanForm({
           <Field label="HSN/SAC" htmlFor="p-sac" error={err('hsnSac')}>
             <Input id="p-sac" inputMode="numeric" {...register('hsnSac')} />
           </Field>
-          <Field
-            label="Address type"
-            htmlFor="p-addr"
-            error={err('addressType')}
-            hint="Private or public: each router hands out its own default pool of that kind (Routers → router → IP pools)."
-          >
-            <Select id="p-addr" {...register('addressType')}>
-              <option value="">By IP pool name (below)</option>
-              <option value="private_dynamic">Private, from the router’s default private pool</option>
-              <option value="public_dynamic">Public, from the router’s default public pool</option>
-            </Select>
-          </Field>
+          {showType ? (
+            <Field
+              label="Address type"
+              htmlFor="p-addr"
+              error={err('addressType')}
+              hint="Private or public: each router hands out its own default pool of that kind (Routers → router → IP pools)."
+            >
+              <Select id="p-addr" {...register('addressType')}>
+                <option value="">By IP pool name (below)</option>
+                <option value="private_dynamic">Private, from the router’s default private pool</option>
+                <option value="public_dynamic">Public, from the router’s default public pool</option>
+                <option value="public_fixed">
+                  Public fixed: one address per customer (Fixed IP on the customer)
+                </option>
+              </Select>
+            </Field>
+          ) : null}
           <Field
             label="IP pool"
             htmlFor="p-pool"

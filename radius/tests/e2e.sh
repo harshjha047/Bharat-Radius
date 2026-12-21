@@ -9,6 +9,8 @@ set -a; . "/etc/isp-radius/$INSTANCE.env"; set +a
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAINT="${MAINT:-/opt/isp-radius/scripts/maint.sh}"
 NAS_A=127.0.0.1
+RADLOG=/var/log/freeradius/radius.log
+[[ "$INSTANCE" == staging ]] && RADLOG=/var/log/freeradius-staging/radius.log
 NAS_B="${NAS_B:-$(hostname -I | awk '{print $1}')}"
 SECRET_A="e2e-$(openssl rand -hex 8)"
 SECRET_B="e2e-$(openssl rand -hex 8)"
@@ -16,14 +18,30 @@ PASS=0; FAIL=0; FAILED=()
 
 q() { runuser -u postgres -- psql -XtAq -v ON_ERROR_STOP=1 -d "$DB" "$@"; }
 rc() { # nas_ip port type secret "attr=val,attr=val"
-  printf '%s\n' "$5" | radclient -x -r 1 -t 2 "$1:$2" "$3" "$4" 2>&1 || true
+# 5 s, 1 retry: CI load can delay a reply past 2 s (reject_delay adds 1 s); checks that expect no reply wait ~10 s.
+  printf '%s\n' "$5" | radclient -x -r 1 -t 5 "$1:$2" "$3" "$4" 2>&1 || true
 }
 auth() { rc "$1" "$AUTH_PORT" auth "$2" "$3"; }
 acct() { rc "$1" "$ACCT_PORT" acct "$2" "$3"; }
 check() { # name, command...
   local name="$1"; shift
   if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); printf '  \033[32mPASS\033[0m %s\n' "$name"
-  else FAIL=$((FAIL + 1)); FAILED+=("$name"); printf '  \033[31mFAIL\033[0m %s\n' "$name"; fi
+  else FAIL=$((FAIL + 1)); FAILED+=("$name"); printf '  \033[31mFAIL\033[0m %s\n' "$name"; explain "$@"; fi
+}
+# On a failure: the check and its expected pattern, the last radclient output ($r) in full, the newest auth log rows
+# and the end of the FreeRADIUS log, so a timeout (no reply) can be told apart from a wrong reply. Every attribute
+# whose name holds Password or MS-CHAP is masked wherever it appears; the raw arguments are never printed.
+mask() { sed -E 's/(([A-Za-z0-9-]*(Password|MS-CHAP)[A-Za-z0-9-]*)[[:space:]]*=[[:space:]]*)("[^"]*"|[^,[:space:]]*)/\1"****"/Ig'; }
+explain() {
+  printf '    check: %s, expecting: %s\n' "$1" "${*: -1}" | mask
+  printf '    last reply (r):\n'
+  sed 's/^/      | /' <<<"${r:-<none>}" | mask
+  printf '    newest auth log rows (e2e ISPs):\n'
+  q -c "SELECT to_char(authdate, 'HH24:MI:SS.MS') || ' ' || username || ' ' || reply || ' ' || coalesce(reason, '')
+          FROM radpostauth WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%')
+         ORDER BY authdate DESC, id DESC LIMIT 3" 2>&1 | sed 's/^/      | /' | mask
+  printf '    FreeRADIUS log (last 8 lines):\n'
+  tail -n 8 "$RADLOG" 2>&1 | sed 's/^/      | /' | mask
 }
 has() { grep -qE -- "$2" <<<"$1"; }
 lacks() { ! grep -qE -- "$2" <<<"$1"; }
@@ -198,6 +216,37 @@ r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pool,User-Password=Pa55-x')"
 check "legacy plan with a pool name: still its own pool on a router with defaults" has "$r" 'Framed-Pool = "pool-e2e"'
 check "  legacy plan reply identical with and without router defaults" eq "$(legacy_reply)" "$LEGACY_BEFORE"
 q -c "UPDATE nas SET private_pool = NULL, public_pool = NULL WHERE nasname = '$NAS_A'" >/dev/null
+
+echo "[Fixed public IPs: only through the router the address is routed to]"
+FIX_A=e2efix00000000000000000a
+FIX_A2=e2efix00000000000000000b
+q -1 -v key="$RADIUS_PW_KEY" -v nas_a="$NAS_A" -v fa="$FIX_A" -v fa2="$FIX_A2" <<'SQL' >/dev/null
+UPDATE nas SET external_id = :'fa' WHERE nasname = :'nas_a'::inet;
+INSERT INTO nas (tenant_id, nasname, shortname, secret, external_id)
+SELECT id, '192.0.2.250', 'e2e-router-a2', 'unused-secret-1234', :'fa2' FROM tenants WHERE slug = 'e2e-a';
+INSERT INTO plans (tenant_id, name, rate_limit, ip_pool, sim_use, addr_type)
+SELECT id, 'fixed', '10M/10M', NULL, 1, 'public_fixed' FROM tenants WHERE slug = 'e2e-a';
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, expires_at, static_ip, fixed_nas_ext)
+SELECT t.id, u.name, radius_encrypt_password('Pa55-x', :'key'), p.id, 'active', now() + interval '30 days', u.ip::inet, u.ext
+  FROM tenants t
+  JOIN (VALUES ('e2e-fix-none', NULL, NULL), ('e2e-fix-here', '203.0.113.10', :'fa'),
+               ('e2e-fix-there', '203.0.113.11', :'fa2')) AS u(name, ip, ext) ON true
+  JOIN plans p ON p.tenant_id = t.id AND p.name = 'fixed'
+ WHERE t.slug = 'e2e-a';
+SQL
+# A new router row: restart FreeRADIUS now (as the seed does), not at a random later check from the 30 s timer.
+"$MAINT" "$INSTANCE" nas-watch >/dev/null
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-none,User-Password=Pa55-x')"
+check "public fixed plan without an assigned address: rejected" has "$r" "Received Access-Reject"
+check "  reason logged: No fixed IP assigned" eq "$(reason "$TA" e2e-fix-none)" "No fixed IP assigned"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-here,User-Password=Pa55-x')"
+check "fixed IP through its own router -> Framed-IP-Address" has "$r" "Framed-IP-Address = 203.0.113.10"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-there,User-Password=Pa55-x')"
+check "fixed IP through another router: rejected" has "$r" "Received Access-Reject"
+check "  reason logged: Fixed IP belongs to router e2e-router-a2" \
+  eq "$(reason "$TA" e2e-fix-there)" "Fixed IP belongs to router e2e-router-a2"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-static,User-Password=Pa55-x')"
+check "hand-typed static IP (no fixed router) still works on any router" has "$r" "Framed-IP-Address = 100.64.9.9"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fup,User-Password=Pa55-x')"
 check "FUP active -> FUP speed + address list 'fup'" has "$(tr '\n' ' ' <<<"$r")" 'Mikrotik-Rate-Limit = "5M/5M".*Mikrotik-Address-List = "fup"'
 

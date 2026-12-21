@@ -133,3 +133,40 @@ describe('migration 036 (router default pools) after 035', () => {
     expect(await db.collection('plans').countDocuments({ addressType: { $exists: true } })).toBe(0);
   });
 });
+
+describe('migration 037 (fixed public IPs) after 036', () => {
+  it('allows public_fixed plans and fixed pools', async () => {
+    await MIGRATIONS.find((m) => m.id === '037_fixed_public_ips')!.up(db);
+    const ids = MIGRATIONS.map((m) => m.id);
+    expect(ids.indexOf('036_ip_address_types')).toBeLessThan(ids.indexOf('037_fixed_public_ips'));
+    const [info] = await db.listCollections({ name: 'ip_pools' }).toArray();
+    const props = (
+      info as unknown as { options: { validator: { $jsonSchema: { properties: Record<string, unknown> } } } }
+    ).options.validator.$jsonSchema.properties;
+    expect(props.use).toEqual({ enum: ['dynamic', 'fixed'] });
+    expect(props.default).toEqual({ bsonType: 'bool' });
+  });
+});
+
+describe('migration 038 (tenant features) after 037', () => {
+  it('turns advanced addressing off for every ISP that has no setting, and keeps one already set', async () => {
+    // Own database without validators: the rows are minimal synthetic tenants.
+    const fresh = client.db(`isp_m038_${randomBytes(4).toString('hex')}`);
+    try {
+      const [a, b] = [new ObjectId(), new ObjectId()];
+      await fresh.collection('tenants').insertMany([
+        { _id: a, slug: 'm038-a' },
+        { _id: b, slug: 'm038-b', features: { advancedAddressing: true } },
+      ]);
+      await MIGRATIONS.find((m) => m.id === '038_tenant_features')!.up(fresh);
+      expect((await fresh.collection('tenants').findOne({ _id: a }))?.features).toEqual({
+        advancedAddressing: false,
+      });
+      expect((await fresh.collection('tenants').findOne({ _id: b }))?.features).toEqual({
+        advancedAddressing: true,
+      });
+    } finally {
+      await fresh.dropDatabase();
+    }
+  });
+});

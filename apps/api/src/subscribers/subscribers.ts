@@ -39,7 +39,16 @@ import {
   changePasswords,
   endPasswordLearning,
   PasswordChangeConflict,
+  releaseFixedIp,
+  addressKind,
+  firstFreeFixedIp,
+  fixedIpFields,
+  type IpPoolDoc,
+  type NasDeviceDoc,
 } from '@isp/db-mongo';
+import { FIXED_NEEDS_ROUTER, FixedIpRouter } from './fixed-ip-router.js';
+import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
+import { overlaps } from '../network/ipv4.js';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
@@ -131,6 +140,8 @@ export const createBody = z
     notes: z.string().max(2000).optional(),
     /** Owning reseller; null = direct ISP customer. A reseller's own customers default to that reseller. */
     resellerId: objectId.nullable().optional(),
+    /** Public fixed plan: the router (one the caller manages) whose fixed pools give the next free address. */
+    routerId: objectId.optional(),
   })
   .superRefine((b, c) => {
     const problem = connectionProblem(b.connectionType, b.network ?? {});
@@ -234,6 +245,10 @@ const expiringQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
+/** Saved, with something to know (e.g. a static IP inside a private pool). */
+const withWarning = <T extends object>(v: T, warning: string | null) =>
+  warning ? { ...v, warnings: [warning] } : v;
+
 export const subscriberView = z.object({
   id: z.string(),
   customerNo: z.string(),
@@ -256,6 +271,8 @@ export const subscriberView = z.object({
   radiusState: z.enum(['blocked', 'expired', 'fup', 'active']),
   network: z.object({
     staticIp: z.string().nullable(),
+    /** Fixed public IP: the router it is routed to (only that router logs them in); null for a hand-typed IP. */
+    fixedNasId: z.string().nullable(),
     macLock: z.string().nullable(),
     /** Reset MAC ID: waiting to bind to the first device that logs in after this time (null: not waiting). */
     macBindPendingSince: z.string().nullable(),
@@ -263,6 +280,8 @@ export const subscriberView = z.object({
     popName: z.string().nullable(),
   }),
   fupActive: z.boolean(),
+  /** Only on a save: things to know about what was saved (e.g. a static IP inside a private pool). */
+  warnings: z.array(z.string()).optional(),
   kycStatus: z.string(),
   tags: z.array(z.string()),
   notes: z.string().nullable(),
@@ -303,6 +322,7 @@ const toView = (
   radiusState: radiusState(s),
   network: {
     staticIp: s.network.staticIp ?? null,
+    fixedNasId: s.network.fixedNasId?.toHexString() ?? null,
     macLock: s.network.macLock ?? null,
     macBindPendingSince: s.network.macBindPending?.since.toISOString() ?? null,
     simUse: s.network.simUse ?? null,
@@ -387,6 +407,7 @@ export class SubscribersService {
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
     @Inject(ResellersService) private readonly resellers: ResellersService,
     @Inject(SessionsService) private readonly sessions: SessionsService,
+    @Inject(FixedIpRouter) private readonly fixedRouter: FixedIpRouter,
   ) {}
 
   /** Owning resellers of these subscribers in one query. */
@@ -419,7 +440,7 @@ export class SubscribersService {
     return new ScopedDb(this.mongo.db, ctx.scope).collection<SubscriberDoc>('subscribers');
   }
 
-  private async find(ctx: AuthContext, id: ObjectId) {
+  async find(ctx: AuthContext, id: ObjectId) {
     const s = await this.col(ctx).findOne({ _id: id, status: { $ne: 'deleted' } });
     if (!s) throw notFound('Subscriber');
     return s;
@@ -680,11 +701,67 @@ export class SubscribersService {
 
   get = async (ctx: AuthContext, id: ObjectId) => this.view(ctx, await this.find(ctx, id));
 
+  /**
+   * A static IP typed by hand (checked only when it is set or changed): refused inside a public or fixed pool of the
+   * ISP (public blocks are handed out or assigned by the panel); inside a private pool it is allowed with a warning
+   * (private blocks repeat behind each router's NAT). Returns the warning, or null.
+   */
+  private async staticIpCheck(tenantId: ObjectId, ip: string): Promise<string | null> {
+    // Without advanced addressing a static IP is free text, as before pools had kinds.
+    if (!(await advancedAddressing(this.mongo.db, tenantId))) return null;
+    const pools = await this.mongo.db
+      .collection<IpPoolDoc>('ip_pools')
+      .find({ tenantId })
+      .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'use' | 'tag' | 'nasId'>>({
+        name: 1,
+        cidr: 1,
+        use: 1,
+        tag: 1,
+        nasId: 1,
+      })
+      .toArray();
+    const hits = pools.filter((p) => overlaps(p.cidr, `${ip}/32`));
+    const hard = hits.find((p) => p.use === 'fixed' || p.tag === 'public');
+    if (hard) {
+      const message =
+        hard.use === 'fixed'
+          ? `In fixed pool ${hard.name}: assign it from the subscriber's Fixed IP card`
+          : `In public pool ${hard.name}, which the router hands out to others`;
+      throw new AppError(400, 'VALIDATION_FAILED', message, {
+        issues: [{ in: 'body', path: 'network.staticIp', message }],
+      });
+    }
+    const soft = hits[0];
+    if (!soft) return null;
+    const router = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .findOne({ _id: soft.nasId }, { projection: { name: 1 } });
+    return `${ip} is inside private pool ${soft.name} on router ${router?.name ?? '?'}: that router may also hand it out`;
+  }
+
   async create(ctx: AuthContext, b: z.output<typeof createBody>) {
     if (!ctx.tenantId)
       throw new AppError(400, 'VALIDATION_FAILED', 'Subscribers belong to an ISP; sign in as its staff');
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
+    const warning = b.network?.staticIp ? await this.staticIpCheck(ctx.tenantId, b.network.staticIp) : null;
+    // Public fixed plan: the next free address of the chosen router, written with the subscriber (one insert).
+    let fixedNet: Partial<SubscriberDoc['network']> = {};
+    const plan = b.planId
+      ? await this.mongo.db
+          .collection<PlanDoc>('plans')
+          .findOne({ _id: b.planId }, { projection: { addressType: 1 } })
+      : null;
+    if (b.routerId) await assertAdvancedAddressing(this.mongo.db, ctx.tenantId);
+    if (plan?.addressType === 'public_fixed') {
+      if (!b.routerId) throw conflict(FIXED_NEEDS_ROUTER);
+      if (b.network?.staticIp)
+        throw conflict('A Public fixed plan gets its address from the router; leave the static IP empty');
+      const n = await this.fixedRouter.managed(ctx, b.routerId);
+      const c = await firstFreeFixedIp(this.mongo.db, ctx.tenantId, n._id);
+      if (!c) throw conflict(`No free address in the fixed pools of router ${n.name}. Nothing was changed.`);
+      fixedNet = { staticIp: c.ip, fixedPoolId: c.pool._id, fixedNasId: c.pool.nasId };
+    }
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
       .findOne({ _id: ctx.tenantId }, { projection: { stateCode: 1 } });
@@ -699,10 +776,12 @@ export class SubscribersService {
           actor: ctx.userId.toHexString(),
           ...owner,
         },
-        toNewSubscriber(b, plain, tenant?.stateCode),
+        (({ network, ...rest }) => ({ ...rest, network: { ...network, ...fixedNet } }))(
+          toNewSubscriber(b, plain, tenant?.stateCode),
+        ),
       );
       noteChange({ after: doc, entityId: doc._id });
-      return this.view(ctx, doc, b.pppoePassword ? undefined : plain);
+      return withWarning(await this.view(ctx, doc, b.pppoePassword ? undefined : plain), warning);
     } catch (e) {
       if ((e as { code?: number }).code === 11000) duplicate(e);
       throw e;
@@ -806,6 +885,51 @@ export class SubscribersService {
       }
       Object.assign(set, newOwner);
     }
+    // Static IP: checked only when it is set or changed, so other edits never fail on an old one.
+    const ipChanged =
+      b.network?.staticIp !== undefined && (b.network.staticIp ?? undefined) !== cur.network.staticIp;
+    // Fixed public IP: changed only from the Fixed IP card; released on a move or a plan of another kind.
+    const fixed = releaseFixedIp(cur);
+    if (fixed && ipChanged)
+      throw new AppError(
+        400,
+        'VALIDATION_FAILED',
+        'This is a fixed IP: change or release it in the Fixed IP card',
+        {
+          issues: [{ in: 'body', path: 'network.staticIp', message: 'Change it in the Fixed IP card' }],
+        },
+      );
+    const warning =
+      !fixed && ipChanged && b.network?.staticIp
+        ? await this.staticIpCheck(cur.tenantId, b.network.staticIp)
+        : null;
+    const planChanged = b.planId !== undefined && String(b.planId) !== String(cur.planId);
+    const [prev, next] = planChanged
+      ? await Promise.all(
+          [cur.planId, b.planId].map((pid) =>
+            pid
+              ? this.mongo.db
+                  .collection<PlanDoc>('plans')
+                  .findOne({ _id: pid }, { projection: { addressType: 1, ipPool: 1 } })
+              : null,
+          ),
+        )
+      : [null, null];
+    if (fixed && (moving || (planChanged && next?.addressType !== 'public_fixed')))
+      Object.assign(unset, fixed);
+    // Onto a Public fixed plan: the next free address of the router they last logged in through (or refused).
+    if (next?.addressType === 'public_fixed' && !fixed && !moving) {
+      if (cur.network.staticIp)
+        throw conflict(
+          'The subscriber has a static IP typed by hand; remove it before moving to a Public fixed plan',
+        );
+      const nasId = await this.fixedRouter.forSubscriber(ctx, cur);
+      const c = await firstFreeFixedIp(this.mongo.db, cur.tenantId, nasId);
+      if (!c) throw conflict('No free address in that router’s fixed pools. Nothing was changed.');
+      Object.assign(set, fixedIpFields(c.ip, c.pool));
+    }
+    // Another kind of address (type or pool name) needs a new address: disconnect instead of a speed CoA.
+    const kindChanged = !!prev && !!next && addressKind(prev) !== addressKind(next);
     if (b.name || b.phone || b.altPhone !== undefined) {
       set.search = searchTokens({
         name: b.name ?? cur.name,
@@ -815,7 +939,19 @@ export class SubscribersService {
         customerNo: cur.customerNo,
       });
     }
-    return this.view(ctx, await this.apply(ctx, cur, set, unset));
+    return withWarning(
+      await this.view(
+        ctx,
+        await this.apply(
+          ctx,
+          cur,
+          set,
+          unset,
+          kindChanged ? { action: 'disconnect', reason: 'plan_change' } : undefined,
+        ),
+      ),
+      warning,
+    );
   }
 
   /**
@@ -868,6 +1004,7 @@ export class SubscribersService {
       {
         username: '',
         'network.staticIp': '',
+        ...releaseFixedIp(cur),
         // Frees the MAC for another static IP subscriber (unique per ISP while in use).
         ...(connectionTypeOf(cur) === 'static' ? { 'network.macLock': '' } : {}),
       },

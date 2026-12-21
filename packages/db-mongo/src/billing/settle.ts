@@ -228,6 +228,8 @@ async function settleOnce(
         invoice: true,
         idempotencyKey: `payment:${p._id.toHexString()}`,
         actor: 'system',
+        ...(p.purpose.fixedNasId ? { fixedNasId: p.purpose.fixedNasId } : {}),
+        alreadyPaid: true,
         paymentId: p._id,
         now,
       });

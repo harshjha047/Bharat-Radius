@@ -43,6 +43,8 @@ const meView = z.object({
   branding: brandingView.nullable(),
   /** The ISP admin turned on the sidebar Updates banner (ISP settings). */
   showUpdates: z.boolean(),
+  /** Features the platform owner turned on for this ISP (the panel hides the rest). */
+  features: z.object({ advancedAddressing: z.boolean() }),
 });
 
 export const clientMeta = (req: FastifyRequest): ClientMeta => ({
@@ -69,12 +71,15 @@ export class AuthController {
     return r ? effectiveBranding(this.mongo.db, ctx.tenantId, [...r.ancestors, r._id]) : null;
   }
 
-  private async showUpdates(ctx: AuthContext) {
-    if (!ctx.tenantId) return false;
+  private async tenantFlags(ctx: AuthContext) {
+    if (!ctx.tenantId) return { showUpdates: false, advancedAddressing: false };
     const t = await this.mongo.db
       .collection<TenantDoc>('tenants')
-      .findOne({ _id: ctx.tenantId }, { projection: { ui: 1 } });
-    return t?.ui?.showUpdates === true;
+      .findOne({ _id: ctx.tenantId }, { projection: { ui: 1, features: 1 } });
+    return {
+      showUpdates: t?.ui?.showUpdates === true,
+      advancedAddressing: t?.features?.advancedAddressing === true,
+    };
   }
 
   @Post('login')
@@ -178,10 +183,10 @@ export class AuthController {
   @Get('me')
   @Endpoint({ summary: 'Current user and permissions', tags: ['auth'], auth: 'enroll', response: meView })
   async me(@Ctx() ctx: AuthContext) {
-    const [su, branding, showUpdates] = await Promise.all([
+    const [su, branding, flags] = await Promise.all([
       this.sessions.load(ctx.userId),
       this.branding(ctx),
-      this.showUpdates(ctx),
+      this.tenantFlags(ctx),
     ]);
     const v = ctx.viewAs;
     const user = toUserView(su!.user);
@@ -196,7 +201,8 @@ export class AuthController {
         ? { resellerId: v.resellerId.toHexString(), code: v.code, name: v.name, byName: v.byName }
         : null,
       branding,
-      showUpdates,
+      showUpdates: flags.showUpdates,
+      features: { advancedAddressing: flags.advancedAddressing },
     };
   }
 
