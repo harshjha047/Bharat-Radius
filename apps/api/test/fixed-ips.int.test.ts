@@ -367,6 +367,30 @@ describe('moving onto a Public fixed plan', () => {
   });
 });
 
+describe('resellers', () => {
+  it('assign only on their own routers and to their own customers', async () => {
+    expect(
+      (
+        await admin.req('POST', `${N}/${id.r}/pools`, {
+          name: 'fx-r',
+          cidr: '198.51.100.64/28',
+          use: 'fixed',
+        })
+      ).status,
+    ).toBe(201);
+    const mine = await customer(id.r1);
+    // Router a is the ISP's: 404, or 403 once the reseller's customers have sessions through it (seen, not managed).
+    const refused = [403, 404];
+    expect(refused).toContain((await assign(rUser, mine, { nasId: id.a })).status);
+    const ok = await assign(rUser, mine, { nasId: id.r });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body.network.staticIp).toBe('198.51.100.65');
+    const ispCustomer = await customer();
+    expect((await assign(rUser, ispCustomer, { nasId: id.r })).status).toBe(404);
+    expect(refused).toContain((await rUser.req('GET', `${N}/${id.a}/fixed-ips/free`)).status);
+  });
+});
+
 // The router of the last session needs RADIUS accounting rows (CI's PostgreSQL).
 describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
   'moving onto a Public fixed plan with a recent session',
@@ -449,25 +473,3 @@ describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
     });
   },
 );
-
-describe('resellers', () => {
-  it('assign only on their own routers and to their own customers', async () => {
-    expect(
-      (
-        await admin.req('POST', `${N}/${id.r}/pools`, {
-          name: 'fx-r',
-          cidr: '198.51.100.64/28',
-          use: 'fixed',
-        })
-      ).status,
-    ).toBe(201);
-    const mine = await customer(id.r1);
-    expect((await assign(rUser, mine, { nasId: id.a })).status).toBe(404);
-    const ok = await assign(rUser, mine, { nasId: id.r });
-    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
-    expect(ok.body.network.staticIp).toBe('198.51.100.65');
-    const ispCustomer = await customer();
-    expect((await assign(rUser, ispCustomer, { nasId: id.r })).status).toBe(404);
-    expect((await rUser.req('GET', `${N}/${id.a}/fixed-ips/free`)).status).toBe(404);
-  });
-});
