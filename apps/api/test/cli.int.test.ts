@@ -94,7 +94,8 @@ describe('cli tenant-feature', () => {
     const audit = await h.db
       .collection('audit_logs')
       .find({ action: 'tenant.feature', 'actor.id': 'cli' })
-      .sort({ _id: 1 })
+      // Two CLI processes in the same second: ObjectIds from different processes do not sort by time.
+      .sort({ createdAt: 1 })
       .toArray();
     expect(audit.map((a) => a.after)).toEqual([{ advancedAddressing: true }, { advancedAddressing: false }]);
     expect(() => run(['--tenant', 'clitest', '--advanced-addressing', 'yes'])).toThrow(/on or off/);
