@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { IpPoolDoc, OutboxDoc, PlanDoc } from '@isp/db-mongo';
 import { L1_ONLY_PERMISSIONS, RESELLER_PERMISSIONS } from '@isp/shared';
+import { SessionsService } from '../src/sessions/sessions.js';
 import {
   HOST,
   roleId,
@@ -300,6 +301,8 @@ describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
             [tid, randomBytes(8).toString('hex'), u, age],
           );
         }
+        // The reseller's branch (its customers) is cached for a minute; this one was just added.
+        h.app.get(SessionsService).forgetBranches();
         const path = `/api/v1/plans/${own.body.id}`;
         const isp = await admin.req('PATCH', path, { addressType: 'public_dynamic' });
         expect(isp.status).toBe(409);
