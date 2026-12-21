@@ -23,7 +23,18 @@ acct() { rc "$1" "$ACCT_PORT" acct "$2" "$3"; }
 check() { # name, command...
   local name="$1"; shift
   if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); printf '  \033[32mPASS\033[0m %s\n' "$name"
-  else FAIL=$((FAIL + 1)); FAILED+=("$name"); printf '  \033[31mFAIL\033[0m %s\n' "$name"; fi
+  else FAIL=$((FAIL + 1)); FAILED+=("$name"); printf '  \033[31mFAIL\033[0m %s\n' "$name"; explain "$@"; fi
+}
+# On a failure: what was checked, the last radclient output ($r) in full, and the newest auth log rows, so a timeout
+# (no reply) can be told apart from a wrong reply. Password attributes radclient echoes are masked.
+explain() {
+  printf '    checked: %s\n' "$(printf '%q ' "$@" | cut -c1-300)"
+  printf '    last reply (r):\n'
+  sed -E 's/((User-Password|CHAP-Password|MS-CHAP[A-Za-z0-9-]*)[^=]*= ).*/\1"****"/I; s/^/      | /' <<<"${r:-<none>}"
+  printf '    newest auth log rows (e2e ISPs):\n'
+  q -c "SELECT to_char(authdate, 'HH24:MI:SS.MS') || ' ' || username || ' ' || reply || ' ' || coalesce(reason, '')
+          FROM radpostauth WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%')
+         ORDER BY authdate DESC, id DESC LIMIT 3" 2>&1 | sed 's/^/      | /'
 }
 has() { grep -qE -- "$2" <<<"$1"; }
 lacks() { ! grep -qE -- "$2" <<<"$1"; }
