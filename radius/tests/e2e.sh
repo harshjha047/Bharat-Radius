@@ -16,7 +16,8 @@ PASS=0; FAIL=0; FAILED=()
 
 q() { runuser -u postgres -- psql -XtAq -v ON_ERROR_STOP=1 -d "$DB" "$@"; }
 rc() { # nas_ip port type secret "attr=val,attr=val"
-  printf '%s\n' "$5" | radclient -x -r 1 -t 2 "$1:$2" "$3" "$4" 2>&1 || true
+# 5 s, 1 retry: CI load can delay a reply past 2 s (reject_delay adds 1 s); checks that expect no reply wait ~10 s.
+  printf '%s\n' "$5" | radclient -x -r 1 -t 5 "$1:$2" "$3" "$4" 2>&1 || true
 }
 auth() { rc "$1" "$AUTH_PORT" auth "$2" "$3"; }
 acct() { rc "$1" "$ACCT_PORT" acct "$2" "$3"; }
