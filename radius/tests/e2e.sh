@@ -227,6 +227,8 @@ SELECT t.id, u.name, radius_encrypt_password('Pa55-x', :'key'), p.id, 'active', 
   JOIN plans p ON p.tenant_id = t.id AND p.name = 'fixed'
  WHERE t.slug = 'e2e-a';
 SQL
+# A new router row: restart FreeRADIUS now (as the seed does), not at a random later check from the 30 s timer.
+"$MAINT" "$INSTANCE" nas-watch >/dev/null
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-none,User-Password=Pa55-x')"
 check "public fixed plan without an assigned address: rejected" has "$r" "Received Access-Reject"
 check "  reason logged: No fixed IP assigned" eq "$(reason "$TA" e2e-fix-none)" "No fixed IP assigned"
