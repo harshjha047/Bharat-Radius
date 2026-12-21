@@ -65,6 +65,10 @@ const ipOf = async (sid: string) => (await subs().findOne({ _id: new ObjectId(si
 beforeAll(async () => {
   h = await startHarness();
   tenant = await seedTenant(h.db, 'fixedips', HOST);
+  // Advanced addressing is per ISP (platform CLI tenant-feature); on for these tests.
+  await h.db
+    .collection('tenants')
+    .updateOne({ _id: tenant }, { $set: { 'features.advancedAddressing': true } });
   admin = await signIn(
     h,
     await seedUser(h, {

@@ -10,6 +10,9 @@ export type Permission = NonNullable<
 
 export const ME_KEY = ['me'] as const;
 
+/** The platform owner turned on advanced IP addressing for this ISP (address types, default pools, fixed IPs). */
+export const useAdvancedAddressing = () => useMe().data?.features.advancedAddressing === true;
+
 export function useMe() {
   return useQuery({
     queryKey: ME_KEY,

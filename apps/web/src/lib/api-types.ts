@@ -786,6 +786,9 @@ export interface paths {
                 fromResellerId: string | null;
               } | null;
               showUpdates: boolean;
+              features: {
+                advancedAddressing: boolean;
+              };
             };
           };
         };

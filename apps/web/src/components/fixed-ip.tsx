@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/misc';
 import { api, unwrap } from '@/lib/api';
-import { useCan } from '@/lib/auth';
+import { useAdvancedAddressing, useCan } from '@/lib/auth';
 import type { Subscriber } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
@@ -15,7 +15,9 @@ import { toast } from '@/lib/toast';
  */
 export function FixedIp({ s, fixedPlan }: { s: Subscriber; fixedPlan: boolean }) {
   const qc = useQueryClient();
-  const write = useCan()('subscribers.write');
+  // Without advanced addressing: the static IP as text, no assign or release.
+  const advanced = useAdvancedAddressing();
+  const write = useCan()('subscribers.write') && advanced;
   const [nasId, setNasId] = useState('');
   const [address, setAddress] = useState('');
   const [releasing, setReleasing] = useState(false);
