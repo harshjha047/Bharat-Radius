@@ -86,6 +86,7 @@ import { PortalAdminController, PortalController, PortalService } from './portal
 import { MacBindService } from './subscribers/mac-bind.js';
 import { SubscribersController, SubscribersService } from './subscribers/subscribers.js';
 import { FixedIpController, FixedIpService } from './subscribers/fixed-ip.js';
+import { FixedIpRouter } from './subscribers/fixed-ip-router.js';
 import { Outbox } from './sync/outbox.js';
 import { PortalTicketsController, TicketsController, TicketsService } from './tickets/tickets.js';
 import { RolesController, UsersController } from './users/users.controller.js';
@@ -196,6 +197,7 @@ class AppModule {
         RouterSetupService,
         IpPoolsService,
         FixedIpService,
+        FixedIpRouter,
         EgressService,
         ComplianceService,
         ComplianceLogs,

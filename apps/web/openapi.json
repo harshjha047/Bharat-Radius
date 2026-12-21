@@ -11062,6 +11062,12 @@
                           "fupActive": {
                             "type": "boolean"
                           },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "kycStatus": {
                             "type": "string"
                           },
@@ -11487,6 +11493,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -11957,6 +11969,12 @@
                           "fupActive": {
                             "type": "boolean"
                           },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "kycStatus": {
                             "type": "string"
                           },
@@ -12228,6 +12246,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -12685,6 +12709,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -13042,6 +13072,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -13309,6 +13345,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -13575,6 +13617,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -14840,6 +14888,12 @@
                           "fupActive": {
                             "type": "boolean"
                           },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "kycStatus": {
                             "type": "string"
                           },
@@ -15271,6 +15325,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -15614,6 +15674,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -16076,6 +16142,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -16443,6 +16515,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -16714,6 +16792,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -17065,6 +17149,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -17431,6 +17521,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -32680,6 +32776,110 @@
         }
       }
     },
+    "/api/v1/ip-pools/static-ips": {
+      "get": {
+        "summary": "Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "customerNo": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": ["string", "null"]
+                          },
+                          "staticIp": {
+                            "type": "string"
+                          },
+                          "pool": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
+                          "router": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subscriberId",
+                          "customerNo",
+                          "username",
+                          "staticIp",
+                          "pool",
+                          "tag",
+                          "use",
+                          "router"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nas/{id}/fixed-ips/free": {
       "get": {
         "summary": "Next free addresses in a router’s fixed public pools (for Assign fixed IP)",
@@ -32925,6 +33125,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -33190,6 +33396,12 @@
                     },
                     "fupActive": {
                       "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "kycStatus": {
                       "type": "string"
@@ -41292,6 +41504,12 @@
                           },
                           "fupActive": {
                             "type": "boolean"
+                          },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "kycStatus": {
                             "type": "string"
@@ -56226,6 +56444,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -56496,6 +56720,12 @@
                     "fupActive": {
                       "type": "boolean"
                     },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "kycStatus": {
                       "type": "string"
                     },
@@ -56678,6 +56908,115 @@
                     "required": ["name", "tag", "routers"],
                     "additionalProperties": false
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/ip-pools/static-ips": {
+      "get": {
+        "summary": "Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only) (panel GET /ip-pools/static-ips)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "customerNo": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": ["string", "null"]
+                          },
+                          "staticIp": {
+                            "type": "string"
+                          },
+                          "pool": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
+                          "router": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subscriberId",
+                          "customerNo",
+                          "username",
+                          "staticIp",
+                          "pool",
+                          "tag",
+                          "use",
+                          "router"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
                 }
               }
             }

@@ -304,6 +304,7 @@ export class SubscriberExcel {
             downloadKbps: 1,
             uploadKbps: 1,
             dataCapBytes: 1,
+            addressType: 1,
           },
         },
       )
@@ -519,6 +520,14 @@ export class SubscriberExcel {
             row,
             column: 'plan',
             message: `This plan is not offered for ${billingType} customers`,
+          });
+        } else if (p.addressType === 'public_fixed') {
+          // Its address comes from the router of the customer's last session, which a new customer does not have.
+          rowIssues.push({
+            row,
+            column: 'plan',
+            message:
+              'A Public fixed plan takes its address from the router of the last session; a new customer has none. Import on another plan and change it after the first login.',
           });
         } else planId = p._id;
       }

@@ -4970,6 +4970,7 @@ export interface paths {
                   popName: string | null;
                 };
                 fupActive: boolean;
+                warnings?: string[];
                 kycStatus: string;
                 tags: string[];
                 notes: string | null;
@@ -5109,6 +5110,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -5300,6 +5302,7 @@ export interface paths {
                   popName: string | null;
                 };
                 fupActive: boolean;
+                warnings?: string[];
                 kycStatus: string;
                 tags: string[];
                 notes: string | null;
@@ -5408,6 +5411,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -5583,6 +5587,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -5692,6 +5697,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -5799,6 +5805,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -5906,6 +5913,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -6584,6 +6592,7 @@ export interface paths {
                   popName: string | null;
                 };
                 fupActive: boolean;
+                warnings?: string[];
                 kycStatus: string;
                 tags: string[];
                 notes: string | null;
@@ -6723,6 +6732,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -6881,6 +6891,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -7056,6 +7067,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -7165,6 +7177,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -7272,6 +7285,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -7436,6 +7450,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -7589,6 +7604,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -14193,6 +14209,71 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ip-pools/static-ips': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                subscriberId: string;
+                customerNo: string;
+                username: string | null;
+                staticIp: string;
+                pool: string;
+                /** @enum {string} */
+                tag: 'private' | 'public';
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
+                router: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/nas/{id}/fixed-ips/free': {
     parameters: {
       query?: never;
@@ -14323,6 +14404,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -14415,6 +14497,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -18598,6 +18681,7 @@ export interface paths {
                   popName: string | null;
                 };
                 fupActive: boolean;
+                warnings?: string[];
                 kycStatus: string;
                 tags: string[];
                 notes: string | null;
@@ -25219,6 +25303,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -25311,6 +25396,7 @@ export interface paths {
                 popName: string | null;
               };
               fupActive: boolean;
+              warnings?: string[];
               kycStatus: string;
               tags: string[];
               notes: string | null;
@@ -25384,6 +25470,71 @@ export interface paths {
               tag: 'private' | 'public';
               routers: string[];
             }[];
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/ip-pools/static-ips': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only) (panel GET /ip-pools/static-ips) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                subscriberId: string;
+                customerNo: string;
+                username: string | null;
+                staticIp: string;
+                pool: string;
+                /** @enum {string} */
+                tag: 'private' | 'public';
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
+                router: string;
+              }[];
+            };
           };
         };
         /** @description Error */

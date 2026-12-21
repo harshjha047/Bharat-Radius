@@ -34,6 +34,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, objectId, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { FixedIpRouter } from '../subscribers/fixed-ip-router.js';
 import { Outbox } from '../sync/outbox.js';
 import {
   assertBranchOpen,
@@ -158,6 +159,7 @@ export class RechargesService {
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(Outbox) private readonly outbox: Outbox,
+    @Inject(FixedIpRouter) private readonly fixedRouter: FixedIpRouter,
   ) {}
 
   private get db() {
@@ -327,6 +329,12 @@ export class RechargesService {
     const s = await this.subscriber(ctx, b.subscriberId);
     const plan = await this.plan(ctx, s, b.planId);
     const actor = ctx.userId.toHexString();
+    // Onto a Public fixed plan: the router of the last session gives the address (assigned inside the recharge
+    // transaction); refused here, before any debit, when it cannot.
+    const fixedNasId =
+      plan.addressType === 'public_fixed' && !s.network.fixedPoolId
+        ? await this.fixedRouter.forSubscriber(ctx, s)
+        : undefined;
     const tenant = (await this.db.collection<BillingTenant>('tenants').findOne({ _id: tenantId }))!;
 
     const result = await this.run(key, async () =>
@@ -385,6 +393,7 @@ export class RechargesService {
           customerPricePaise: cp,
           quantity: b.quantity,
           invoice: b.payment !== 'none',
+          ...(fixedNasId ? { fixedNasId } : {}),
           ...(b.override
             ? {
                 override: {

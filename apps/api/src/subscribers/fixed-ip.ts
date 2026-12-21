@@ -3,6 +3,10 @@ import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import {
   coaFor,
+  fixedIpCandidates,
+  fixedIpFields,
+  fixedPools,
+  inPool,
   releaseFixedIp,
   type IpPoolDoc,
   type MongoHandle,
@@ -15,7 +19,7 @@ import { AppError, conflict } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
-import { parseIp, subnet, toIp } from '../network/ipv4.js';
+import { parseIp } from '../network/ipv4.js';
 import { NasService } from '../network/nas.js';
 import { Outbox } from '../sync/outbox.js';
 import { subscriberView, SubscribersService } from './subscribers.js';
@@ -56,31 +60,9 @@ export class FixedIpService {
   }
 
   /** The router (the caller must manage it) and its active fixed pools. */
-  private async fixedPools(ctx: AuthContext, nasId: ObjectId) {
+  private async routerPools(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
-    const pools = await this.mongo.db
-      .collection<IpPoolDoc>('ip_pools')
-      .find({ tenantId: n.tenantId, nasId: n._id, use: 'fixed', tag: 'public', status: 'active' })
-      .sort({ name: 1 })
-      .toArray();
-    return { n, pools };
-  }
-
-  /** Every address of the pools in order, skipping those already given to someone in the ISP. */
-  private async *candidates(tenantId: ObjectId, pools: IpPoolDoc[]) {
-    const taken = new Set(
-      (await this.col().distinct('network.staticIp', {
-        tenantId,
-        'network.staticIp': { $type: 'string' },
-      })) as string[],
-    );
-    for (const p of pools) {
-      const s = subnet(p.cidr, undefined, p.allIps)!;
-      for (let a = parseIp(s.first)!; a <= parseIp(s.last)!; a++) {
-        const ip = toIp(a >>> 0);
-        if (!taken.has(ip)) yield { ip, pool: p };
-      }
-    }
+    return { n, pools: await fixedPools(this.mongo.db, n.tenantId, n._id) };
   }
 
   async free(
@@ -88,9 +70,9 @@ export class FixedIpService {
     nasId: ObjectId,
     q: z.output<typeof freeQuery>,
   ): Promise<z.output<typeof freeView>> {
-    const { n, pools } = await this.fixedPools(ctx, nasId);
+    const { n } = await this.routerPools(ctx, nasId);
     const items: z.output<typeof freeView>['items'] = [];
-    for await (const c of this.candidates(n.tenantId, pools)) {
+    for await (const c of fixedIpCandidates(this.mongo.db, n.tenantId, n._id)) {
       items.push({ address: c.ip, pool: c.pool.name });
       if (items.length >= q.limit) break;
     }
@@ -108,15 +90,11 @@ export class FixedIpService {
       throw conflict('The subscriber’s plan is not a Public fixed plan; change the plan first');
     if (cur.network.staticIp && !cur.network.fixedPoolId)
       throw conflict('The subscriber has a static IP typed by hand; remove it before assigning a fixed IP');
-    const { n, pools } = await this.fixedPools(ctx, new ObjectId(b.nasId));
+    const { n, pools } = await this.routerPools(ctx, new ObjectId(b.nasId));
     if (!pools.length) throw bad('nasId', 'This router has no active fixed public pool');
 
     if (b.address) {
-      const pool = pools.find((p) => {
-        const s = subnet(p.cidr, undefined, p.allIps)!;
-        const a = parseIp(b.address!)!;
-        return a >= parseIp(s.first)! && a <= parseIp(s.last)!;
-      });
+      const pool = pools.find((p) => inPool(p, b.address!));
       if (!pool) throw bad('address', 'Not in one of this router’s fixed pools');
       const u = await this.write(ctx, cur, b.address, pool);
       if (!u) {
@@ -129,7 +107,7 @@ export class FixedIpService {
       return this.subs.get(ctx, id);
     }
     let tries = 0;
-    for await (const c of this.candidates(cur.tenantId, pools)) {
+    for await (const c of fixedIpCandidates(this.mongo.db, cur.tenantId, n._id)) {
       if (await this.write(ctx, cur, c.ip, c.pool)) return this.subs.get(ctx, id);
       if (++tries >= MAX_TRIES) throw conflict('The pool is busy; try again');
     }
@@ -139,11 +117,7 @@ export class FixedIpService {
   /** Writes the address (unique per ISP by index); null when someone else holds it. Disconnects a live session. */
   private async write(ctx: AuthContext, cur: SubscriberDoc, ip: string, pool: IpPoolDoc) {
     try {
-      return await this.save(ctx, cur, {
-        'network.staticIp': ip,
-        'network.fixedPoolId': pool._id,
-        'network.fixedNasId': pool.nasId,
-      });
+      return await this.save(ctx, cur, fixedIpFields(ip, pool));
     } catch (e) {
       if ((e as { code?: number }).code === 11000) return null;
       throw e;

@@ -1,4 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import pg from 'pg';
+import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OutboxDoc, SubscriberDoc } from '@isp/db-mongo';
 import {
@@ -13,6 +16,7 @@ import {
   type Client,
   type Harness,
 } from './harness.js';
+import { COLUMNS, XLSX_MIME } from '../src/subscribers/excel.js';
 
 /** Per-router address pools, part (b): fixed public IPs (docs/design/per-router-ip-pools.md). Synthetic data. */
 let h: Harness;
@@ -228,15 +232,38 @@ describe('assign and release', () => {
 });
 
 describe('hand-typed static IPs', () => {
-  it('are refused inside the ISP’s pools; a fixed IP is changed only from the Fixed IP card', async () => {
+  it('refused inside a public or fixed pool; inside a private pool saved with a warning; checked only when changed', async () => {
     const s = (await seedSubscriber(h, tenant, `fx-hand-${n++}`)).toHexString();
-    const inDyn = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '100.64.40.9' } });
-    expect(inDyn.status).toBe(400);
-    expect(inDyn.body.error.message).toContain('dyn-a');
-    expect((await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '203.0.113.30' } })).status).toBe(
-      400,
-    );
-    expect((await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '198.51.100.9' } })).status).toBe(
+    // dyn-a is a private pool on router a: allowed, with a warning naming the pool and router.
+    const inPriv = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '100.64.40.9' } });
+    expect(inPriv.status, JSON.stringify(inPriv.body)).toBe(200);
+    expect(inPriv.body.warnings).toEqual([
+      '100.64.40.9 is inside private pool dyn-a on router Router a: that router may also hand it out',
+    ]);
+    // fx-a is a fixed (public) pool; pub-a a public dynamic pool.
+    const inFixed = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '203.0.113.30' } });
+    expect(inFixed.status).toBe(400);
+    expect(inFixed.body.error.message).toContain('fixed pool fx-a');
+    expect(
+      (
+        await admin.req('POST', `${N}/${id.a}/pools`, {
+          name: 'pub-a',
+          cidr: '198.18.200.0/28',
+          tag: 'public',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '198.18.200.5' } })).body.error.message,
+    ).toContain('public pool pub-a');
+    const ok = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '198.51.100.9' } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.warnings).toBeUndefined();
+
+    // An old static IP inside a public pool (from before the pool existed) never blocks other edits, nor a resend.
+    await subs().updateOne({ _id: new ObjectId(s) }, { $set: { 'network.staticIp': '198.18.200.6' } });
+    expect((await admin.req('PATCH', `${S}/${s}`, { name: 'Renamed' })).status).toBe(200);
+    expect((await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '198.18.200.6' } })).status).toBe(
       200,
     );
 
@@ -246,7 +273,182 @@ describe('hand-typed static IPs', () => {
       (await admin.req('PATCH', `${S}/${fixed}`, { network: { staticIp: '198.51.100.10' } })).status,
     ).toBe(400);
   });
+
+  it('report (panel API) lists static IPs inside any pool with the pool and router; read-only', async () => {
+    const r = await admin.req('GET', '/api/v1/ip-pools/static-ips');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const rows = r.body.items as {
+      staticIp: string;
+      pool: string;
+      tag: string;
+      use: string;
+      router: string;
+    }[];
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          staticIp: '198.18.200.6',
+          pool: 'pub-a',
+          tag: 'public',
+          use: 'dynamic',
+          router: 'Router a',
+        }),
+      ]),
+    );
+    // Addresses assigned from a fixed pool are not "typed by hand".
+    expect(rows.some((x) => x.use === 'fixed')).toBe(false);
+  });
 });
+
+describe('moving onto a Public fixed plan', () => {
+  it('without a recent session: plan change and recharge refused, nothing charged or changed', async () => {
+    const s = (await seedSubscriber(h, tenant, `fx-move-${n++}`)).toHexString();
+    await subs().updateOne({ _id: new ObjectId(s) }, { $set: { planId: new ObjectId(id.privPlan) } });
+    const change = await admin.req('PATCH', `${S}/${s}`, { planId: id.fixedPlan });
+    expect(change.status).toBe(409);
+    expect(change.body.error.message).toContain('no recent session');
+    const before = await subs().findOne({ _id: new ObjectId(s) });
+    const rc = await admin.req(
+      'POST',
+      '/api/v1/recharges',
+      { subscriberId: s, planId: id.fixedPlan, payment: 'cash' },
+      { 'idempotency-key': `fx-rc-none-${Date.now()}` },
+    );
+    expect(rc.status).toBe(409);
+    expect(rc.body.error.message).toContain('no recent session');
+    expect(await h.db.collection('recharges').countDocuments({ subscriberId: new ObjectId(s) })).toBe(0);
+    expect(await h.db.collection('payments').countDocuments({ subscriberId: new ObjectId(s) })).toBe(0);
+    expect(await h.db.collection('invoices').countDocuments({ subscriberId: new ObjectId(s) })).toBe(0);
+    expect((await subs().findOne({ _id: new ObjectId(s) }))?.version).toBe(before?.version);
+  });
+
+  it('a plan change between address kinds disconnects; within the same kind it stays a speed CoA', async () => {
+    const pub = (
+      await admin.req('POST', '/api/v1/plans', plan('Public dyn', { addressType: 'public_dynamic' }))
+    ).body.id;
+    const priv2 = (
+      await admin.req('POST', '/api/v1/plans', plan('Private 2', { addressType: 'private_dynamic' }))
+    ).body.id;
+    const s = (await seedSubscriber(h, tenant, `fx-kind-${n++}`)).toHexString();
+    await subs().updateOne({ _id: new ObjectId(s) }, { $set: { planId: new ObjectId(id.privPlan) } });
+    const coa = async () =>
+      (
+        await h.db
+          .collection<OutboxDoc>('outbox')
+          .find({ entity: 'subscriber', entityId: new ObjectId(s) })
+          .sort({ _id: -1 })
+          .limit(1)
+          .next()
+      )?.coa;
+    await admin.req('PATCH', `${S}/${s}`, { planId: priv2 });
+    expect(await coa()).toEqual({ action: 'update', reason: 'plan_change' });
+    await admin.req('PATCH', `${S}/${s}`, { planId: pub });
+    expect(await coa()).toEqual({ action: 'disconnect', reason: 'plan_change' });
+  });
+
+  it('the subscriber import refuses Public fixed plan rows (a new customer has no previous session)', async () => {
+    const r = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
+    const row = { name: 'Import User', address_line1: 'x', city: 'Noida', state: 'UP', pincode: '201301' };
+    const file = await writeXlsxFile([
+      COLUMNS.map((c) => c.key),
+      r({ ...row, phone: '9000000301', username: 'fx-imp-1', plan: 'Fixed' }),
+    ] as SheetData).toBuffer();
+    const res = await admin.req('POST', '/api/v1/subscribers/import?dryRun=true', file, {
+      'content-type': XLSX_MIME,
+      'x-file-name': 'list.xlsx',
+    });
+    expect(res.body.errors).toEqual([
+      expect.objectContaining({
+        row: 2,
+        column: 'plan',
+        message: expect.stringContaining('Public fixed plan'),
+      }),
+    ]);
+  });
+});
+
+// The router of the last session needs RADIUS accounting rows (CI's PostgreSQL).
+describe.skipIf(!process.env.RADIUS_ADMIN_URL)(
+  'moving onto a Public fixed plan with a recent session',
+  () => {
+    it('plan change and recharge take the next free address from the last router; reseller scope; full pool refused', async () => {
+      const run = randomBytes(3).toString('hex');
+      const pgAdmin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
+      try {
+        const tid = (
+          await pgAdmin.query<{ id: number }>(
+            'INSERT INTO tenants (external_id, slug, name) VALUES ($1, $2, $2) RETURNING id',
+            [tenant.toHexString(), `fixedips${run}`],
+          )
+        ).rows[0]!.id;
+        const lastLogin = async (username: string, nasIp: string) =>
+          pgAdmin.query(
+            `INSERT INTO radacct (tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, acctstarttime, acctupdatetime, acctstoptime)
+           VALUES ($1, 'x', $2, $3, $4, now() - interval '2 hours', now() - interval '1 hour', now() - interval '1 hour')`,
+            [tid, randomBytes(8).toString('hex'), username, nasIp],
+          );
+        const onPriv = async (resellerId?: string) => {
+          const u = `fx-last-${n++}`;
+          const s = (await seedSubscriber(h, tenant, u)).toHexString();
+          await subs().updateOne(
+            { _id: new ObjectId(s) },
+            {
+              $set: {
+                planId: new ObjectId(id.privPlan),
+                expiresAt: new Date(Date.now() + 86_400_000),
+                ...(resellerId ? { resellerId: new ObjectId(resellerId) } : {}),
+              },
+            },
+          );
+          return { s, u };
+        };
+
+        const a = await onPriv();
+        await lastLogin(a.u, '192.0.2.11');
+        const moved = await admin.req('PATCH', `${S}/${a.s}`, { planId: id.fixedPlan });
+        expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+        expect(moved.body.network.fixedNasId).toBe(id.a);
+        expect(moved.body.network.staticIp).toMatch(/^203\.0\.113\./);
+
+        const b = await onPriv();
+        await lastLogin(b.u, '192.0.2.11');
+        const rc = await admin.req(
+          'POST',
+          '/api/v1/recharges',
+          { subscriberId: b.s, planId: id.fixedPlan, payment: 'cash' },
+          { 'idempotency-key': `fx-rc-last-${run}` },
+        );
+        expect(rc.status, JSON.stringify(rc.body)).toBe(200);
+        const after = await subs().findOne({ _id: new ObjectId(b.s) });
+        expect(after?.network.fixedNasId?.toHexString()).toBe(id.a);
+        expect(after?.planId?.toHexString()).toBe(id.fixedPlan);
+
+        // A reseller whose customer last logged in through an ISP router it does not manage.
+        const r = await onPriv(id.r1);
+        await lastLogin(r.u, '192.0.2.11');
+        const denied = await rUser.req('PATCH', `${S}/${r.s}`, { planId: id.fixedPlan });
+        expect(denied.status).toBe(409);
+        expect(denied.body.error.message).toContain('which you do not manage');
+
+        // Router r has fixed pool fx-r (198.51.100.64/28, 14 hosts); fill it, then the next move is refused.
+        const full = await onPriv(id.r1);
+        await lastLogin(full.u, '192.0.2.12');
+        const taken = await subs().distinct('network.staticIp', { tenantId: tenant });
+        for (let i = 65; i <= 78; i++)
+          if (!taken.includes(`198.51.100.${i}`))
+            await subs().updateOne(
+              { _id: new ObjectId(await customer(id.r1)) },
+              { $set: { 'network.staticIp': `198.51.100.${i}` } },
+            );
+        const none = await rUser.req('PATCH', `${S}/${full.s}`, { planId: id.fixedPlan });
+        expect(none.status).toBe(409);
+        expect(none.body.error.message).toContain('No free address');
+      } finally {
+        await pgAdmin.end();
+      }
+    });
+  },
+);
 
 describe('resellers', () => {
   it('assign only on their own routers and to their own customers', async () => {

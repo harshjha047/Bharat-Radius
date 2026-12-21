@@ -23,6 +23,7 @@ export default function EditSubscriberPage() {
       qc.setQueryData(['subscriber', id], s);
       void qc.invalidateQueries({ queryKey: ['subscribers'] });
       toast.success('Saved. Router updated if the customer is online.');
+      for (const w of s.warnings ?? []) toast.warning(w);
       router.replace(`/admin/subscribers/${id}`);
     },
   });

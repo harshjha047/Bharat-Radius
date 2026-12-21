@@ -26,6 +26,7 @@ import { RouterEnroll } from '@/components/router-enroll';
 import { RouterForm } from '@/components/router-form';
 import { RouterOnboard } from '@/components/router-onboard';
 import { RemoveFromRouter, SetupBadge, SetupInstall } from '@/components/router-setup';
+import { StaticIpReport } from '@/components/static-ip-report';
 import { UplinkDetect } from '@/components/uplink-detect';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -185,14 +186,19 @@ function Routers() {
             : 'MikroTik routers that send logins to Radius. A router must be here before its customers can connect.'
         }
         actions={
-          write ? (
+          write || can('subscribers.read') ? (
             <>
-              <Button variant="outline" onClick={() => setDetecting(true)}>
-                <ScanSearch /> Detect uplink ports
-              </Button>
-              <Button onClick={() => setAdding(true)}>
-                <Plus /> Add router
-              </Button>
+              {can('subscribers.read') ? <StaticIpReport /> : null}
+              {write ? (
+                <>
+                  <Button variant="outline" onClick={() => setDetecting(true)}>
+                    <ScanSearch /> Detect uplink ports
+                  </Button>
+                  <Button onClick={() => setAdding(true)}>
+                    <Plus /> Add router
+                  </Button>
+                </>
+              ) : null}
             </>
           ) : null
         }

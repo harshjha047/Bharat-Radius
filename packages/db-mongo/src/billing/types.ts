@@ -273,6 +273,8 @@ export type PaymentStatus = 'created' | 'pending' | 'captured' | 'failed' | 'ref
 export interface PaymentPurpose {
   type: 'recharge' | 'invoice';
   planId?: ObjectId;
+  /** Public fixed plan: the router (checked when the link was made) to take the customer's fixed address from. */
+  fixedNasId?: ObjectId;
   invoiceId?: ObjectId;
 }
 

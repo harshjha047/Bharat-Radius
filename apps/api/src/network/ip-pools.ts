@@ -2,7 +2,14 @@ import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, 
 import type { FastifyReply } from 'fastify';
 import { ObjectId, type ClientSession, type Filter } from 'mongodb';
 import { z } from 'zod';
-import type { IpPoolDoc, MongoHandle, NasDeviceDoc, SubscriberDoc } from '@isp/db-mongo';
+import {
+  ScopedDb,
+  staticIpsInPools,
+  type IpPoolDoc,
+  type MongoHandle,
+  type NasDeviceDoc,
+  type SubscriberDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, conflict, notFound } from '../errors.js';
@@ -97,6 +104,21 @@ const listView = z.object({
 const namesView = z.array(
   z.object({ name: z.string(), tag: z.enum(['private', 'public']), routers: z.array(z.string()) }),
 );
+
+const staticInPoolsView = z.object({
+  items: z.array(
+    z.object({
+      subscriberId: z.string(),
+      customerNo: z.string(),
+      username: z.string().nullable(),
+      staticIp: z.string(),
+      pool: z.string(),
+      tag: z.enum(['private', 'public']),
+      use: z.enum(['dynamic', 'fixed']),
+      router: z.string(),
+    }),
+  ),
+});
 
 const sub = (p: Pick<IpPoolDoc, 'cidr' | 'allIps'>): Subnet => subnet(p.cidr, undefined, p.allIps)!;
 
@@ -473,6 +495,23 @@ export class IpPoolsService {
     return poolsScript(pools);
   }
 
+  /** Hand-typed static IPs inside the ISP's pools, for the caller's subscribers (read-only report). */
+  async staticIps(ctx: AuthContext): Promise<z.output<typeof staticInPoolsView>> {
+    if (!ctx.tenantId) return { items: [] };
+    const subs = await new ScopedDb(this.mongo.db, ctx.scope)
+      .collection<SubscriberDoc>('subscribers')
+      .find({ status: { $ne: 'deleted' }, 'network.staticIp': { $type: 'string' } })
+      .project<Pick<SubscriberDoc, '_id' | 'customerNo' | 'username' | 'network'>>({
+        customerNo: 1,
+        username: 1,
+        network: 1,
+      })
+      .limit(20_000)
+      .toArray();
+    const rows = await staticIpsInPools(this.mongo.db, ctx.tenantId, subs);
+    return { items: rows.map((r) => ({ ...r, subscriberId: r.subscriberId.toHexString() })) };
+  }
+
   /** Pool names for plans: active, offered pools across the caller's routers. */
   async names(ctx: AuthContext): Promise<z.output<typeof namesView>> {
     if (!ctx.tenantId) return [];
@@ -653,5 +692,17 @@ export class IpPoolsController {
   })
   names(@Ctx() ctx: AuthContext) {
     return this.pools.names(ctx);
+  }
+
+  @Get('ip-pools/static-ips')
+  @Endpoint({
+    summary:
+      'Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only)',
+    tags: ['nas'],
+    permission: 'subscribers.read',
+    response: staticInPoolsView,
+  })
+  staticIps(@Ctx() ctx: AuthContext) {
+    return this.pools.staticIps(ctx);
   }
 }
