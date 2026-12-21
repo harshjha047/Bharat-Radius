@@ -8,6 +8,7 @@ import {
   type IpPoolDoc,
   type MongoHandle,
   type NasDeviceDoc,
+  type PlanDoc,
   type SubscriberDoc,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
@@ -105,6 +106,17 @@ const listView = z.object({
 const namesView = z.array(
   z.object({ name: z.string(), tag: z.enum(['private', 'public']), routers: z.array(z.string()) }),
 );
+
+/** A pool counts as full at this share of its addresses (live sessions, or assigned for fixed pools). */
+export const POOL_FULL_SHARE = 0.9;
+
+const checkView = z.object({
+  /** The router answered (false: not checked, see problem). */
+  checked: z.boolean(),
+  problem: z.string().nullable(),
+  /** Pools RADIUS may name for logins through this router that the router does not have. */
+  missing: z.array(z.object({ name: z.string(), usedBy: z.array(z.string()) })),
+});
 
 const staticInPoolsView = z.object({
   items: z.array(
@@ -501,6 +513,99 @@ export class IpPoolsService {
     return poolsScript(pools);
   }
 
+  /**
+   * Read-only: do the pools RADIUS may send as Framed-Pool for logins through this router exist on it (its default
+   * pools, and pool names of active plans)? Warns only; a missing pool never blocks a login here.
+   */
+  async check(ctx: AuthContext, nasId: ObjectId): Promise<z.output<typeof checkView>> {
+    const n = await this.nas.doc(ctx, nasId, 'manage');
+    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
+    const need = new Map<string, string[]>();
+    const add = (name: string, why: string) => need.set(name, [...(need.get(name) ?? []), why]);
+    for (const p of await this.col()
+      .find({ tenantId: n.tenantId, nasId: n._id, default: true, status: 'active' })
+      .project<Pick<IpPoolDoc, 'name' | 'tag'>>({ name: 1, tag: 1 })
+      .toArray())
+      add(p.name, `default ${p.tag} pool`);
+    for (const p of await this.mongo.db
+      .collection<PlanDoc>('plans')
+      .find({ tenantId: n.tenantId, status: 'active', ipPool: { $type: 'string' } })
+      .project<Pick<PlanDoc, 'name' | 'ipPool'>>({ name: 1, ipPool: 1 })
+      .limit(500)
+      .toArray())
+      add(p.ipPool!, `plan ${p.name}`);
+    if (!need.size) return { checked: true, problem: null, missing: [] };
+    if ((n.vendor ?? 'mikrotik') !== 'mikrotik')
+      return { checked: false, problem: 'Not a MikroTik router: check its pools yourself.', missing: [] };
+    if (!n.api?.enabled)
+      return {
+        checked: false,
+        problem: 'No API login on this router yet: run the one-line setup.',
+        missing: [],
+      };
+    let have: Set<string>;
+    try {
+      const r = await this.live.command(n, ['/ip/pool/print', '=.proplist=name']);
+      have = new Set(r.re.map((x) => x.name ?? ''));
+    } catch (e) {
+      return { checked: false, problem: e instanceof Error ? e.message : 'Router API failed', missing: [] };
+    }
+    return {
+      checked: true,
+      problem: null,
+      missing: [...need].filter(([name]) => !have.has(name)).map(([name, usedBy]) => ({ name, usedBy })),
+    };
+  }
+
+  /**
+   * Pools at POOL_FULL_SHARE or more of their addresses, across the ISP's routers (insights alert): live sessions
+   * for dynamic pools (skipped when the RADIUS database cannot be read), assigned addresses for fixed pools.
+   */
+  async fullPools(
+    tenantId: ObjectId,
+  ): Promise<{ pool: string; router: string; used: number; total: number }[]> {
+    const pools = await this.col().find({ tenantId, status: 'active' }).limit(5000).toArray();
+    if (!pools.length) return [];
+    const routers = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find({ _id: { $in: [...new Set(pools.map((p) => p.nasId))] }, status: { $ne: 'deleted' } })
+      .project<Pick<NasDeviceDoc, '_id' | 'name' | 'ip'>>({ name: 1, ip: 1 })
+      .toArray();
+    const assigned = new Map(
+      (
+        await this.mongo.db
+          .collection<SubscriberDoc>('subscribers')
+          .aggregate<{ _id: ObjectId; n: number }>([
+            { $match: { tenantId, 'network.fixedPoolId': { $exists: true } } },
+            { $group: { _id: '$network.fixedPoolId', n: { $sum: 1 } } },
+          ])
+          .toArray()
+      ).map((x) => [x._id.toHexString(), x.n]),
+    );
+    const out: { pool: string; router: string; used: number; total: number }[] = [];
+    for (const r of routers) {
+      const mine = pools.filter((p) => p.nasId.equals(r._id));
+      const dynamic = mine.filter((p) => p.use !== 'fixed');
+      const live =
+        r.ip && dynamic.length
+          ? await this.sessions
+              .addressesInUse(
+                tenantId,
+                r.ip,
+                dynamic.map((p) => p.cidr),
+              )
+              .catch(() => null)
+          : null;
+      for (const p of mine) {
+        const used = p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : live?.get(p.cidr);
+        const total = sub(p).total;
+        if (used !== undefined && total > 0 && used / total >= POOL_FULL_SHARE)
+          out.push({ pool: p.name, router: r.name, used, total });
+      }
+    }
+    return out.sort((a, b) => b.used / b.total - a.used / a.total);
+  }
+
   /** Hand-typed static IPs inside the ISP's pools, for the caller's subscribers (read-only report). */
   async staticIps(ctx: AuthContext): Promise<z.output<typeof staticInPoolsView>> {
     if (!ctx.tenantId) return { items: [] };
@@ -699,6 +804,19 @@ export class IpPoolsController {
   })
   names(@Ctx() ctx: AuthContext) {
     return this.pools.names(ctx);
+  }
+
+  @Get('nas/:id/pools/check')
+  @Endpoint({
+    summary:
+      'Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have',
+    tags: ['nas'],
+    permission: 'nas.read',
+    params: idParams,
+    response: checkView,
+  })
+  check(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.pools.check(ctx, p.id);
   }
 
   @Get('ip-pools/static-ips')

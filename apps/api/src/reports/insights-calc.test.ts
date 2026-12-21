@@ -155,6 +155,18 @@ describe('alerts', () => {
     expect(many[0]!.title).toBe('7 paid customers on a Public fixed plan without an address');
     expect(many[0]!.detail).toContain('and 2 more');
   });
+  it('warns about IP pools at 90% or more, naming pool, router and usage', () => {
+    expect(buildAlerts(base({ poolsFull: [] })).some((x) => x.code === 'pool_usage')).toBe(false);
+    const a = buildAlerts(
+      base({ poolsFull: [{ pool: 'pppoe-1', router: 'POP North', used: 230, total: 254 }] }),
+    );
+    expect(a[0]).toMatchObject({
+      code: 'pool_usage',
+      severity: 'warning',
+      title: '1 IP pool is 90% or more used',
+    });
+    expect(a[0]!.detail).toContain('pppoe-1 on POP North: 230 of 254 (90%)');
+  });
   it('notes reseller concentration', () => {
     const a = buildAlerts(base({ topResellerShare: { name: 'Shiv Net', share: 0.7 } }));
     expect(a[0]!.title).toBe('Shiv Net brings 70% of reseller sales');

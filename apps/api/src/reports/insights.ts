@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { advancedAddressing } from '../features.js';
+import { IpPoolsService } from '../network/ip-pools.js';
 import type { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import {
@@ -131,7 +133,10 @@ const hex = (id: ObjectId | null | undefined) => id?.toHexString() ?? '';
 export class FinancialInsightsService {
   private readonly cache = new Map<string, { at: number; value: Promise<InsightsView> }>();
 
-  constructor(@Inject(MONGO) private readonly mongo: MongoHandle) {}
+  constructor(
+    @Inject(MONGO) private readonly mongo: MongoHandle,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
+  ) {}
 
   private get db() {
     return this.mongo.db;
@@ -176,6 +181,11 @@ export class FinancialInsightsService {
       staff ? this.walletHealth(requireTenant(ctx)) : Promise.resolve(null),
     ]);
     const fixedIpPending = staff ? await this.fixedIpPending(ctx) : [];
+    // Pool usage: an advanced-addressing alert, for the ISP's staff.
+    const poolsFull =
+      staff && (await advancedAddressing(this.db, ctx.tenantId))
+        ? await this.pools.fullPools(ctx.tenantId!)
+        : [];
 
     const net = (f: PeriodFigures) => f.invoices.taxable - f.creditTaxable;
     const refundRate = (f: PeriodFigures) =>
@@ -222,6 +232,7 @@ export class FinancialInsightsService {
       topResellerShare: top && resellers.length > 1 ? { name: top.reseller, share: top.share } : null,
       wallets,
       fixedIpPending,
+      poolsFull,
     });
 
     return {

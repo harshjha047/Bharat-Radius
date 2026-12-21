@@ -74,6 +74,13 @@ export function IpPools({ nasId }: { nasId: string }) {
   });
   const write = can('nas.write');
   const advanced = useAdvancedAddressing();
+  // Read-only: pools RADIUS may name for this router that it does not have (a warning; logins are never blocked).
+  const check = useQuery({
+    queryKey: ['nas', nasId, 'pools', 'check'],
+    queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/pools/check', { params: { path: { id: nasId } } })),
+    enabled: advanced,
+    refetchInterval: 300_000,
+  });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (
@@ -107,6 +114,15 @@ export function IpPools({ nasId }: { nasId: string }) {
           </Button>
         ) : null}
       </div>
+      {advanced && check.data && (check.data.missing.length || !check.data.checked) ? (
+        <p className="rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
+          {check.data.checked
+            ? `Not on the router: ${check.data.missing
+                .map((m) => `${m.name} (${m.usedBy.join(', ')})`)
+                .join('; ')}. Customers whose plan names it get no address here until it is created.`
+            : `Pools not checked on the router: ${check.data.problem ?? 'no answer'}.`}
+        </p>
+      ) : null}
       <DataTable
         caption="IP pools"
         loading={q.isLoading}
@@ -145,7 +161,18 @@ export function IpPools({ nasId }: { nasId: string }) {
             key: 'use',
             header: 'In use',
             cell: (p) => (
-              <span className="tabular-nums">
+              <span
+                className={
+                  advanced && p.inUse !== null && p.total > 0 && p.inUse / p.total >= 0.9
+                    ? 'tabular-nums font-medium text-warning-text'
+                    : 'tabular-nums'
+                }
+                title={
+                  advanced && p.inUse !== null && p.total > 0 && p.inUse / p.total >= 0.9
+                    ? '90% or more used'
+                    : undefined
+                }
+              >
                 {p.inUse === null ? '—' : fmtNum(p.inUse)} / {fmtNum(p.total)}
               </span>
             ),

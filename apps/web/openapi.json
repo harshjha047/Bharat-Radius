@@ -7619,6 +7619,2704 @@
         }
       }
     },
+    "/api/v1/network/live-speed": {
+      "get": {
+        "summary": "Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "nasIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "choices",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["0", "1"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "rxBps": {
+                      "type": "number"
+                    },
+                    "txBps": {
+                      "type": "number"
+                    },
+                    "routers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "rxBps": {
+                            "type": "number"
+                          },
+                          "txBps": {
+                            "type": "number"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["id", "name", "rxBps", "txBps", "ok"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "monitored": {
+                            "type": "boolean"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["no monitored port", "no router API login"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["id", "name", "monitored", "reason"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["at", "rxBps", "txBps", "routers"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/uplink-ports": {
+      "get": {
+        "summary": "Routers of the live speed card: API login on/off, monitored port count, and why one is not in the chart",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "routers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "apiEnabled": {
+                            "type": "boolean"
+                          },
+                          "apiOk": {
+                            "type": ["boolean", "null"]
+                          },
+                          "monitorPorts": {
+                            "type": "number"
+                          },
+                          "reason": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "no monitored port",
+                                  "no router API login",
+                                  "no monitored port, no router API login"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "canManage": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "apiEnabled",
+                          "apiOk",
+                          "monitorPorts",
+                          "reason",
+                          "canManage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "noPort": {
+                      "type": "number"
+                    },
+                    "noApi": {
+                      "type": "number"
+                    },
+                    "detectable": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["routers", "noPort", "noApi", "detectable"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/uplink-ports/detect": {
+      "post": {
+        "summary": "Detect uplink ports: save the default route interface as the monitored port of routers that have none (at most 50)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nasIds": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{24}$"
+                    }
+                  }
+                },
+                "required": ["nasIds"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": ["set", "skipped", "failed"]
+                          },
+                          "interface": {
+                            "type": ["string", "null"]
+                          },
+                          "reason": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["id", "name", "outcome", "interface", "reason"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["results"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/api": {
+      "get": {
+        "summary": "Router API login (password never returned) and the ports shown with live graphs",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "host": {
+                      "type": ["string", "null"]
+                    },
+                    "port": {
+                      "type": "number"
+                    },
+                    "tls": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": ["string", "null"]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "managed": {
+                      "type": "boolean"
+                    },
+                    "sourceIps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "monitorPorts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "interface": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["interface", "label"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "health": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openToAll": {
+                      "type": ["boolean", "null"]
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "host",
+                    "port",
+                    "tls",
+                    "username",
+                    "hasPassword",
+                    "managed",
+                    "sourceIps",
+                    "monitorPorts",
+                    "health",
+                    "openToAll"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the router API login and monitored ports (auto: find the working port; not a RADIUS change)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "host": {
+                    "type": ["string", "null"]
+                  },
+                  "port": {
+                    "default": 8728,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "tls": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "auto": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "monitorPorts": {
+                    "default": [],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "interface": {
+                          "type": "string",
+                          "pattern": "^[\\w.@<>:/ -]{1,64}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      },
+                      "required": ["interface"]
+                    }
+                  }
+                },
+                "required": ["enabled", "username"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "host": {
+                      "type": ["string", "null"]
+                    },
+                    "port": {
+                      "type": "number"
+                    },
+                    "tls": {
+                      "type": "boolean"
+                    },
+                    "username": {
+                      "type": ["string", "null"]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "managed": {
+                      "type": "boolean"
+                    },
+                    "sourceIps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "monitorPorts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "interface": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["interface", "label"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "health": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": ["string", "null"]
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": ["boolean", "null"]
+                            },
+                            "security": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "openToAll": {
+                      "type": ["boolean", "null"]
+                    },
+                    "check": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "port": {
+                              "type": ["number", "null"]
+                            },
+                            "tls": {
+                              "type": ["boolean", "null"]
+                            },
+                            "pinned": {
+                              "type": "boolean"
+                            },
+                            "step": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["service", "allowList", "firewall", "login"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "attempts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "port": {
+                                    "type": "number"
+                                  },
+                                  "tls": {
+                                    "type": "boolean"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["port", "tls", "kind", "message"],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": ["ok", "port", "tls", "pinned", "step", "message", "attempts"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "host",
+                    "port",
+                    "tls",
+                    "username",
+                    "hasPassword",
+                    "managed",
+                    "sourceIps",
+                    "monitorPorts",
+                    "health",
+                    "openToAll",
+                    "check"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/live/info": {
+      "get": {
+        "summary": "Router identity, version, uptime, CPU and memory (live from the router)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "identity": {
+                      "type": ["string", "null"]
+                    },
+                    "version": {
+                      "type": ["string", "null"]
+                    },
+                    "board": {
+                      "type": ["string", "null"]
+                    },
+                    "uptime": {
+                      "type": ["string", "null"]
+                    },
+                    "cpuLoadPct": {
+                      "type": ["number", "null"]
+                    },
+                    "memoryUsedPct": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["identity", "version", "board", "uptime", "cpuLoadPct", "memoryUsedPct"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/live/interfaces": {
+      "get": {
+        "summary": "Router interfaces (live)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": ["string", "null"]
+                      },
+                      "running": {
+                        "type": "boolean"
+                      },
+                      "disabled": {
+                        "type": "boolean"
+                      },
+                      "comment": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["name", "type", "running", "disabled", "comment"],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/live/traffic": {
+      "get": {
+        "summary": "RX/TX bits per second now for up to 12 interfaces (poll every 2 s)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "interfaces",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "interfaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "rxBps": {
+                            "type": "number"
+                          },
+                          "txBps": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["name", "rxBps", "txBps"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["at", "interfaces"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/live/ping": {
+      "get": {
+        "summary": "Ping from the router (3 packets): loss and min/avg/max latency",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "address",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "8.8.8.8",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string"
+                    },
+                    "sent": {
+                      "type": "number"
+                    },
+                    "received": {
+                      "type": "number"
+                    },
+                    "lossPct": {
+                      "type": "number"
+                    },
+                    "minMs": {
+                      "type": ["number", "null"]
+                    },
+                    "avgMs": {
+                      "type": ["number", "null"]
+                    },
+                    "maxMs": {
+                      "type": ["number", "null"]
+                    },
+                    "lastMs": {
+                      "type": ["number", "null"]
+                    }
+                  },
+                  "required": ["address", "sent", "received", "lossPct", "minMs", "avgMs", "maxMs", "lastMs"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/live/online": {
+      "get": {
+        "summary": "PPPoE sessions the router counts (to compare with RADIUS online)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "sessions.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "pppActive": {
+                      "type": "number"
+                    }
+                  },
+                  "required": ["pppActive"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscribers/{id}/live-speed": {
+      "get": {
+        "summary": "Live download/upload of the subscriber from the router they are on",
+        "tags": ["sessions"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "sessions.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "nasName": {
+                      "type": ["string", "null"]
+                    },
+                    "interface": {
+                      "type": ["string", "null"]
+                    },
+                    "downloadBps": {
+                      "type": ["number", "null"]
+                    },
+                    "uploadBps": {
+                      "type": ["number", "null"]
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["online", "nasName", "interface", "downloadBps", "uploadBps", "note"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools": {
+      "get": {
+        "summary": "IP pools of a router, with live usage and whether the panel can push them",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "cidr": {
+                            "type": "string"
+                          },
+                          "netmask": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "broadcast": {
+                            "type": "string"
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "last": {
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "allIps": {
+                            "type": "boolean"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "inactive"]
+                          },
+                          "provisioning": {
+                            "type": "boolean"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
+                          "remark": {
+                            "type": ["string", "null"]
+                          },
+                          "inUse": {
+                            "type": ["number", "null"]
+                          },
+                          "sync": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": ["synced", "manual", "failed"]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["state", "at", "message"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "cidr",
+                          "netmask",
+                          "network",
+                          "broadcast",
+                          "first",
+                          "last",
+                          "total",
+                          "ranges",
+                          "allIps",
+                          "tag",
+                          "status",
+                          "provisioning",
+                          "default",
+                          "use",
+                          "remark",
+                          "inUse",
+                          "sync",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canPush": {
+                      "type": "boolean"
+                    },
+                    "pushProblem": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add an IP pool to a router (created on the router when the panel may write)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  },
+                  "netmask": {
+                    "type": "string",
+                    "maxLength": 15
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": ["private", "public"]
+                  },
+                  "status": {
+                    "default": "active",
+                    "type": "string",
+                    "enum": ["active", "inactive"]
+                  },
+                  "provisioning": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "allIps": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "default": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "remark": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "use": {
+                    "default": "dynamic",
+                    "type": "string",
+                    "enum": ["dynamic", "fixed"]
+                  }
+                },
+                "required": ["name", "cidr"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cidr": {
+                      "type": "string"
+                    },
+                    "netmask": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "type": "string"
+                    },
+                    "broadcast": {
+                      "type": "string"
+                    },
+                    "first": {
+                      "type": "string"
+                    },
+                    "last": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "ranges": {
+                      "type": "string"
+                    },
+                    "allIps": {
+                      "type": "boolean"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "enum": ["private", "public"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive"]
+                    },
+                    "provisioning": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "type": "boolean"
+                    },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
+                    "remark": {
+                      "type": ["string", "null"]
+                    },
+                    "inUse": {
+                      "type": ["number", "null"]
+                    },
+                    "sync": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["synced", "manual", "failed"]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["state", "at", "message"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "cidr",
+                    "netmask",
+                    "network",
+                    "broadcast",
+                    "first",
+                    "last",
+                    "total",
+                    "ranges",
+                    "allIps",
+                    "tag",
+                    "status",
+                    "provisioning",
+                    "default",
+                    "use",
+                    "remark",
+                    "inUse",
+                    "sync",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip-pools/{id}": {
+      "patch": {
+        "summary": "Edit an IP pool (pushed to the router when the panel may write)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  },
+                  "netmask": {
+                    "type": "string",
+                    "maxLength": 15
+                  },
+                  "tag": {
+                    "type": "string",
+                    "enum": ["private", "public"]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["active", "inactive"]
+                  },
+                  "provisioning": {
+                    "type": "boolean"
+                  },
+                  "allIps": {
+                    "type": "boolean"
+                  },
+                  "default": {
+                    "type": "boolean"
+                  },
+                  "remark": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "cidr": {
+                      "type": "string"
+                    },
+                    "netmask": {
+                      "type": "string"
+                    },
+                    "network": {
+                      "type": "string"
+                    },
+                    "broadcast": {
+                      "type": "string"
+                    },
+                    "first": {
+                      "type": "string"
+                    },
+                    "last": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "ranges": {
+                      "type": "string"
+                    },
+                    "allIps": {
+                      "type": "boolean"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "enum": ["private", "public"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive"]
+                    },
+                    "provisioning": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "type": "boolean"
+                    },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
+                    "remark": {
+                      "type": ["string", "null"]
+                    },
+                    "inUse": {
+                      "type": ["number", "null"]
+                    },
+                    "sync": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": ["synced", "manual", "failed"]
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["state", "at", "message"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "cidr",
+                    "netmask",
+                    "network",
+                    "broadcast",
+                    "first",
+                    "last",
+                    "total",
+                    "ranges",
+                    "allIps",
+                    "tag",
+                    "status",
+                    "provisioning",
+                    "default",
+                    "use",
+                    "remark",
+                    "inUse",
+                    "sync",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an IP pool (also removed on the router if the panel created it there)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/sync": {
+      "post": {
+        "summary": "Push every active IP pool of a router to it again",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "cidr": {
+                            "type": "string"
+                          },
+                          "netmask": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "broadcast": {
+                            "type": "string"
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "last": {
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "number"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "allIps": {
+                            "type": "boolean"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "inactive"]
+                          },
+                          "provisioning": {
+                            "type": "boolean"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
+                          "remark": {
+                            "type": ["string", "null"]
+                          },
+                          "inUse": {
+                            "type": ["number", "null"]
+                          },
+                          "sync": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": ["synced", "manual", "failed"]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": ["state", "at", "message"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "cidr",
+                          "netmask",
+                          "network",
+                          "broadcast",
+                          "first",
+                          "last",
+                          "total",
+                          "ranges",
+                          "allIps",
+                          "tag",
+                          "status",
+                          "provisioning",
+                          "default",
+                          "use",
+                          "remark",
+                          "inUse",
+                          "sync",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canPush": {
+                      "type": "boolean"
+                    },
+                    "pushProblem": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "canPush", "pushProblem"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/reconnect": {
+      "post": {
+        "summary": "Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/script": {
+      "get": {
+        "summary": "RouterOS commands that create the router’s active IP pools (paste into its terminal)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip-pools/names": {
+      "get": {
+        "summary": "Names of active, offered IP pools on the caller’s routers (plan IP pool picker)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "tag": {
+                        "type": "string",
+                        "enum": ["private", "public"]
+                      },
+                      "routers": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["name", "tag", "routers"],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/pools/check": {
+      "get": {
+        "summary": "Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "checked": {
+                      "type": "boolean"
+                    },
+                    "problem": {
+                      "type": ["string", "null"]
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "usedBy": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": ["name", "usedBy"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["checked", "problem", "missing"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip-pools/static-ips": {
+      "get": {
+        "summary": "Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.read",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "subscriberId": {
+                            "type": "string"
+                          },
+                          "customerNo": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": ["string", "null"]
+                          },
+                          "staticIp": {
+                            "type": "string"
+                          },
+                          "pool": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string",
+                            "enum": ["private", "public"]
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
+                          "router": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "subscriberId",
+                          "customerNo",
+                          "username",
+                          "staticIp",
+                          "pool",
+                          "tag",
+                          "use",
+                          "router"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/insights": {
       "get": {
         "summary": "Financial insights for a date range: key figures vs the previous period, alerts, receivables ageing, reseller margin, plan revenue, anomalies and a 30-day forecast; a reseller sees its branch",
@@ -30258,2609 +32956,6 @@
                     "sharePercent",
                     "items"
                   ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/network/live-speed": {
-      "get": {
-        "summary": "Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "nasIds",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "choices",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": ["0", "1"]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "at": {
-                      "type": "string"
-                    },
-                    "rxBps": {
-                      "type": "number"
-                    },
-                    "txBps": {
-                      "type": "number"
-                    },
-                    "routers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "rxBps": {
-                            "type": "number"
-                          },
-                          "txBps": {
-                            "type": "number"
-                          },
-                          "ok": {
-                            "type": "boolean"
-                          }
-                        },
-                        "required": ["id", "name", "rxBps", "txBps", "ok"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "choices": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "monitored": {
-                            "type": "boolean"
-                          },
-                          "reason": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "enum": ["no monitored port", "no router API login"]
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": ["id", "name", "monitored", "reason"],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": ["at", "rxBps", "txBps", "routers"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/uplink-ports": {
-      "get": {
-        "summary": "Routers of the live speed card: API login on/off, monitored port count, and why one is not in the chart",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "routers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "apiEnabled": {
-                            "type": "boolean"
-                          },
-                          "apiOk": {
-                            "type": ["boolean", "null"]
-                          },
-                          "monitorPorts": {
-                            "type": "number"
-                          },
-                          "reason": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "enum": [
-                                  "no monitored port",
-                                  "no router API login",
-                                  "no monitored port, no router API login"
-                                ]
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "canManage": {
-                            "type": "boolean"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name",
-                          "apiEnabled",
-                          "apiOk",
-                          "monitorPorts",
-                          "reason",
-                          "canManage"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "noPort": {
-                      "type": "number"
-                    },
-                    "noApi": {
-                      "type": "number"
-                    },
-                    "detectable": {
-                      "type": "number"
-                    }
-                  },
-                  "required": ["routers", "noPort", "noApi", "detectable"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/uplink-ports/detect": {
-      "post": {
-        "summary": "Detect uplink ports: save the default route interface as the monitored port of routers that have none (at most 50)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "nasIds": {
-                    "minItems": 1,
-                    "maxItems": 50,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{24}$"
-                    }
-                  }
-                },
-                "required": ["nasIds"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "outcome": {
-                            "type": "string",
-                            "enum": ["set", "skipped", "failed"]
-                          },
-                          "interface": {
-                            "type": ["string", "null"]
-                          },
-                          "reason": {
-                            "type": ["string", "null"]
-                          }
-                        },
-                        "required": ["id", "name", "outcome", "interface", "reason"],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": ["results"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/api": {
-      "get": {
-        "summary": "Router API login (password never returned) and the ports shown with live graphs",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "host": {
-                      "type": ["string", "null"]
-                    },
-                    "port": {
-                      "type": "number"
-                    },
-                    "tls": {
-                      "type": "boolean"
-                    },
-                    "username": {
-                      "type": ["string", "null"]
-                    },
-                    "hasPassword": {
-                      "type": "boolean"
-                    },
-                    "managed": {
-                      "type": "boolean"
-                    },
-                    "sourceIps": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "monitorPorts": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "interface": {
-                            "type": "string"
-                          },
-                          "label": {
-                            "type": ["string", "null"]
-                          }
-                        },
-                        "required": ["interface", "label"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "health": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "ok": {
-                              "type": "boolean"
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "kind": {
-                              "type": ["string", "null"]
-                            },
-                            "step": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "enum": ["service", "allowList", "firewall", "login"]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "message": {
-                              "type": ["string", "null"]
-                            },
-                            "tls": {
-                              "type": ["boolean", "null"]
-                            },
-                            "pinned": {
-                              "type": ["boolean", "null"]
-                            },
-                            "security": {
-                              "type": ["string", "null"]
-                            }
-                          },
-                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "openToAll": {
-                      "type": ["boolean", "null"]
-                    }
-                  },
-                  "required": [
-                    "enabled",
-                    "host",
-                    "port",
-                    "tls",
-                    "username",
-                    "hasPassword",
-                    "managed",
-                    "sourceIps",
-                    "monitorPorts",
-                    "health",
-                    "openToAll"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "summary": "Save the router API login and monitored ports (auto: find the working port; not a RADIUS change)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "host": {
-                    "type": ["string", "null"]
-                  },
-                  "port": {
-                    "default": 8728,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 65535
-                  },
-                  "tls": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "auto": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "username": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
-                  },
-                  "password": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128
-                  },
-                  "monitorPorts": {
-                    "default": [],
-                    "maxItems": 12,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "interface": {
-                          "type": "string",
-                          "pattern": "^[\\w.@<>:/ -]{1,64}$"
-                        },
-                        "label": {
-                          "type": "string",
-                          "maxLength": 40
-                        }
-                      },
-                      "required": ["interface"]
-                    }
-                  }
-                },
-                "required": ["enabled", "username"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "enabled": {
-                      "type": "boolean"
-                    },
-                    "host": {
-                      "type": ["string", "null"]
-                    },
-                    "port": {
-                      "type": "number"
-                    },
-                    "tls": {
-                      "type": "boolean"
-                    },
-                    "username": {
-                      "type": ["string", "null"]
-                    },
-                    "hasPassword": {
-                      "type": "boolean"
-                    },
-                    "managed": {
-                      "type": "boolean"
-                    },
-                    "sourceIps": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "monitorPorts": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "interface": {
-                            "type": "string"
-                          },
-                          "label": {
-                            "type": ["string", "null"]
-                          }
-                        },
-                        "required": ["interface", "label"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "health": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "ok": {
-                              "type": "boolean"
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "kind": {
-                              "type": ["string", "null"]
-                            },
-                            "step": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "enum": ["service", "allowList", "firewall", "login"]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "message": {
-                              "type": ["string", "null"]
-                            },
-                            "tls": {
-                              "type": ["boolean", "null"]
-                            },
-                            "pinned": {
-                              "type": ["boolean", "null"]
-                            },
-                            "security": {
-                              "type": ["string", "null"]
-                            }
-                          },
-                          "required": ["ok", "at", "kind", "step", "message", "tls", "pinned", "security"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "openToAll": {
-                      "type": ["boolean", "null"]
-                    },
-                    "check": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "ok": {
-                              "type": "boolean"
-                            },
-                            "port": {
-                              "type": ["number", "null"]
-                            },
-                            "tls": {
-                              "type": ["boolean", "null"]
-                            },
-                            "pinned": {
-                              "type": "boolean"
-                            },
-                            "step": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "enum": ["service", "allowList", "firewall", "login"]
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
-                            },
-                            "message": {
-                              "type": "string"
-                            },
-                            "attempts": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "properties": {
-                                  "port": {
-                                    "type": "number"
-                                  },
-                                  "tls": {
-                                    "type": "boolean"
-                                  },
-                                  "kind": {
-                                    "type": "string"
-                                  },
-                                  "message": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": ["port", "tls", "kind", "message"],
-                                "additionalProperties": false
-                              }
-                            }
-                          },
-                          "required": ["ok", "port", "tls", "pinned", "step", "message", "attempts"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "enabled",
-                    "host",
-                    "port",
-                    "tls",
-                    "username",
-                    "hasPassword",
-                    "managed",
-                    "sourceIps",
-                    "monitorPorts",
-                    "health",
-                    "openToAll",
-                    "check"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/live/info": {
-      "get": {
-        "summary": "Router identity, version, uptime, CPU and memory (live from the router)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "identity": {
-                      "type": ["string", "null"]
-                    },
-                    "version": {
-                      "type": ["string", "null"]
-                    },
-                    "board": {
-                      "type": ["string", "null"]
-                    },
-                    "uptime": {
-                      "type": ["string", "null"]
-                    },
-                    "cpuLoadPct": {
-                      "type": ["number", "null"]
-                    },
-                    "memoryUsedPct": {
-                      "type": ["number", "null"]
-                    }
-                  },
-                  "required": ["identity", "version", "board", "uptime", "cpuLoadPct", "memoryUsedPct"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/live/interfaces": {
-      "get": {
-        "summary": "Router interfaces (live)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": ["string", "null"]
-                      },
-                      "running": {
-                        "type": "boolean"
-                      },
-                      "disabled": {
-                        "type": "boolean"
-                      },
-                      "comment": {
-                        "type": ["string", "null"]
-                      }
-                    },
-                    "required": ["name", "type", "running", "disabled", "comment"],
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/live/traffic": {
-      "get": {
-        "summary": "RX/TX bits per second now for up to 12 interfaces (poll every 2 s)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          },
-          {
-            "name": "interfaces",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "at": {
-                      "type": "string"
-                    },
-                    "interfaces": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string"
-                          },
-                          "rxBps": {
-                            "type": "number"
-                          },
-                          "txBps": {
-                            "type": "number"
-                          }
-                        },
-                        "required": ["name", "rxBps", "txBps"],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": ["at", "interfaces"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/live/ping": {
-      "get": {
-        "summary": "Ping from the router (3 packets): loss and min/avg/max latency",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          },
-          {
-            "name": "address",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": "8.8.8.8",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "address": {
-                      "type": "string"
-                    },
-                    "sent": {
-                      "type": "number"
-                    },
-                    "received": {
-                      "type": "number"
-                    },
-                    "lossPct": {
-                      "type": "number"
-                    },
-                    "minMs": {
-                      "type": ["number", "null"]
-                    },
-                    "avgMs": {
-                      "type": ["number", "null"]
-                    },
-                    "maxMs": {
-                      "type": ["number", "null"]
-                    },
-                    "lastMs": {
-                      "type": ["number", "null"]
-                    }
-                  },
-                  "required": ["address", "sent", "received", "lossPct", "minMs", "avgMs", "maxMs", "lastMs"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/live/online": {
-      "get": {
-        "summary": "PPPoE sessions the router counts (to compare with RADIUS online)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "sessions.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "pppActive": {
-                      "type": "number"
-                    }
-                  },
-                  "required": ["pppActive"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/subscribers/{id}/live-speed": {
-      "get": {
-        "summary": "Live download/upload of the subscriber from the router they are on",
-        "tags": ["sessions"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "sessions.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "online": {
-                      "type": "boolean"
-                    },
-                    "nasName": {
-                      "type": ["string", "null"]
-                    },
-                    "interface": {
-                      "type": ["string", "null"]
-                    },
-                    "downloadBps": {
-                      "type": ["number", "null"]
-                    },
-                    "uploadBps": {
-                      "type": ["number", "null"]
-                    },
-                    "note": {
-                      "type": ["string", "null"]
-                    }
-                  },
-                  "required": ["online", "nasName", "interface", "downloadBps", "uploadBps", "note"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/pools": {
-      "get": {
-        "summary": "IP pools of a router, with live usage and whether the panel can push them",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "cidr": {
-                            "type": "string"
-                          },
-                          "netmask": {
-                            "type": "string"
-                          },
-                          "network": {
-                            "type": "string"
-                          },
-                          "broadcast": {
-                            "type": "string"
-                          },
-                          "first": {
-                            "type": "string"
-                          },
-                          "last": {
-                            "type": "string"
-                          },
-                          "total": {
-                            "type": "number"
-                          },
-                          "ranges": {
-                            "type": "string"
-                          },
-                          "allIps": {
-                            "type": "boolean"
-                          },
-                          "tag": {
-                            "type": "string",
-                            "enum": ["private", "public"]
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": ["active", "inactive"]
-                          },
-                          "provisioning": {
-                            "type": "boolean"
-                          },
-                          "default": {
-                            "type": "boolean"
-                          },
-                          "use": {
-                            "type": "string",
-                            "enum": ["dynamic", "fixed"]
-                          },
-                          "remark": {
-                            "type": ["string", "null"]
-                          },
-                          "inUse": {
-                            "type": ["number", "null"]
-                          },
-                          "sync": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "state": {
-                                    "type": "string",
-                                    "enum": ["synced", "manual", "failed"]
-                                  },
-                                  "at": {
-                                    "type": "string"
-                                  },
-                                  "message": {
-                                    "type": ["string", "null"]
-                                  }
-                                },
-                                "required": ["state", "at", "message"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "updatedAt": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name",
-                          "cidr",
-                          "netmask",
-                          "network",
-                          "broadcast",
-                          "first",
-                          "last",
-                          "total",
-                          "ranges",
-                          "allIps",
-                          "tag",
-                          "status",
-                          "provisioning",
-                          "default",
-                          "use",
-                          "remark",
-                          "inUse",
-                          "sync",
-                          "updatedAt"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "canPush": {
-                      "type": "boolean"
-                    },
-                    "pushProblem": {
-                      "type": ["string", "null"]
-                    }
-                  },
-                  "required": ["items", "canPush", "pushProblem"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Add an IP pool to a router (created on the router when the panel may write)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "pattern": "^[\\w.-]{1,64}$"
-                  },
-                  "cidr": {
-                    "type": "string",
-                    "maxLength": 18
-                  },
-                  "netmask": {
-                    "type": "string",
-                    "maxLength": 15
-                  },
-                  "tag": {
-                    "type": "string",
-                    "enum": ["private", "public"]
-                  },
-                  "status": {
-                    "default": "active",
-                    "type": "string",
-                    "enum": ["active", "inactive"]
-                  },
-                  "provisioning": {
-                    "default": true,
-                    "type": "boolean"
-                  },
-                  "allIps": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "default": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "remark": {
-                    "type": "string",
-                    "maxLength": 300
-                  },
-                  "use": {
-                    "default": "dynamic",
-                    "type": "string",
-                    "enum": ["dynamic", "fixed"]
-                  }
-                },
-                "required": ["name", "cidr"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "cidr": {
-                      "type": "string"
-                    },
-                    "netmask": {
-                      "type": "string"
-                    },
-                    "network": {
-                      "type": "string"
-                    },
-                    "broadcast": {
-                      "type": "string"
-                    },
-                    "first": {
-                      "type": "string"
-                    },
-                    "last": {
-                      "type": "string"
-                    },
-                    "total": {
-                      "type": "number"
-                    },
-                    "ranges": {
-                      "type": "string"
-                    },
-                    "allIps": {
-                      "type": "boolean"
-                    },
-                    "tag": {
-                      "type": "string",
-                      "enum": ["private", "public"]
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": ["active", "inactive"]
-                    },
-                    "provisioning": {
-                      "type": "boolean"
-                    },
-                    "default": {
-                      "type": "boolean"
-                    },
-                    "use": {
-                      "type": "string",
-                      "enum": ["dynamic", "fixed"]
-                    },
-                    "remark": {
-                      "type": ["string", "null"]
-                    },
-                    "inUse": {
-                      "type": ["number", "null"]
-                    },
-                    "sync": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "state": {
-                              "type": "string",
-                              "enum": ["synced", "manual", "failed"]
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "message": {
-                              "type": ["string", "null"]
-                            }
-                          },
-                          "required": ["state", "at", "message"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "cidr",
-                    "netmask",
-                    "network",
-                    "broadcast",
-                    "first",
-                    "last",
-                    "total",
-                    "ranges",
-                    "allIps",
-                    "tag",
-                    "status",
-                    "provisioning",
-                    "default",
-                    "use",
-                    "remark",
-                    "inUse",
-                    "sync",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ip-pools/{id}": {
-      "patch": {
-        "summary": "Edit an IP pool (pushed to the router when the panel may write)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "pattern": "^[\\w.-]{1,64}$"
-                  },
-                  "cidr": {
-                    "type": "string",
-                    "maxLength": 18
-                  },
-                  "netmask": {
-                    "type": "string",
-                    "maxLength": 15
-                  },
-                  "tag": {
-                    "type": "string",
-                    "enum": ["private", "public"]
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": ["active", "inactive"]
-                  },
-                  "provisioning": {
-                    "type": "boolean"
-                  },
-                  "allIps": {
-                    "type": "boolean"
-                  },
-                  "default": {
-                    "type": "boolean"
-                  },
-                  "remark": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 300
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "cidr": {
-                      "type": "string"
-                    },
-                    "netmask": {
-                      "type": "string"
-                    },
-                    "network": {
-                      "type": "string"
-                    },
-                    "broadcast": {
-                      "type": "string"
-                    },
-                    "first": {
-                      "type": "string"
-                    },
-                    "last": {
-                      "type": "string"
-                    },
-                    "total": {
-                      "type": "number"
-                    },
-                    "ranges": {
-                      "type": "string"
-                    },
-                    "allIps": {
-                      "type": "boolean"
-                    },
-                    "tag": {
-                      "type": "string",
-                      "enum": ["private", "public"]
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": ["active", "inactive"]
-                    },
-                    "provisioning": {
-                      "type": "boolean"
-                    },
-                    "default": {
-                      "type": "boolean"
-                    },
-                    "use": {
-                      "type": "string",
-                      "enum": ["dynamic", "fixed"]
-                    },
-                    "remark": {
-                      "type": ["string", "null"]
-                    },
-                    "inUse": {
-                      "type": ["number", "null"]
-                    },
-                    "sync": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "state": {
-                              "type": "string",
-                              "enum": ["synced", "manual", "failed"]
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "message": {
-                              "type": ["string", "null"]
-                            }
-                          },
-                          "required": ["state", "at", "message"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "cidr",
-                    "netmask",
-                    "network",
-                    "broadcast",
-                    "first",
-                    "last",
-                    "total",
-                    "ranges",
-                    "allIps",
-                    "tag",
-                    "status",
-                    "provisioning",
-                    "default",
-                    "use",
-                    "remark",
-                    "inUse",
-                    "sync",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Delete an IP pool (also removed on the router if the panel created it there)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": ["ok"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/pools/sync": {
-      "post": {
-        "summary": "Push every active IP pool of a router to it again",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "cidr": {
-                            "type": "string"
-                          },
-                          "netmask": {
-                            "type": "string"
-                          },
-                          "network": {
-                            "type": "string"
-                          },
-                          "broadcast": {
-                            "type": "string"
-                          },
-                          "first": {
-                            "type": "string"
-                          },
-                          "last": {
-                            "type": "string"
-                          },
-                          "total": {
-                            "type": "number"
-                          },
-                          "ranges": {
-                            "type": "string"
-                          },
-                          "allIps": {
-                            "type": "boolean"
-                          },
-                          "tag": {
-                            "type": "string",
-                            "enum": ["private", "public"]
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": ["active", "inactive"]
-                          },
-                          "provisioning": {
-                            "type": "boolean"
-                          },
-                          "default": {
-                            "type": "boolean"
-                          },
-                          "use": {
-                            "type": "string",
-                            "enum": ["dynamic", "fixed"]
-                          },
-                          "remark": {
-                            "type": ["string", "null"]
-                          },
-                          "inUse": {
-                            "type": ["number", "null"]
-                          },
-                          "sync": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "state": {
-                                    "type": "string",
-                                    "enum": ["synced", "manual", "failed"]
-                                  },
-                                  "at": {
-                                    "type": "string"
-                                  },
-                                  "message": {
-                                    "type": ["string", "null"]
-                                  }
-                                },
-                                "required": ["state", "at", "message"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "updatedAt": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name",
-                          "cidr",
-                          "netmask",
-                          "network",
-                          "broadcast",
-                          "first",
-                          "last",
-                          "total",
-                          "ranges",
-                          "allIps",
-                          "tag",
-                          "status",
-                          "provisioning",
-                          "default",
-                          "use",
-                          "remark",
-                          "inUse",
-                          "sync",
-                          "updatedAt"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "canPush": {
-                      "type": "boolean"
-                    },
-                    "pushProblem": {
-                      "type": ["string", "null"]
-                    }
-                  },
-                  "required": ["items", "canPush", "pushProblem"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/pools/reconnect": {
-      "post": {
-        "summary": "Disconnect users online through this router whose plan takes its default pool (they reconnect and get the current default)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "const": true
-                    }
-                  },
-                  "required": ["ok"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nas/{id}/pools/script": {
-      "get": {
-        "summary": "RouterOS commands that create the router’s active IP pools (paste into its terminal)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "nas.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ip-pools/names": {
-      "get": {
-        "summary": "Names of active, offered IP pools on the caller’s routers (plan IP pool picker)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "plans.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "name": {
-                        "type": "string"
-                      },
-                      "tag": {
-                        "type": "string",
-                        "enum": ["private", "public"]
-                      },
-                      "routers": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "required": ["name", "tag", "routers"],
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/ip-pools/static-ips": {
-      "get": {
-        "summary": "Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only)",
-        "tags": ["nas"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "subscribers.read",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "subscriberId": {
-                            "type": "string"
-                          },
-                          "customerNo": {
-                            "type": "string"
-                          },
-                          "username": {
-                            "type": ["string", "null"]
-                          },
-                          "staticIp": {
-                            "type": "string"
-                          },
-                          "pool": {
-                            "type": "string"
-                          },
-                          "tag": {
-                            "type": "string",
-                            "enum": ["private", "public"]
-                          },
-                          "use": {
-                            "type": "string",
-                            "enum": ["dynamic", "fixed"]
-                          },
-                          "router": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "subscriberId",
-                          "customerNo",
-                          "username",
-                          "staticIp",
-                          "pool",
-                          "tag",
-                          "use",
-                          "router"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": ["items"],
                   "additionalProperties": false
                 }
               }
@@ -57035,6 +57130,106 @@
                     }
                   },
                   "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/{id}/pools/check": {
+      "get": {
+        "summary": "Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have (panel GET /nas/:id/pools/check)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "checked": {
+                      "type": "boolean"
+                    },
+                    "problem": {
+                      "type": ["string", "null"]
+                    },
+                    "missing": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "usedBy": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": ["name", "usedBy"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["checked", "problem", "missing"],
                   "additionalProperties": false
                 }
               }
