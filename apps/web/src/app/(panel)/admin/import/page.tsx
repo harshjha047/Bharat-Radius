@@ -102,9 +102,9 @@ function BatchResult({ b }: { b: Batch }) {
         </>
       ) : null}
       {b.info?.length ? (
-        <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Rows left out">
+        <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Notes">
           {b.info.slice(0, 100).map((i) => (
-            <li key={i.row}>{i.message}</li>
+            <li key={`${i.row}:${i.message}`}>{i.message}</li>
           ))}
         </ul>
       ) : null}
@@ -167,7 +167,8 @@ function ImportCard({ reseller }: { reseller: boolean }) {
         <CardTitle>Import subscribers</CardTitle>
         <CardDescription>
           Fill in the template (up to 50,000 rows). Every row is checked first; nothing is created until you
-          confirm.
+          confirm. Several customers may share a phone number (listed under the results); usernames must be
+          unique.
           {reseller
             ? ' They become your customers, or a sub-reseller’s when its code is in reseller_code, with the plan and expiry in the file; nothing is charged to your wallet.'
             : ' Put a reseller’s code in reseller_code to make the row its customer; empty = direct ISP customer.'}

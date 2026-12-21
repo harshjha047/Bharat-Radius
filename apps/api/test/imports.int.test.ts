@@ -195,8 +195,7 @@ describe('Excel import / export', () => {
     expect(rows[1]!.input.activatedAt).toBeUndefined();
   });
 
-  it('a phone shared by 2+ rows rejects the whole file; each number listed once with all its rows', async () => {
-    const rowsBefore = await h.db.collection('import_rows').countDocuments();
+  it('a phone shared by 2+ rows is allowed: the file imports; each number listed once as info', async () => {
     const r = await upload(
       admin,
       await xlsx([
@@ -206,11 +205,18 @@ describe('Excel import / export', () => {
         row({ ...base, username: 'ph.four', phone: '09000000011' }),
       ]),
     );
-    expect(r.body).toMatchObject({ status: 'rejected', id: null });
-    expect(r.body.errors).toEqual([
-      { row: 2, column: 'phone', message: 'Phone +919000000011 is on rows 2, 4, 5' },
-    ]);
-    expect(await h.db.collection('import_rows').countDocuments()).toBe(rowsBefore);
+    expect(r.body).toMatchObject({ status: 'queued', counts: { read: 4, valid: 4 }, errors: [] });
+    expect(r.body.info).toEqual([{ row: 2, message: 'Phone +919000000011 is shared by rows 2, 4, 5' }]);
+    // A shared phone never softens the other checks: a duplicate username still rejects the whole file.
+    const dup = await upload(
+      admin,
+      await xlsx([
+        row({ ...base, username: 'ph.five', phone: '9000000012' }),
+        row({ ...base, username: 'ph.five', phone: '9000000012' }),
+      ]),
+    );
+    expect(dup.body, JSON.stringify(dup.body)).toMatchObject({ status: 'rejected', id: null });
+    expect(dup.body.errors.some((e: { column?: string }) => e.column === 'username')).toBe(true);
     // Not checked against existing subscribers: "existing" already has this number.
     const ok = await upload(
       admin,
