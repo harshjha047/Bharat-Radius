@@ -6214,7 +6214,7 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "enum": ["private_dynamic", "public_dynamic"]
+                                "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                               },
                               {
                                 "type": "null"
@@ -6451,7 +6451,7 @@
                   },
                   "addressType": {
                     "type": "string",
-                    "enum": ["private_dynamic", "public_dynamic"]
+                    "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                   },
                   "simUse": {
                     "default": 1,
@@ -6681,7 +6681,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -6968,7 +6968,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -7251,7 +7251,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "enum": ["private_dynamic", "public_dynamic"]
+                        "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                       },
                       {
                         "type": "null"
@@ -7488,7 +7488,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -11033,6 +11033,9 @@
                               "staticIp": {
                                 "type": ["string", "null"]
                               },
+                              "fixedNasId": {
+                                "type": ["string", "null"]
+                              },
                               "macLock": {
                                 "type": ["string", "null"]
                               },
@@ -11046,7 +11049,14 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                            "required": [
+                              "staticIp",
+                              "fixedNasId",
+                              "macLock",
+                              "macBindPendingSince",
+                              "simUse",
+                              "popName"
+                            ],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -11449,6 +11459,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -11462,7 +11475,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -11908,6 +11928,9 @@
                               "staticIp": {
                                 "type": ["string", "null"]
                               },
+                              "fixedNasId": {
+                                "type": ["string", "null"]
+                              },
                               "macLock": {
                                 "type": ["string", "null"]
                               },
@@ -11921,7 +11944,14 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                            "required": [
+                              "staticIp",
+                              "fixedNasId",
+                              "macLock",
+                              "macBindPendingSince",
+                              "simUse",
+                              "popName"
+                            ],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -12170,6 +12200,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -12183,7 +12216,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -12616,6 +12656,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -12629,7 +12672,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -12963,6 +13013,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -12976,7 +13029,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -13220,6 +13280,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -13233,7 +13296,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -13477,6 +13547,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -13490,7 +13563,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -14731,6 +14811,9 @@
                               "staticIp": {
                                 "type": ["string", "null"]
                               },
+                              "fixedNasId": {
+                                "type": ["string", "null"]
+                              },
                               "macLock": {
                                 "type": ["string", "null"]
                               },
@@ -14744,7 +14827,14 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                            "required": [
+                              "staticIp",
+                              "fixedNasId",
+                              "macLock",
+                              "macBindPendingSince",
+                              "simUse",
+                              "popName"
+                            ],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -15152,6 +15242,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -15165,7 +15258,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -15486,6 +15586,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -15499,7 +15602,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -15937,6 +16047,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -15950,7 +16063,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -16294,6 +16414,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -16307,7 +16430,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -16556,6 +16686,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -16569,7 +16702,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -16897,6 +17037,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -16910,7 +17053,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -17253,6 +17403,9 @@
                         "staticIp": {
                           "type": ["string", "null"]
                         },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
                         "macLock": {
                           "type": ["string", "null"]
                         },
@@ -17266,7 +17419,14 @@
                           "type": ["string", "null"]
                         }
                       },
-                      "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
                       "additionalProperties": false
                     },
                     "fupActive": {
@@ -20094,7 +20254,7 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "enum": ["private_dynamic", "public_dynamic"]
+                                "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                               },
                               {
                                 "type": "null"
@@ -20336,7 +20496,7 @@
                   },
                   "addressType": {
                     "type": "string",
-                    "enum": ["private_dynamic", "public_dynamic"]
+                    "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                   },
                   "simUse": {
                     "default": 1,
@@ -20566,7 +20726,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -31484,6 +31644,10 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -31534,6 +31698,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "use",
                           "remark",
                           "inUse",
                           "sync",
@@ -31651,6 +31816,11 @@
                   "remark": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "use": {
+                    "default": "dynamic",
+                    "type": "string",
+                    "enum": ["dynamic", "fixed"]
                   }
                 },
                 "required": ["name", "cidr"]
@@ -31714,6 +31884,10 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -31764,6 +31938,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "use",
                     "remark",
                     "inUse",
                     "sync",
@@ -31937,6 +32112,10 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -31987,6 +32166,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "use",
                     "remark",
                     "inUse",
                     "sync",
@@ -32184,6 +32364,10 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -32234,6 +32418,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "use",
                           "remark",
                           "inUse",
                           "sync",
@@ -32458,6 +32643,656 @@
                     "required": ["name", "tag", "routers"],
                     "additionalProperties": false
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/fixed-ips/free": {
+      "get": {
+        "summary": "Next free addresses in a router’s fixed public pools (for Assign fixed IP)",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "pool": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["address", "pool"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscribers/{id}/fixed-ip": {
+      "post": {
+        "summary": "Assign a fixed public IP from a router’s fixed pools (next free, or a chosen one); the live session is disconnected",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nasId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{24}$"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": ["nasId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Release the subscriber’s fixed public IP (the address becomes free); the live session is disconnected",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -40429,6 +41264,9 @@
                               "staticIp": {
                                 "type": ["string", "null"]
                               },
+                              "fixedNasId": {
+                                "type": ["string", "null"]
+                              },
                               "macLock": {
                                 "type": ["string", "null"]
                               },
@@ -40442,7 +41280,14 @@
                                 "type": ["string", "null"]
                               }
                             },
-                            "required": ["staticIp", "macLock", "macBindPendingSince", "simUse", "popName"],
+                            "required": [
+                              "staticIp",
+                              "fixedNasId",
+                              "macLock",
+                              "macBindPendingSince",
+                              "simUse",
+                              "popName"
+                            ],
                             "additionalProperties": false
                           },
                           "fupActive": {
@@ -49060,7 +49905,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -49348,7 +50193,7 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "enum": ["private_dynamic", "public_dynamic"]
+                        "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                       },
                       {
                         "type": "null"
@@ -49585,7 +50430,7 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic"]
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
                         },
                         {
                           "type": "null"
@@ -54443,6 +55288,10 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -54493,6 +55342,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "use",
                           "remark",
                           "inUse",
                           "sync",
@@ -54615,6 +55465,11 @@
                   "remark": {
                     "type": "string",
                     "maxLength": 300
+                  },
+                  "use": {
+                    "default": "dynamic",
+                    "type": "string",
+                    "enum": ["dynamic", "fixed"]
                   }
                 },
                 "required": ["name", "cidr"]
@@ -54678,6 +55533,10 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -54728,6 +55587,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "use",
                     "remark",
                     "inUse",
                     "sync",
@@ -54921,6 +55781,10 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "use": {
+                            "type": "string",
+                            "enum": ["dynamic", "fixed"]
+                          },
                           "remark": {
                             "type": ["string", "null"]
                           },
@@ -54971,6 +55835,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "use",
                           "remark",
                           "inUse",
                           "sync",
@@ -55067,6 +55932,671 @@
                     }
                   },
                   "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/{id}/fixed-ips/free": {
+      "get": {
+        "summary": "Next free addresses in a router’s fixed public pools (for Assign fixed IP) (panel GET /nas/:id/fixed-ips/free)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "pool": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["address", "pool"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/customers/{id}/fixed-ip": {
+      "post": {
+        "summary": "Assign a fixed public IP from a router’s fixed pools (next free, or a chosen one); the live session is disconnected (panel POST /subscribers/:id/fixed-ip)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nasId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{24}$"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": ["nasId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Release the subscriber’s fixed public IP (the address becomes free); the live session is disconnected (panel DELETE /subscribers/:id/fixed-ip)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -55320,6 +56850,10 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "use": {
+                      "type": "string",
+                      "enum": ["dynamic", "fixed"]
+                    },
                     "remark": {
                       "type": ["string", "null"]
                     },
@@ -55370,6 +56904,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "use",
                     "remark",
                     "inUse",
                     "sync",

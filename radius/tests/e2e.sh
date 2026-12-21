@@ -198,6 +198,35 @@ r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pool,User-Password=Pa55-x')"
 check "legacy plan with a pool name: still its own pool on a router with defaults" has "$r" 'Framed-Pool = "pool-e2e"'
 check "  legacy plan reply identical with and without router defaults" eq "$(legacy_reply)" "$LEGACY_BEFORE"
 q -c "UPDATE nas SET private_pool = NULL, public_pool = NULL WHERE nasname = '$NAS_A'" >/dev/null
+
+echo "[Fixed public IPs: only through the router the address is routed to]"
+FIX_A=e2efix00000000000000000a
+FIX_A2=e2efix00000000000000000b
+q -1 -v key="$RADIUS_PW_KEY" -v nas_a="$NAS_A" -v fa="$FIX_A" -v fa2="$FIX_A2" <<'SQL' >/dev/null
+UPDATE nas SET external_id = :'fa' WHERE nasname = :'nas_a'::inet;
+INSERT INTO nas (tenant_id, nasname, shortname, secret, external_id)
+SELECT id, '192.0.2.250', 'e2e-router-a2', 'unused-secret-1234', :'fa2' FROM tenants WHERE slug = 'e2e-a';
+INSERT INTO plans (tenant_id, name, rate_limit, ip_pool, sim_use, addr_type)
+SELECT id, 'fixed', '10M/10M', NULL, 1, 'public_fixed' FROM tenants WHERE slug = 'e2e-a';
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, expires_at, static_ip, fixed_nas_ext)
+SELECT t.id, u.name, radius_encrypt_password('Pa55-x', :'key'), p.id, 'active', now() + interval '30 days', u.ip::inet, u.ext
+  FROM tenants t
+  JOIN (VALUES ('e2e-fix-none', NULL, NULL), ('e2e-fix-here', '203.0.113.10', :'fa'),
+               ('e2e-fix-there', '203.0.113.11', :'fa2')) AS u(name, ip, ext) ON true
+  JOIN plans p ON p.tenant_id = t.id AND p.name = 'fixed'
+ WHERE t.slug = 'e2e-a';
+SQL
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-none,User-Password=Pa55-x')"
+check "public fixed plan without an assigned address: rejected" has "$r" "Received Access-Reject"
+check "  reason logged: No fixed IP assigned" eq "$(reason "$TA" e2e-fix-none)" "No fixed IP assigned"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-here,User-Password=Pa55-x')"
+check "fixed IP through its own router -> Framed-IP-Address" has "$r" "Framed-IP-Address = 203.0.113.10"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fix-there,User-Password=Pa55-x')"
+check "fixed IP through another router: rejected" has "$r" "Received Access-Reject"
+check "  reason logged: Fixed IP belongs to router e2e-router-a2" \
+  eq "$(reason "$TA" e2e-fix-there)" "Fixed IP belongs to router e2e-router-a2"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-static,User-Password=Pa55-x')"
+check "hand-typed static IP (no fixed router) still works on any router" has "$r" "Framed-IP-Address = 100.64.9.9"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-fup,User-Password=Pa55-x')"
 check "FUP active -> FUP speed + address list 'fup'" has "$(tr '\n' ' ' <<<"$r")" 'Mikrotik-Rate-Limit = "5M/5M".*Mikrotik-Address-List = "fup"'
 

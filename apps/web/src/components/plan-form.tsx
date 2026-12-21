@@ -39,7 +39,7 @@ const schema = z
       .regex(/^[1-9]\d{0,4}$/, 'A whole number from 1'),
     validityUnit: z.enum(['days', 'weeks', 'months', 'years']),
     ipPool: z.string().regex(/^([\w.-]{1,64})?$/, 'Letters, digits, . _ -'),
-    addressType: z.enum(['', 'private_dynamic', 'public_dynamic']),
+    addressType: z.enum(['', 'private_dynamic', 'public_dynamic', 'public_fixed']),
     simUse: z.string().regex(/^([1-9]|10)$/, '1–10'),
     prepaid: z.boolean(),
     postpaid: z.boolean(),
@@ -333,6 +333,9 @@ export function PlanForm({
               <option value="">By IP pool name (below)</option>
               <option value="private_dynamic">Private, from the router’s default private pool</option>
               <option value="public_dynamic">Public, from the router’s default public pool</option>
+              <option value="public_fixed">
+                Public fixed: one address per customer (Fixed IP on the customer)
+              </option>
             </Select>
           </Field>
           <Field

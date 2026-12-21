@@ -564,6 +564,25 @@ describe('outbox → RADIUS', () => {
         .find({ subscriberId: { $in: Object.values(subs) } })
         .toArray();
       expect(logs.map((l) => l.subscriberId.toHexString())).toEqual([subs.typed!.toHexString()]);
+
+      // Fixed public IP (part b): the router it is routed to reaches RADIUS with the address.
+      await db.collection<SubscriberDoc>('subscribers').updateOne(
+        { _id: subs.legacy! },
+        {
+          $set: {
+            'network.staticIp': '203.0.113.90',
+            'network.fixedNasId': n,
+            'network.fixedPoolId': new ObjectId(),
+          },
+        },
+      );
+      await enqueue(t, 'subscriber', subs.legacy!);
+      await worker.drain();
+      expect(
+        await one('SELECT host(static_ip) AS ip, fixed_nas_ext FROM subscribers WHERE external_id = $1', [
+          subs.legacy!.toHexString(),
+        ]),
+      ).toEqual({ ip: '203.0.113.90', fixed_nas_ext: n.toHexString() });
     } finally {
       await nasDev.close();
       await admin.end();

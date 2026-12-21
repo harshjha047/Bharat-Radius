@@ -149,6 +149,8 @@ export interface IpPoolDoc extends Standard {
   provisioning: boolean;
   /** The router's default pool for its tag: plans with an address type get it (at most one per router and tag). */
   default?: boolean;
+  /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. */
+  use?: 'dynamic' | 'fixed';
   remark?: string;
   /** Last push to the router. manual: the panel cannot write there (paste the commands). */
   sync?: { state: 'synced' | 'manual' | 'failed'; at: Date; message?: string };
@@ -413,7 +415,7 @@ export interface NasDiscovered {
   errors: string[];
 }
 
-export const PLAN_ADDRESS_TYPES = ['private_dynamic', 'public_dynamic'] as const;
+export const PLAN_ADDRESS_TYPES = ['private_dynamic', 'public_dynamic', 'public_fixed'] as const;
 export type PlanAddressType = (typeof PLAN_ADDRESS_TYPES)[number];
 
 export interface PlanDoc extends Standard {
@@ -620,6 +622,9 @@ export interface SubscriberDoc extends Standard {
   connectionType?: ConnectionType;
   network: {
     staticIp?: string;
+    /** public_fixed: staticIp was assigned from this fixed pool, routed to this router (only it may log them in). */
+    fixedPoolId?: ObjectId;
+    fixedNasId?: ObjectId;
     macLock?: string;
     simUse?: number;
     popName?: string;

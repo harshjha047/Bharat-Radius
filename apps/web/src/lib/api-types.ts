@@ -3201,7 +3201,7 @@ export interface paths {
                 fupCycle: ('billing_cycle' | 'calendar_month') | null;
                 validityDays: number;
                 ipPool: string | null;
-                addressType: ('private_dynamic' | 'public_dynamic') | null;
+                addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
@@ -3273,7 +3273,7 @@ export interface paths {
             validityDays?: number;
             ipPool?: string;
             /** @enum {string} */
-            addressType?: 'private_dynamic' | 'public_dynamic';
+            addressType?: 'private_dynamic' | 'public_dynamic' | 'public_fixed';
             /** @default 1 */
             simUse?: number;
             /**
@@ -3335,7 +3335,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -3430,7 +3430,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -3503,7 +3503,7 @@ export interface paths {
             fupCycle?: ('billing_cycle' | 'calendar_month') | null;
             validityDays?: number;
             ipPool?: string | null;
-            addressType?: ('private_dynamic' | 'public_dynamic') | null;
+            addressType?: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
             simUse?: number;
             billingTypes?: ('prepaid' | 'postpaid')[];
             pricePaise?: number;
@@ -3560,7 +3560,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -4963,6 +4963,7 @@ export interface paths {
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
+                  fixedNasId: string | null;
                   macLock: string | null;
                   macBindPendingSince: string | null;
                   simUse: number | null;
@@ -5101,6 +5102,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -5291,6 +5293,7 @@ export interface paths {
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
+                  fixedNasId: string | null;
                   macLock: string | null;
                   macBindPendingSince: string | null;
                   simUse: number | null;
@@ -5398,6 +5401,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -5572,6 +5576,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -5680,6 +5685,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -5786,6 +5792,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -5892,6 +5899,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -6569,6 +6577,7 @@ export interface paths {
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
+                  fixedNasId: string | null;
                   macLock: string | null;
                   macBindPendingSince: string | null;
                   simUse: number | null;
@@ -6707,6 +6716,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -6864,6 +6874,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -7038,6 +7049,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -7146,6 +7158,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -7252,6 +7265,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -7415,6 +7429,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -7567,6 +7582,7 @@ export interface paths {
               radiusState: 'blocked' | 'expired' | 'fup' | 'active';
               network: {
                 staticIp: string | null;
+                fixedNasId: string | null;
                 macLock: string | null;
                 macBindPendingSince: string | null;
                 simUse: number | null;
@@ -8676,7 +8692,7 @@ export interface paths {
                 fupCycle: ('billing_cycle' | 'calendar_month') | null;
                 validityDays: number;
                 ipPool: string | null;
-                addressType: ('private_dynamic' | 'public_dynamic') | null;
+                addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
@@ -8748,7 +8764,7 @@ export interface paths {
             validityDays?: number;
             ipPool?: string;
             /** @enum {string} */
-            addressType?: 'private_dynamic' | 'public_dynamic';
+            addressType?: 'private_dynamic' | 'public_dynamic' | 'public_fixed';
             /** @default 1 */
             simUse?: number;
             /**
@@ -8810,7 +8826,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -13647,6 +13663,8 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -13711,6 +13729,11 @@ export interface paths {
             /** @default false */
             default?: boolean;
             remark?: string;
+            /**
+             * @default dynamic
+             * @enum {string}
+             */
+            use?: 'dynamic' | 'fixed';
           };
         };
       };
@@ -13739,6 +13762,8 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              /** @enum {string} */
+              use: 'dynamic' | 'fixed';
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -13881,6 +13906,8 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              /** @enum {string} */
+              use: 'dynamic' | 'fixed';
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -13959,6 +13986,8 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -14159,6 +14188,272 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/fixed-ips/free': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Next free addresses in a router’s fixed public pools (for Assign fixed IP) */
+    get: {
+      parameters: {
+        query?: {
+          limit?: number;
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                address: string;
+                pool: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/subscribers/{id}/fixed-ip': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Assign a fixed public IP from a router’s fixed pools (next free, or a chosen one); the live session is disconnected */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            nasId: string;
+            address?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** Release the subscriber’s fixed public IP (the address becomes free); the live session is disconnected */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
     patch?: never;
@@ -18296,6 +18591,7 @@ export interface paths {
                 radiusState: 'blocked' | 'expired' | 'fup' | 'active';
                 network: {
                   staticIp: string | null;
+                  fixedNasId: string | null;
                   macLock: string | null;
                   macBindPendingSince: string | null;
                   simUse: number | null;
@@ -22072,7 +22368,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -22145,7 +22441,7 @@ export interface paths {
             fupCycle?: ('billing_cycle' | 'calendar_month') | null;
             validityDays?: number;
             ipPool?: string | null;
-            addressType?: ('private_dynamic' | 'public_dynamic') | null;
+            addressType?: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
             simUse?: number;
             billingTypes?: ('prepaid' | 'postpaid')[];
             pricePaise?: number;
@@ -22202,7 +22498,7 @@ export interface paths {
               fupCycle: ('billing_cycle' | 'calendar_month') | null;
               validityDays: number;
               ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic') | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
@@ -24460,6 +24756,8 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -24524,6 +24822,11 @@ export interface paths {
             /** @default false */
             default?: boolean;
             remark?: string;
+            /**
+             * @default dynamic
+             * @enum {string}
+             */
+            use?: 'dynamic' | 'fixed';
           };
         };
       };
@@ -24552,6 +24855,8 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              /** @enum {string} */
+              use: 'dynamic' | 'fixed';
               remark: string | null;
               inUse: number | null;
               sync: {
@@ -24686,6 +24991,8 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                /** @enum {string} */
+                use: 'dynamic' | 'fixed';
                 remark: string | null;
                 inUse: number | null;
                 sync: {
@@ -24777,6 +25084,272 @@ export interface paths {
       };
     };
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/nas/{id}/fixed-ips/free': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Next free addresses in a router’s fixed public pools (for Assign fixed IP) (panel GET /nas/:id/fixed-ips/free) */
+    get: {
+      parameters: {
+        query?: {
+          limit?: number;
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                address: string;
+                pool: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/customers/{id}/fixed-ip': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Assign a fixed public IP from a router’s fixed pools (next free, or a chosen one); the live session is disconnected (panel POST /subscribers/:id/fixed-ip) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            nasId: string;
+            address?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** Release the subscriber’s fixed public IP (the address becomes free); the live session is disconnected (panel DELETE /subscribers/:id/fixed-ip) */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
     patch?: never;
@@ -24945,6 +25518,8 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              /** @enum {string} */
+              use: 'dynamic' | 'fixed';
               remark: string | null;
               inUse: number | null;
               sync: {

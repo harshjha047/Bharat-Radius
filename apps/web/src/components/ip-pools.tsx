@@ -121,6 +121,7 @@ export function IpPools({ nasId }: { nasId: string }) {
                   {p.tag === 'public' ? 'Public' : 'Private'}
                 </Badge>
                 {p.default ? <Badge tone="success">Default</Badge> : null}
+                {p.use === 'fixed' ? <Badge tone="info">Fixed</Badge> : null}
                 {p.status === 'inactive' ? <Badge tone="neutral">Inactive</Badge> : null}
                 {!p.provisioning ? <Badge tone="neutral">Not offered</Badge> : null}
               </span>
@@ -270,6 +271,7 @@ function PoolForm({
     provisioning: pool?.provisioning ?? true,
     allIps: pool?.allIps ?? false,
     default: pool?.default ?? false,
+    use: pool?.use ?? 'dynamic',
     remark: pool?.remark ?? '',
   });
   const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
@@ -291,6 +293,8 @@ function PoolForm({
         provisioning: v.provisioning,
         allIps: v.allIps,
         default: v.default,
+        // Set once, when the pool is added.
+        ...(pool ? {} : { use: v.use }),
         remark: v.remark.trim() || (pool ? null : undefined),
       };
       return pool
@@ -334,6 +338,21 @@ function PoolForm({
           >
             <option value="private">Private</option>
             <option value="public">Public</option>
+          </Select>
+        </Field>
+        <Field
+          label="Use"
+          htmlFor="p-use"
+          hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
+        >
+          <Select
+            id="p-use"
+            value={v.use}
+            disabled={!!pool}
+            onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: false })}
+          >
+            <option value="dynamic">Dynamic (router hands out)</option>
+            <option value="fixed">Fixed (one per customer)</option>
           </Select>
         </Field>
         <Field

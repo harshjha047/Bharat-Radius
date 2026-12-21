@@ -253,3 +253,12 @@ export async function changePasswords(
     }),
   );
 }
+
+/**
+ * A fixed public IP (assigned from a fixed pool) is held only while the plan is public_fixed: the fields to unset
+ * when the plan changes to another kind, the subscriber moves to another reseller, or is deleted. null: nothing held.
+ */
+export function releaseFixedIp(cur: Pick<SubscriberDoc, 'network'>): Record<string, ''> | null {
+  if (!cur.network.fixedPoolId) return null;
+  return { 'network.staticIp': '', 'network.fixedPoolId': '', 'network.fixedNasId': '' };
+}

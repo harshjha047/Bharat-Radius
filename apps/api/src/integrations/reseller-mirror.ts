@@ -12,6 +12,7 @@ import { WalletsController } from '../billing/wallets.js';
 import { KycController } from '../documents/kyc.js';
 import { ENDPOINT, Endpoint, type EndpointOptions, type MoneyKind } from '../http/endpoint.js';
 import { IpPoolsController } from '../network/ip-pools.js';
+import { FixedIpController } from '../subscribers/fixed-ip.js';
 import { NasController } from '../network/nas.js';
 import { PlanExcelController } from '../network/plans-excel.js';
 import { PlansController } from '../network/plans.js';
@@ -151,6 +152,9 @@ export const MIRRORS: readonly Mirror[] = [
   { c: IpPoolsController, m: 'script' },
   { c: IpPoolsController, m: 'sync' },
   { c: IpPoolsController, m: 'reconnect', highImpact: true },
+  { c: FixedIpController, m: 'free' },
+  { c: FixedIpController, m: 'assign' },
+  { c: FixedIpController, m: 'release' },
   { c: IpPoolsController, m: 'names' },
   { c: IpPoolsController, m: 'update' },
   { c: IpPoolsController, m: 'remove' },

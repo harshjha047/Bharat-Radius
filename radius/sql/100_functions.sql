@@ -59,7 +59,8 @@ BEGIN
          coalesce(sub.sim_use, pl.sim_use, 1) AS sim, t.id AS tid, t.status AS tstatus, t.interim_interval AS interim,
          t.expired_mode = 'reject' AND (sub.plan_id IS NULL OR sub.expires_at <= now()) AS expired,
          sub.pw_state, sub.reseller_ext AS sub_reseller, n.reseller_ext AS nas_reseller, w.mode AS learn_mode,
-         sub.static_ip, pl.addr_type, n.public_pool
+         sub.static_ip, pl.addr_type, n.public_pool, sub.fixed_nas_ext, n.external_id AS nas_ext,
+         (SELECT fn.shortname FROM nas fn WHERE fn.external_id = sub.fixed_nas_ext) AS fixed_nas_name
     INTO s
     FROM nas n
     JOIN tenants t ON t.id = n.tenant_id
@@ -89,6 +90,10 @@ BEGIN
     -- A public plan never falls back to the router's own (usually private) PPP profile pool.
     WHEN s.addr_type = 'public_dynamic' AND s.conn_type = 'pppoe' AND s.static_ip IS NULL AND s.public_pool IS NULL
       THEN 'No public address pool on this router'
+    WHEN s.addr_type = 'public_fixed' AND s.static_ip IS NULL THEN 'No fixed IP assigned'
+    -- A fixed public address is routed to one router; through another it would not work.
+    WHEN s.fixed_nas_ext IS NOT NULL AND s.fixed_nas_ext IS DISTINCT FROM s.nas_ext
+      THEN 'Fixed IP belongs to router ' || coalesce(s.fixed_nas_name, 'another router')
   END;
 
   -- Simultaneous-use: only sessions heard from within 3 interim periods count, so a crashed router cannot lock users out.

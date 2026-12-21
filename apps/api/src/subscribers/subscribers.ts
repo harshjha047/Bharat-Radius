@@ -39,7 +39,10 @@ import {
   changePasswords,
   endPasswordLearning,
   PasswordChangeConflict,
+  releaseFixedIp,
+  type IpPoolDoc,
 } from '@isp/db-mongo';
+import { overlaps } from '../network/ipv4.js';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
@@ -256,6 +259,8 @@ export const subscriberView = z.object({
   radiusState: z.enum(['blocked', 'expired', 'fup', 'active']),
   network: z.object({
     staticIp: z.string().nullable(),
+    /** Fixed public IP: the router it is routed to (only that router logs them in); null for a hand-typed IP. */
+    fixedNasId: z.string().nullable(),
     macLock: z.string().nullable(),
     /** Reset MAC ID: waiting to bind to the first device that logs in after this time (null: not waiting). */
     macBindPendingSince: z.string().nullable(),
@@ -303,6 +308,7 @@ const toView = (
   radiusState: radiusState(s),
   network: {
     staticIp: s.network.staticIp ?? null,
+    fixedNasId: s.network.fixedNasId?.toHexString() ?? null,
     macLock: s.network.macLock ?? null,
     macBindPendingSince: s.network.macBindPending?.since.toISOString() ?? null,
     simUse: s.network.simUse ?? null,
@@ -419,7 +425,7 @@ export class SubscribersService {
     return new ScopedDb(this.mongo.db, ctx.scope).collection<SubscriberDoc>('subscribers');
   }
 
-  private async find(ctx: AuthContext, id: ObjectId) {
+  async find(ctx: AuthContext, id: ObjectId) {
     const s = await this.col(ctx).findOne({ _id: id, status: { $ne: 'deleted' } });
     if (!s) throw notFound('Subscriber');
     return s;
@@ -680,11 +686,34 @@ export class SubscribersService {
 
   get = async (ctx: AuthContext, id: ObjectId) => this.view(ctx, await this.find(ctx, id));
 
+  /**
+   * A static IP typed by hand may not fall in one of the ISP's pools: a dynamic pool hands it out on its own, and a
+   * fixed pool's addresses are assigned from the Fixed IP card (so they are routed to the right router).
+   */
+  private async assertOutsidePools(tenantId: ObjectId, ip: string) {
+    const pools = await this.mongo.db
+      .collection<IpPoolDoc>('ip_pools')
+      .find({ tenantId })
+      .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'use'>>({ name: 1, cidr: 1, use: 1 })
+      .toArray();
+    const hit = pools.find((p) => overlaps(p.cidr, `${ip}/32`));
+    if (hit) {
+      const message =
+        hit.use === 'fixed'
+          ? `In fixed pool ${hit.name}: assign it from the subscriber's Fixed IP card`
+          : `In IP pool ${hit.name}, which the router hands out to others`;
+      throw new AppError(400, 'VALIDATION_FAILED', message, {
+        issues: [{ in: 'body', path: 'network.staticIp', message }],
+      });
+    }
+  }
+
   async create(ctx: AuthContext, b: z.output<typeof createBody>) {
     if (!ctx.tenantId)
       throw new AppError(400, 'VALIDATION_FAILED', 'Subscribers belong to an ISP; sign in as its staff');
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
+    if (b.network?.staticIp) await this.assertOutsidePools(ctx.tenantId, b.network.staticIp);
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
       .findOne({ _id: ctx.tenantId }, { projection: { stateCode: 1 } });
@@ -806,6 +835,28 @@ export class SubscribersService {
       }
       Object.assign(set, newOwner);
     }
+    // Fixed public IP: changed only from the Fixed IP card; released on a move or a plan of another kind.
+    const fixed = releaseFixedIp(cur);
+    if (fixed && b.network?.staticIp !== undefined)
+      throw new AppError(
+        400,
+        'VALIDATION_FAILED',
+        'This is a fixed IP: change or release it in the Fixed IP card',
+        {
+          issues: [{ in: 'body', path: 'network.staticIp', message: 'Change it in the Fixed IP card' }],
+        },
+      );
+    if (!fixed && b.network?.staticIp) await this.assertOutsidePools(cur.tenantId, b.network.staticIp);
+    if (fixed && (moving || (b.planId !== undefined && String(b.planId) !== String(cur.planId)))) {
+      const next = b.planId
+        ? await this.mongo.db
+            .collection<PlanDoc>('plans')
+            .findOne({ _id: b.planId }, { projection: { addressType: 1 } })
+        : null;
+      if (moving || next?.addressType !== 'public_fixed') {
+        Object.assign(unset, fixed);
+      }
+    }
     if (b.name || b.phone || b.altPhone !== undefined) {
       set.search = searchTokens({
         name: b.name ?? cur.name,
@@ -868,6 +919,7 @@ export class SubscribersService {
       {
         username: '',
         'network.staticIp': '',
+        ...releaseFixedIp(cur),
         // Frees the MAC for another static IP subscriber (unique per ISP while in use).
         ...(connectionTypeOf(cur) === 'static' ? { 'network.macLock': '' } : {}),
       },

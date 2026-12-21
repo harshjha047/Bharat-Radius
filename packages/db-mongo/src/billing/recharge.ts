@@ -1,5 +1,6 @@
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 import { coaFor } from '../coa-policy.js';
+import { releaseFixedIp } from '../subscriber-write.js';
 import type { OutboxDoc, PlanDoc, SubscriberDoc } from '../types.js';
 import { invoices, issueCreditNote, issueInvoice, type BillingTenant } from './invoices.js';
 import { addToTotals, isUnlimited, move } from './ledger.js';
@@ -173,7 +174,8 @@ export async function performRecharge(
     s,
     // A plan activates a `new` (imported, not yet activated) subscriber.
     { planId: r.plan._id, expiresAt: newExpiresAt, ...(s.status === 'new' ? { status: 'active' } : {}) },
-    {},
+    // A plan of another kind releases a fixed public IP (its address is then free for someone else).
+    (r.plan.addressType !== 'public_fixed' && releaseFixedIp(s)) || {},
     r.actor,
   );
 

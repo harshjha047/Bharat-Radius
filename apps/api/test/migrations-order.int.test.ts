@@ -133,3 +133,17 @@ describe('migration 036 (router default pools) after 035', () => {
     expect(await db.collection('plans').countDocuments({ addressType: { $exists: true } })).toBe(0);
   });
 });
+
+describe('migration 037 (fixed public IPs) after 036', () => {
+  it('allows public_fixed plans and fixed pools', async () => {
+    await MIGRATIONS.find((m) => m.id === '037_fixed_public_ips')!.up(db);
+    const ids = MIGRATIONS.map((m) => m.id);
+    expect(ids.indexOf('036_ip_address_types')).toBeLessThan(ids.indexOf('037_fixed_public_ips'));
+    const [info] = await db.listCollections({ name: 'ip_pools' }).toArray();
+    const props = (
+      info as unknown as { options: { validator: { $jsonSchema: { properties: Record<string, unknown> } } } }
+    ).options.validator.$jsonSchema.properties;
+    expect(props.use).toEqual({ enum: ['dynamic', 'fixed'] });
+    expect(props.default).toEqual({ bsonType: 'bool' });
+  });
+});

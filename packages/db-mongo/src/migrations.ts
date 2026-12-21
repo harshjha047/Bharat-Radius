@@ -1686,6 +1686,24 @@ const ipAddressTypes: Migration = {
   },
 };
 
+/** Fixed public IPs (part b): plans may be public_fixed; pools may be fixed (assigned one address per subscriber). */
+const fixedPublicIps: Migration = {
+  id: '037_fixed_public_ips',
+  async up(db) {
+    await addProperties(db, 'plans', {
+      addressType: { enum: ['private_dynamic', 'public_dynamic', 'public_fixed'] },
+    });
+    await addProperties(db, 'ip_pools', { use: { enum: ['dynamic', 'fixed'] } });
+    await ensureIndexes(db, 'subscribers', [
+      {
+        key: { tenantId: 1, 'network.fixedPoolId': 1 },
+        name: 'fixed_ip_pool',
+        partialFilterExpression: { 'network.fixedPoolId': { $exists: true } },
+      },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1723,4 +1741,5 @@ export const MIGRATIONS: readonly Migration[] = [
   subscriberNewInactive,
   passwordLearning,
   ipAddressTypes,
+  fixedPublicIps,
 ];
