@@ -34,6 +34,8 @@ check() { # name, command...
 mask() { sed -E 's/(([A-Za-z0-9-]*(Password|MS-CHAP)[A-Za-z0-9-]*)[[:space:]]*=[[:space:]]*)("[^"]*"|[^,[:space:]]*)/\1"****"/Ig'; }
 explain() {
   printf '    check: %s, expecting: %s\n' "$1" "${*: -1}" | mask
+  # eq checks compare two values: show what came back (e.g. a count from the database).
+  [[ "$1" == eq ]] && printf '    got: %s\n' "$2" | mask
   printf '    last reply (r):\n'
   sed 's/^/      | /' <<<"${r:-<none>}" | mask
   printf '    newest auth log rows (e2e ISPs):\n'
