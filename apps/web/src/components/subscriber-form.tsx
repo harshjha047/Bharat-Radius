@@ -13,7 +13,7 @@ import { Input, Select, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/misc';
 import { ApiError, api, unwrap } from '@/lib/api';
 import { CONNECTION_LABEL, CONNECTION_TYPES, type ConnectionType } from '@/lib/connection';
-import { useCan, useMe } from '@/lib/auth';
+import { useAdvancedAddressing, useCan, useMe } from '@/lib/auth';
 import { applyServerErrors, endOfDayIst, istDateInput, planValidUntil } from '@/lib/forms';
 import { planFitsOwner, usePlans, type Subscriber } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
@@ -277,7 +277,8 @@ export function SubscriberForm({
   const [expiryTouched, setExpiryTouched] = useState(false);
   const planDays = billingType === 'prepaid' ? (byId.get(planId)?.validityDays ?? 0) : 0;
   // A new customer on a Public fixed plan: pick the router; its next free fixed address is assigned on save.
-  const fixedPlan = !editing && byId.get(planId)?.addressType === 'public_fixed';
+  const advanced = useAdvancedAddressing();
+  const fixedPlan = advanced && !editing && byId.get(planId)?.addressType === 'public_fixed';
   const routers = useQuery({
     queryKey: ['nas', 'all'],
     queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),

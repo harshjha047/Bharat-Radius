@@ -22,6 +22,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { parseIp } from '../network/ipv4.js';
 import { NasService } from '../network/nas.js';
 import { Outbox } from '../sync/outbox.js';
+import { assertAdvancedAddressing } from '../features.js';
 import { subscriberView, SubscribersService } from './subscribers.js';
 
 /** Tries before giving up when others take the same next-free addresses at the same time. */
@@ -62,6 +63,7 @@ export class FixedIpService {
   /** The router (the caller must manage it) and its active fixed pools. */
   private async routerPools(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
+    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     return { n, pools: await fixedPools(this.mongo.db, n.tenantId, n._id) };
   }
 
@@ -81,6 +83,7 @@ export class FixedIpService {
 
   async assign(ctx: AuthContext, id: ObjectId, b: z.output<typeof assignBody>) {
     const cur = await this.subs.find(ctx, id);
+    await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
     const plan = cur.planId
       ? await this.mongo.db
           .collection<PlanDoc>('plans')
@@ -127,6 +130,7 @@ export class FixedIpService {
 
   async release(ctx: AuthContext, id: ObjectId) {
     const cur = await this.subs.find(ctx, id);
+    await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
     const unset = releaseFixedIp(cur);
     if (!unset) throw conflict('The subscriber has no fixed IP');
     await this.save(ctx, cur, {}, unset);

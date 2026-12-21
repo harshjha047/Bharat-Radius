@@ -47,6 +47,7 @@ import {
   type NasDeviceDoc,
 } from '@isp/db-mongo';
 import { FIXED_NEEDS_ROUTER, FixedIpRouter } from './fixed-ip-router.js';
+import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
 import { overlaps } from '../network/ipv4.js';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
@@ -706,6 +707,8 @@ export class SubscribersService {
    * (private blocks repeat behind each router's NAT). Returns the warning, or null.
    */
   private async staticIpCheck(tenantId: ObjectId, ip: string): Promise<string | null> {
+    // Without advanced addressing a static IP is free text, as before pools had kinds.
+    if (!(await advancedAddressing(this.mongo.db, tenantId))) return null;
     const pools = await this.mongo.db
       .collection<IpPoolDoc>('ip_pools')
       .find({ tenantId })
@@ -749,6 +752,7 @@ export class SubscribersService {
           .collection<PlanDoc>('plans')
           .findOne({ _id: b.planId }, { projection: { addressType: 1 } })
       : null;
+    if (b.routerId) await assertAdvancedAddressing(this.mongo.db, ctx.tenantId);
     if (plan?.addressType === 'public_fixed') {
       if (!b.routerId) throw conflict(FIXED_NEEDS_ROUTER);
       if (b.network?.staticIp)

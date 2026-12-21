@@ -147,3 +147,26 @@ describe('migration 037 (fixed public IPs) after 036', () => {
     expect(props.default).toEqual({ bsonType: 'bool' });
   });
 });
+
+describe('migration 038 (tenant features) after 037', () => {
+  it('turns advanced addressing off for every ISP that has no setting, and keeps one already set', async () => {
+    // Own database without validators: the rows are minimal synthetic tenants.
+    const fresh = client.db(`isp_m038_${randomBytes(4).toString('hex')}`);
+    try {
+      const [a, b] = [new ObjectId(), new ObjectId()];
+      await fresh.collection('tenants').insertMany([
+        { _id: a, slug: 'm038-a' },
+        { _id: b, slug: 'm038-b', features: { advancedAddressing: true } },
+      ]);
+      await MIGRATIONS.find((m) => m.id === '038_tenant_features')!.up(fresh);
+      expect((await fresh.collection('tenants').findOne({ _id: a }))?.features).toEqual({
+        advancedAddressing: false,
+      });
+      expect((await fresh.collection('tenants').findOne({ _id: b }))?.features).toEqual({
+        advancedAddressing: true,
+      });
+    } finally {
+      await fresh.dropDatabase();
+    }
+  });
+});

@@ -1704,6 +1704,19 @@ const fixedPublicIps: Migration = {
   },
 };
 
+/** Advanced IP addressing is a per-ISP feature the platform owner turns on (CLI tenant-feature): off for all. */
+const tenantFeatures: Migration = {
+  id: '038_tenant_features',
+  async up(db) {
+    await db
+      .collection('tenants')
+      .updateMany(
+        { 'features.advancedAddressing': { $exists: false } },
+        { $set: { 'features.advancedAddressing': false } },
+      );
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1742,4 +1755,5 @@ export const MIGRATIONS: readonly Migration[] = [
   passwordLearning,
   ipAddressTypes,
   fixedPublicIps,
+  tenantFeatures,
 ];

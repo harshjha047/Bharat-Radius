@@ -18,6 +18,7 @@ import { idParams, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
+import { assertAdvancedAddressing } from '../features.js';
 
 /** Set by radius_reply() from plan and subscriber fields; a plan attribute must not override them. */
 const RESERVED_ATTRIBUTES = new Set(
@@ -277,6 +278,7 @@ export class PlansService {
     if (!ctx.tenantId)
       throw new AppError(400, 'VALIDATION_FAILED', 'Plans belong to an ISP; sign in as its staff');
     if (b.addressType && b.ipPool) throw bothAddressing();
+    if (b.addressType) await assertAdvancedAddressing(this.mongo.db, ctx.tenantId);
     const now = new Date();
     const actor = ctx.userId.toHexString();
     const doc: PlanDoc = {
@@ -344,6 +346,8 @@ export class PlansService {
         : changes.ipPool
           ? null
           : (cur.addressType ?? null);
+    // Setting or changing a type needs the feature; clearing one (back to a pool name) never does.
+    if (nextType && nextType !== cur.addressType) await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
     if (nextType !== (cur.addressType ?? null) && !confirmDisconnect) {
       const online = await this.sessions.onlineOnPlan(ctx, cur.tenantId, id);
       throw new AppError(

@@ -31,6 +31,10 @@ const nasRows = (nasId: string) => outbox().countDocuments({ entity: 'nas', enti
 beforeAll(async () => {
   h = await startHarness();
   tenant = await seedTenant(h.db, 'addrtypes', HOST);
+  // Advanced addressing is per ISP (platform CLI tenant-feature); on for these tests.
+  await h.db
+    .collection('tenants')
+    .updateOne({ _id: tenant }, { $set: { 'features.advancedAddressing': true } });
   admin = await signIn(
     h,
     await seedUser(h, {

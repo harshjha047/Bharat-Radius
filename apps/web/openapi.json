@@ -1330,6 +1330,16 @@
                     },
                     "showUpdates": {
                       "type": "boolean"
+                    },
+                    "features": {
+                      "type": "object",
+                      "properties": {
+                        "advancedAddressing": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["advancedAddressing"],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -1339,7 +1349,8 @@
                     "requireMfa",
                     "viewAs",
                     "branding",
-                    "showUpdates"
+                    "showUpdates",
+                    "features"
                   ],
                   "additionalProperties": false
                 }

@@ -10,7 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdo
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { ConfirmDialog, CopyButton, ErrorState, Field } from '@/components/ui/misc';
 import { api, errorText, unwrap } from '@/lib/api';
-import { useCan } from '@/lib/auth';
+import { useAdvancedAddressing, useCan } from '@/lib/auth';
 import { isPrivate, subnet } from '@/lib/ipv4';
 import { toast } from '@/lib/toast';
 import { fmtNum, relTime } from '@/lib/utils';
@@ -73,6 +73,7 @@ export function IpPools({ nasId }: { nasId: string }) {
     onSuccess: setScript,
   });
   const write = can('nas.write');
+  const advanced = useAdvancedAddressing();
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (
@@ -93,9 +94,11 @@ export function IpPools({ nasId }: { nasId: string }) {
                 <RefreshCw /> Push all
               </Button>
             ) : null}
-            <Button variant="outline" onClick={() => setReconnecting(true)}>
-              Reconnect
-            </Button>
+            {advanced ? (
+              <Button variant="outline" onClick={() => setReconnecting(true)}>
+                Reconnect
+              </Button>
+            ) : null}
           </>
         ) : null}
         {write ? (
@@ -262,6 +265,7 @@ function PoolForm({
   onDone: (p: Pool) => void;
   onCancel: () => void;
 }) {
+  const advanced = useAdvancedAddressing();
   const [v, setV] = useState({
     name: pool?.name ?? '',
     cidr: pool?.cidr ?? '',
@@ -340,21 +344,23 @@ function PoolForm({
             <option value="public">Public</option>
           </Select>
         </Field>
-        <Field
-          label="Use"
-          htmlFor="p-use"
-          hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
-        >
-          <Select
-            id="p-use"
-            value={v.use}
-            disabled={!!pool}
-            onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: false })}
+        {advanced ? (
+          <Field
+            label="Use"
+            htmlFor="p-use"
+            hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
           >
-            <option value="dynamic">Dynamic (router hands out)</option>
-            <option value="fixed">Fixed (one per customer)</option>
-          </Select>
-        </Field>
+            <Select
+              id="p-use"
+              value={v.use}
+              disabled={!!pool}
+              onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: false })}
+            >
+              <option value="dynamic">Dynamic (router hands out)</option>
+              <option value="fixed">Fixed (one per customer)</option>
+            </Select>
+          </Field>
+        ) : null}
         <Field
           label="IP / Prefix"
           htmlFor="p-cidr"
@@ -402,10 +408,12 @@ function PoolForm({
           <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
           All IPs (include network and broadcast; routed public blocks)
         </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
-          Default {tag} pool of this router (plans with a {tag} address type use it)
-        </label>
+        {advanced ? (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
+            Default {tag} pool of this router (plans with a {tag} address type use it)
+          </label>
+        ) : null}
         <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
           <Textarea
             id="p-remark"

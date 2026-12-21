@@ -20,6 +20,7 @@ import { SessionsService } from '../sessions/sessions.js';
 import { isPrivate, overlaps, subnet, type Subnet } from './ipv4.js';
 import { NasService } from './nas.js';
 import { Outbox } from '../sync/outbox.js';
+import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
 import { RouterLiveService } from './router-live.js';
 import { rosString } from './routeros/setup-script.js';
 
@@ -220,7 +221,8 @@ export class IpPoolsService {
       throw issue('name', 'This router already has a pool with that name');
     const clash = others.find((o) => overlaps(o.cidr, cidr));
     if (clash) throw issue('cidr', `Overlaps pool ${clash.name} (${clash.cidr})`);
-    if (tag !== 'public') return;
+    // Public blocks across routers: an advanced-addressing rule (without it, overlaps are checked per router as before).
+    if (tag !== 'public' || !(await advancedAddressing(this.mongo.db, n.tenantId))) return;
     const publicPools = await this.col()
       .find({ tenantId: n.tenantId, nasId: { $ne: n._id }, tag: 'public' })
       .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'nasId'>>({ name: 1, cidr: 1, nasId: 1 })
@@ -359,6 +361,7 @@ export class IpPoolsService {
       createdBy: actor,
       updatedBy: actor,
     };
+    if (doc.default || doc.use === 'fixed') await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     IpPoolsService.assertDefaultUsable(doc);
     await this.save(
       async (session) => {
@@ -407,6 +410,8 @@ export class IpPoolsService {
     if (b.default === true) set.default = true;
     else if (b.default === false) unset.default = '';
     const isDefault = b.default ?? cur.default ?? false;
+    // Making a pool the default needs the feature; clearing a default never does.
+    if (isDefault && !cur.default) await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
     IpPoolsService.assertDefaultUsable({
       default: isDefault,
       status: b.status ?? cur.status,
@@ -469,6 +474,7 @@ export class IpPoolsService {
    */
   async reconnect(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
+    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     await this.outbox.tx((session) =>
       this.outbox.enqueue(session, n.tenantId, 'nas', n._id, { action: 'disconnect', reason: 'network' }),
     );
@@ -498,6 +504,7 @@ export class IpPoolsService {
   /** Hand-typed static IPs inside the ISP's pools, for the caller's subscribers (read-only report). */
   async staticIps(ctx: AuthContext): Promise<z.output<typeof staticInPoolsView>> {
     if (!ctx.tenantId) return { items: [] };
+    await assertAdvancedAddressing(this.mongo.db, ctx.tenantId);
     const subs = await new ScopedDb(this.mongo.db, ctx.scope)
       .collection<SubscriberDoc>('subscribers')
       .find({ status: { $ne: 'deleted' }, 'network.staticIp': { $type: 'string' } })

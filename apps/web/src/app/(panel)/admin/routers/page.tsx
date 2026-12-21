@@ -39,7 +39,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
 import { useDebounced } from '@/hooks/use-debounced';
 import { api, unwrap } from '@/lib/api';
-import { useCan, useMe } from '@/lib/auth';
+import { useAdvancedAddressing, useCan, useMe } from '@/lib/auth';
 import type { Nas } from '@/lib/queries';
 import { relTime } from '@/lib/utils';
 
@@ -66,6 +66,7 @@ export default function RoutersPage() {
 
 function Routers() {
   const can = useCan();
+  const advanced = useAdvancedAddressing();
   const qc = useQueryClient();
   const router = useRouter();
   const write = can('nas.write');
@@ -188,7 +189,7 @@ function Routers() {
         actions={
           write || can('subscribers.read') ? (
             <>
-              {can('subscribers.read') ? <StaticIpReport /> : null}
+              {can('subscribers.read') && advanced ? <StaticIpReport /> : null}
               {write ? (
                 <>
                   <Button variant="outline" onClick={() => setDetecting(true)}>
