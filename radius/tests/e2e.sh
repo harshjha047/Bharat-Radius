@@ -9,6 +9,8 @@ set -a; . "/etc/isp-radius/$INSTANCE.env"; set +a
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAINT="${MAINT:-/opt/isp-radius/scripts/maint.sh}"
 NAS_A=127.0.0.1
+RADLOG=/var/log/freeradius/radius.log
+[[ "$INSTANCE" == staging ]] && RADLOG=/var/log/freeradius-staging/radius.log
 NAS_B="${NAS_B:-$(hostname -I | awk '{print $1}')}"
 SECRET_A="e2e-$(openssl rand -hex 8)"
 SECRET_B="e2e-$(openssl rand -hex 8)"
@@ -26,16 +28,20 @@ check() { # name, command...
   if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); printf '  \033[32mPASS\033[0m %s\n' "$name"
   else FAIL=$((FAIL + 1)); FAILED+=("$name"); printf '  \033[31mFAIL\033[0m %s\n' "$name"; explain "$@"; fi
 }
-# On a failure: what was checked, the last radclient output ($r) in full, and the newest auth log rows, so a timeout
-# (no reply) can be told apart from a wrong reply. Password attributes radclient echoes are masked.
+# On a failure: the check and its expected pattern, the last radclient output ($r) in full, the newest auth log rows
+# and the end of the FreeRADIUS log, so a timeout (no reply) can be told apart from a wrong reply. Every attribute
+# whose name holds Password or MS-CHAP is masked wherever it appears; the raw arguments are never printed.
+mask() { sed -E 's/(([A-Za-z0-9-]*(Password|MS-CHAP)[A-Za-z0-9-]*)[[:space:]]*=[[:space:]]*)("[^"]*"|[^,[:space:]]*)/\1"****"/Ig'; }
 explain() {
-  printf '    checked: %s\n' "$(printf '%q ' "$@" | cut -c1-300)"
+  printf '    check: %s, expecting: %s\n' "$1" "${*: -1}" | mask
   printf '    last reply (r):\n'
-  sed -E 's/((User-Password|CHAP-Password|MS-CHAP[A-Za-z0-9-]*)[^=]*= ).*/\1"****"/I; s/^/      | /' <<<"${r:-<none>}"
+  sed 's/^/      | /' <<<"${r:-<none>}" | mask
   printf '    newest auth log rows (e2e ISPs):\n'
   q -c "SELECT to_char(authdate, 'HH24:MI:SS.MS') || ' ' || username || ' ' || reply || ' ' || coalesce(reason, '')
           FROM radpostauth WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%')
-         ORDER BY authdate DESC, id DESC LIMIT 3" 2>&1 | sed 's/^/      | /'
+         ORDER BY authdate DESC, id DESC LIMIT 3" 2>&1 | sed 's/^/      | /' | mask
+  printf '    FreeRADIUS log (last 8 lines):\n'
+  tail -n 8 "$RADLOG" 2>&1 | sed 's/^/      | /' | mask
 }
 has() { grep -qE -- "$2" <<<"$1"; }
 lacks() { ! grep -qE -- "$2" <<<"$1"; }
