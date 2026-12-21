@@ -133,6 +133,40 @@ describe('alerts', () => {
     );
     expect(a[0]).toMatchObject({ code: 'receivables_overdue', severity: 'warning' });
   });
+  it('raises a critical alert for paid Public fixed customers still without an address, naming them and the router', () => {
+    expect(buildAlerts(base({ fixedIpPending: [] })).some((x) => x.code === 'fixed_ip_pending')).toBe(false);
+    const one = buildAlerts(
+      base({ fixedIpPending: [{ customer: 'C000101 (fx-user)', router: 'POP North' }] }),
+    );
+    expect(one[0]).toMatchObject({
+      code: 'fixed_ip_pending',
+      severity: 'critical',
+      title: '1 paid customer on a Public fixed plan without an address',
+    });
+    expect(one[0]!.detail).toContain('C000101 (fx-user) on POP North');
+    const many = buildAlerts(
+      base({
+        fixedIpPending: Array.from({ length: 7 }, (_, i) => ({
+          customer: `C00010${i}`,
+          router: 'POP North',
+        })),
+      }),
+    );
+    expect(many[0]!.title).toBe('7 paid customers on a Public fixed plan without an address');
+    expect(many[0]!.detail).toContain('and 2 more');
+  });
+  it('warns about IP pools at 90% or more, naming pool, router and usage', () => {
+    expect(buildAlerts(base({ poolsFull: [] })).some((x) => x.code === 'pool_usage')).toBe(false);
+    const a = buildAlerts(
+      base({ poolsFull: [{ pool: 'pppoe-1', router: 'POP North', used: 230, total: 254 }] }),
+    );
+    expect(a[0]).toMatchObject({
+      code: 'pool_usage',
+      severity: 'warning',
+      title: '1 IP pool is 90% or more used',
+    });
+    expect(a[0]!.detail).toContain('pppoe-1 on POP North: 230 of 254 (90%)');
+  });
   it('notes reseller concentration', () => {
     const a = buildAlerts(base({ topResellerShare: { name: 'Shiv Net', share: 0.7 } }));
     expect(a[0]!.title).toBe('Shiv Net brings 70% of reseller sales');

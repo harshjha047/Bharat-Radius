@@ -1,0 +1,127 @@
+import type { ClientSession, Db, ObjectId } from 'mongodb';
+import type { IpPoolDoc, PlanDoc, SubscriberDoc } from './types.js';
+
+/**
+ * How a plan gives addresses: its address type, or its pool name (legacy; '' = the router's own pool). A subscriber
+ * moved between plans of different kinds needs a new address, which MikroTik cannot change by CoA: disconnect.
+ */
+export const addressKind = (p: Pick<PlanDoc, 'addressType' | 'ipPool'>) =>
+  p.addressType ?? `pool:${p.ipPool ?? ''}`;
+
+const ipToInt = (s: string) => s.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+const intToIp = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+
+/** Usable host range of a normalised "a.b.c.d/nn" (all addresses for allIps, /31 and /32), as in the panel. */
+function hosts(cidr: string, allIps: boolean): [number, number] {
+  const [ip, p] = cidr.split('/');
+  const prefix = Number(p);
+  const size = 2 ** (32 - prefix);
+  const network = ipToInt(ip!) - (ipToInt(ip!) % size);
+  const all = allIps || prefix >= 31;
+  return all ? [network, network + size - 1] : [network + 1, network + size - 2];
+}
+
+/** The router's active fixed public pools, in name order. */
+export function fixedPools(db: Db, tenantId: ObjectId, nasId: ObjectId, session?: ClientSession) {
+  return db
+    .collection<IpPoolDoc>('ip_pools')
+    .find({ tenantId, nasId, use: 'fixed', tag: 'public', status: 'active' }, session ? { session } : {})
+    .sort({ name: 1 })
+    .toArray();
+}
+
+/** Free addresses of the router's fixed pools, in order (skips every static IP already given in the ISP). */
+export async function* fixedIpCandidates(
+  db: Db,
+  tenantId: ObjectId,
+  nasId: ObjectId,
+  session?: ClientSession,
+): AsyncGenerator<{ ip: string; pool: IpPoolDoc }> {
+  const pools = await fixedPools(db, tenantId, nasId, session);
+  if (!pools.length) return;
+  const taken = new Set(
+    (await db
+      .collection<SubscriberDoc>('subscribers')
+      .distinct(
+        'network.staticIp',
+        { tenantId, 'network.staticIp': { $type: 'string' } },
+        session ? { session } : {},
+      )) as string[],
+  );
+  for (const pool of pools) {
+    const [first, last] = hosts(pool.cidr, pool.allIps);
+    for (let a = first; a <= last; a++) {
+      const ip = intToIp(a);
+      if (!taken.has(ip)) yield { ip, pool };
+    }
+  }
+}
+
+export async function firstFreeFixedIp(db: Db, tenantId: ObjectId, nasId: ObjectId, session?: ClientSession) {
+  for await (const c of fixedIpCandidates(db, tenantId, nasId, session)) return c;
+  return null;
+}
+
+/** Whether an address lies in the pool's usable range. */
+export const inPool = (pool: Pick<IpPoolDoc, 'cidr' | 'allIps'>, ip: string) => {
+  const [first, last] = hosts(pool.cidr, pool.allIps);
+  const a = ipToInt(ip);
+  return a >= first && a <= last;
+};
+
+/** Subscriber fields for a fixed address from this pool (unique per ISP by the network.staticIp index). */
+export const fixedIpFields = (ip: string, pool: Pick<IpPoolDoc, '_id' | 'nasId'>) => ({
+  'network.staticIp': ip,
+  'network.fixedPoolId': pool._id,
+  'network.fixedNasId': pool.nasId,
+});
+
+export interface StaticIpInPool {
+  subscriberId: ObjectId;
+  customerNo: string;
+  username: string | null;
+  staticIp: string;
+  pool: string;
+  tag: IpPoolDoc['tag'];
+  use: 'dynamic' | 'fixed';
+  router: string;
+}
+
+/**
+ * Read-only report: static IPs typed by hand (not assigned from a fixed pool) that lie inside one of the ISP's
+ * pools, whole subnet included, with the pool and its router. `subs`: the subscribers to check (caller's scope).
+ */
+export async function staticIpsInPools(
+  db: Db,
+  tenantId: ObjectId,
+  subs: Pick<SubscriberDoc, '_id' | 'customerNo' | 'username' | 'network'>[],
+): Promise<StaticIpInPool[]> {
+  const pools = await db.collection<IpPoolDoc>('ip_pools').find({ tenantId }).toArray();
+  if (!pools.length) return [];
+  const routers = new Map(
+    (
+      await db
+        .collection<{ _id: ObjectId; name: string }>('nas_devices')
+        .find({ _id: { $in: [...new Set(pools.map((p) => p.nasId))] } }, { projection: { name: 1 } })
+        .toArray()
+    ).map((r) => [r._id.toHexString(), r.name]),
+  );
+  const out: StaticIpInPool[] = [];
+  for (const s of subs) {
+    const ip = s.network.staticIp;
+    if (!ip || s.network.fixedPoolId) continue;
+    for (const p of pools)
+      if (inPool({ cidr: p.cidr, allIps: true }, ip))
+        out.push({
+          subscriberId: s._id,
+          customerNo: s.customerNo,
+          username: s.username ?? null,
+          staticIp: ip,
+          pool: p.name,
+          tag: p.tag,
+          use: p.use ?? 'dynamic',
+          router: routers.get(p.nasId.toHexString()) ?? '',
+        });
+  }
+  return out;
+}

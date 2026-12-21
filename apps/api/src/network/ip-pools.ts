@@ -2,7 +2,15 @@ import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, 
 import type { FastifyReply } from 'fastify';
 import { ObjectId, type ClientSession, type Filter } from 'mongodb';
 import { z } from 'zod';
-import type { IpPoolDoc, MongoHandle, NasDeviceDoc } from '@isp/db-mongo';
+import {
+  ScopedDb,
+  staticIpsInPools,
+  type IpPoolDoc,
+  type MongoHandle,
+  type NasDeviceDoc,
+  type PlanDoc,
+  type SubscriberDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { AppError, conflict, notFound } from '../errors.js';
@@ -13,6 +21,7 @@ import { SessionsService } from '../sessions/sessions.js';
 import { isPrivate, overlaps, subnet, type Subnet } from './ipv4.js';
 import { NasService } from './nas.js';
 import { Outbox } from '../sync/outbox.js';
+import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
 import { RouterLiveService } from './router-live.js';
 import { rosString } from './routeros/setup-script.js';
 
@@ -44,6 +53,8 @@ const createBody = z.object({
   provisioning: poolFields.provisioning.default(true),
   allIps: poolFields.allIps.default(false),
   default: poolFields.default.default(false),
+  /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. Set once. */
+  use: z.enum(['dynamic', 'fixed']).default('dynamic'),
   remark: poolFields.remark.optional(),
 });
 const updateBody = z
@@ -76,6 +87,7 @@ const poolView = z.object({
   status: z.enum(['active', 'inactive']),
   provisioning: z.boolean(),
   default: z.boolean(),
+  use: z.enum(['dynamic', 'fixed']),
   remark: z.string().nullable(),
   /** Live sessions on this router holding an address in the pool (null: RADIUS database not reachable). */
   inUse: z.number().nullable(),
@@ -94,6 +106,32 @@ const listView = z.object({
 const namesView = z.array(
   z.object({ name: z.string(), tag: z.enum(['private', 'public']), routers: z.array(z.string()) }),
 );
+
+/** A pool counts as full at this share of its addresses (live sessions, or assigned for fixed pools). */
+export const POOL_FULL_SHARE = 0.9;
+
+const checkView = z.object({
+  /** The router answered (false: not checked, see problem). */
+  checked: z.boolean(),
+  problem: z.string().nullable(),
+  /** Pools RADIUS may name for logins through this router that the router does not have. */
+  missing: z.array(z.object({ name: z.string(), usedBy: z.array(z.string()) })),
+});
+
+const staticInPoolsView = z.object({
+  items: z.array(
+    z.object({
+      subscriberId: z.string(),
+      customerNo: z.string(),
+      username: z.string().nullable(),
+      staticIp: z.string(),
+      pool: z.string(),
+      tag: z.enum(['private', 'public']),
+      use: z.enum(['dynamic', 'fixed']),
+      router: z.string(),
+    }),
+  ),
+});
 
 const sub = (p: Pick<IpPoolDoc, 'cidr' | 'allIps'>): Subnet => subnet(p.cidr, undefined, p.allIps)!;
 
@@ -115,6 +153,7 @@ const toView = (p: IpPoolDoc, inUse: number | null): z.output<typeof poolView> =
     status: p.status,
     provisioning: p.provisioning,
     default: p.default ?? false,
+    use: p.use ?? 'dynamic',
     remark: p.remark ?? null,
     inUse,
     sync: p.sync
@@ -194,7 +233,8 @@ export class IpPoolsService {
       throw issue('name', 'This router already has a pool with that name');
     const clash = others.find((o) => overlaps(o.cidr, cidr));
     if (clash) throw issue('cidr', `Overlaps pool ${clash.name} (${clash.cidr})`);
-    if (tag !== 'public') return;
+    // Public blocks across routers: an advanced-addressing rule (without it, overlaps are checked per router as before).
+    if (tag !== 'public' || !(await advancedAddressing(this.mongo.db, n.tenantId))) return;
     const publicPools = await this.col()
       .find({ tenantId: n.tenantId, nasId: { $ne: n._id }, tag: 'public' })
       .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'nasId'>>({ name: 1, cidr: 1, nasId: 1 })
@@ -211,7 +251,24 @@ export class IpPoolsService {
     }
   }
 
-  private static assertDefaultUsable(p: Pick<IpPoolDoc, 'default' | 'status' | 'provisioning'>) {
+  /** A fixed pool with addresses given to subscribers cannot be deleted or resized (release them first). */
+  private async assertUnassigned(p: IpPoolDoc) {
+    const held = await this.mongo.db
+      .collection<SubscriberDoc>('subscribers')
+      .countDocuments({ tenantId: p.tenantId, 'network.fixedPoolId': p._id });
+    if (held)
+      throw conflict(
+        `${held} subscriber${held === 1 ? ' holds an address' : 's hold addresses'} from ${p.name}; release ${held === 1 ? 'it' : 'them'} first`,
+      );
+  }
+
+  private static assertDefaultUsable(
+    p: Pick<IpPoolDoc, 'default' | 'status' | 'provisioning' | 'use' | 'tag'>,
+  ) {
+    const issue = (path: string, message: string) =>
+      new AppError(400, 'VALIDATION_FAILED', message, { issues: [{ in: 'body', path, message }] });
+    if (p.use === 'fixed' && p.tag !== 'public') throw issue('use', 'Fixed pools hold public addresses only');
+    if (p.use === 'fixed' && p.default) throw issue('default', 'A fixed pool cannot be a default pool');
     if (p.default && (p.status !== 'active' || !p.provisioning)) {
       const message = 'A default pool must be active and offered to plans';
       throw new AppError(400, 'VALIDATION_FAILED', message, {
@@ -266,9 +323,26 @@ export class IpPoolsService {
           pools.map((p) => p.cidr),
         )
         .catch(() => null);
+    const assigned = new Map(
+      (
+        await this.mongo.db
+          .collection<SubscriberDoc>('subscribers')
+          .aggregate<{ _id: ObjectId; n: number }>([
+            { $match: { tenantId: n.tenantId, 'network.fixedNasId': n._id } },
+            { $group: { _id: '$network.fixedPoolId', n: { $sum: 1 } } },
+          ])
+          .toArray()
+      ).map((x) => [x._id.toHexString(), x.n]),
+    );
     const problem = IpPoolsService.pushProblem(n);
     return {
-      items: pools.map((p) => toView(p, use ? (use.get(p.cidr) ?? 0) : null)),
+      items: pools.map((p) =>
+        toView(
+          p,
+          // Fixed pools: addresses assigned to subscribers; dynamic: live sessions holding one.
+          p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : use ? (use.get(p.cidr) ?? 0) : null,
+        ),
+      ),
       canPush: !problem,
       pushProblem: problem,
     };
@@ -292,12 +366,14 @@ export class IpPoolsService {
       status: b.status,
       provisioning: b.provisioning,
       ...(b.default ? { default: true } : {}),
+      ...(b.use === 'fixed' ? { use: 'fixed' as const } : {}),
       ...(b.remark ? { remark: b.remark } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actor,
       updatedBy: actor,
     };
+    if (doc.default || doc.use === 'fixed') await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     IpPoolsService.assertDefaultUsable(doc);
     await this.save(
       async (session) => {
@@ -308,7 +384,7 @@ export class IpPoolsService {
       !!doc.default,
     );
     noteChange({ after: { nas: n.name, ...doc }, entityId: doc._id });
-    const synced = doc.status === 'active' ? await this.push(n, doc) : doc;
+    const synced = doc.status === 'active' && doc.use !== 'fixed' ? await this.push(n, doc) : doc;
     return toView(synced, null);
   }
 
@@ -346,11 +422,17 @@ export class IpPoolsService {
     if (b.default === true) set.default = true;
     else if (b.default === false) unset.default = '';
     const isDefault = b.default ?? cur.default ?? false;
+    // Making a pool the default needs the feature; clearing a default never does.
+    if (isDefault && !cur.default) await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
     IpPoolsService.assertDefaultUsable({
       default: isDefault,
       status: b.status ?? cur.status,
       provisioning: b.provisioning ?? cur.provisioning,
+      tag,
+      ...(cur.use ? { use: cur.use } : {}),
     });
+    if (cur.use === 'fixed' && (s.cidr !== cur.cidr || allIps !== cur.allIps))
+      await this.assertUnassigned(cur);
     const affectsDefault =
       isDefault !== (cur.default ?? false) || (isDefault && (name !== cur.name || tag !== cur.tag));
     const after = await this.save(
@@ -367,12 +449,16 @@ export class IpPoolsService {
     noteChange({ before: cur, after, entityId: cur._id });
     const routerChanged =
       after.name !== cur.name || sub(after).ranges !== sub(cur).ranges || b.status === 'active';
-    const synced = after.status === 'active' && routerChanged ? await this.push(n, after, cur.name) : after;
+    const synced =
+      after.status === 'active' && after.use !== 'fixed' && routerChanged
+        ? await this.push(n, after, cur.name)
+        : after;
     return toView(synced, null);
   }
 
   async remove(ctx: AuthContext, poolId: ObjectId) {
     const { n, cur } = await this.load(ctx, poolId);
+    if (cur.use === 'fixed') await this.assertUnassigned(cur);
     await this.save(
       async (session) => {
         await this.col().deleteOne({ _id: cur._id }, { session });
@@ -383,7 +469,7 @@ export class IpPoolsService {
     );
     noteChange({ before: cur, entityId: cur._id });
     // Only pools this panel created (by comment) are removed on the router; a failure leaves it there.
-    if (!IpPoolsService.pushProblem(n))
+    if (cur.use !== 'fixed' && !IpPoolsService.pushProblem(n))
       await this.live
         .command(n, ['/ip/pool/print', `?name=${cur.name}`, `?comment=${POOL_COMMENT}`, '=.proplist=.id'])
         .then(async (r) => {
@@ -400,6 +486,7 @@ export class IpPoolsService {
    */
   async reconnect(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
+    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     await this.outbox.tx((session) =>
       this.outbox.enqueue(session, n.tenantId, 'nas', n._id, { action: 'disconnect', reason: 'network' }),
     );
@@ -410,7 +497,9 @@ export class IpPoolsService {
   /** Push every active pool again (after the setup gave the panel write access, or a failure). */
   async syncAll(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
-    const pools = await this.col().find({ tenantId: n.tenantId, nasId: n._id, status: 'active' }).toArray();
+    const pools = await this.col()
+      .find({ tenantId: n.tenantId, nasId: n._id, status: 'active', use: { $ne: 'fixed' } })
+      .toArray();
     for (const p of pools) await this.push(n, p);
     return this.list(ctx, nasId);
   }
@@ -418,10 +507,121 @@ export class IpPoolsService {
   async script(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const pools = await this.col()
-      .find({ tenantId: n.tenantId, nasId: n._id, status: 'active' })
+      .find({ tenantId: n.tenantId, nasId: n._id, status: 'active', use: { $ne: 'fixed' } })
       .sort({ name: 1 })
       .toArray();
     return poolsScript(pools);
+  }
+
+  /**
+   * Read-only: do the pools RADIUS may send as Framed-Pool for logins through this router exist on it (its default
+   * pools, and pool names of active plans)? Warns only; a missing pool never blocks a login here.
+   */
+  async check(ctx: AuthContext, nasId: ObjectId): Promise<z.output<typeof checkView>> {
+    const n = await this.nas.doc(ctx, nasId, 'manage');
+    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
+    const need = new Map<string, string[]>();
+    const add = (name: string, why: string) => need.set(name, [...(need.get(name) ?? []), why]);
+    for (const p of await this.col()
+      .find({ tenantId: n.tenantId, nasId: n._id, default: true, status: 'active' })
+      .project<Pick<IpPoolDoc, 'name' | 'tag'>>({ name: 1, tag: 1 })
+      .toArray())
+      add(p.name, `default ${p.tag} pool`);
+    for (const p of await this.mongo.db
+      .collection<PlanDoc>('plans')
+      .find({ tenantId: n.tenantId, status: 'active', ipPool: { $type: 'string' } })
+      .project<Pick<PlanDoc, 'name' | 'ipPool'>>({ name: 1, ipPool: 1 })
+      .limit(500)
+      .toArray())
+      add(p.ipPool!, `plan ${p.name}`);
+    if (!need.size) return { checked: true, problem: null, missing: [] };
+    if ((n.vendor ?? 'mikrotik') !== 'mikrotik')
+      return { checked: false, problem: 'Not a MikroTik router: check its pools yourself.', missing: [] };
+    if (!n.api?.enabled)
+      return {
+        checked: false,
+        problem: 'No API login on this router yet: run the one-line setup.',
+        missing: [],
+      };
+    let have: Set<string>;
+    try {
+      const r = await this.live.command(n, ['/ip/pool/print', '=.proplist=name']);
+      have = new Set(r.re.map((x) => x.name ?? ''));
+    } catch (e) {
+      return { checked: false, problem: e instanceof Error ? e.message : 'Router API failed', missing: [] };
+    }
+    return {
+      checked: true,
+      problem: null,
+      missing: [...need].filter(([name]) => !have.has(name)).map(([name, usedBy]) => ({ name, usedBy })),
+    };
+  }
+
+  /**
+   * Pools at POOL_FULL_SHARE or more of their addresses, across the ISP's routers (insights alert): live sessions
+   * for dynamic pools (skipped when the RADIUS database cannot be read), assigned addresses for fixed pools.
+   */
+  async fullPools(
+    tenantId: ObjectId,
+  ): Promise<{ pool: string; router: string; used: number; total: number }[]> {
+    const pools = await this.col().find({ tenantId, status: 'active' }).limit(5000).toArray();
+    if (!pools.length) return [];
+    const routers = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find({ _id: { $in: [...new Set(pools.map((p) => p.nasId))] }, status: { $ne: 'deleted' } })
+      .project<Pick<NasDeviceDoc, '_id' | 'name' | 'ip'>>({ name: 1, ip: 1 })
+      .toArray();
+    const assigned = new Map(
+      (
+        await this.mongo.db
+          .collection<SubscriberDoc>('subscribers')
+          .aggregate<{ _id: ObjectId; n: number }>([
+            { $match: { tenantId, 'network.fixedPoolId': { $exists: true } } },
+            { $group: { _id: '$network.fixedPoolId', n: { $sum: 1 } } },
+          ])
+          .toArray()
+      ).map((x) => [x._id.toHexString(), x.n]),
+    );
+    const out: { pool: string; router: string; used: number; total: number }[] = [];
+    for (const r of routers) {
+      const mine = pools.filter((p) => p.nasId.equals(r._id));
+      const dynamic = mine.filter((p) => p.use !== 'fixed');
+      const live =
+        r.ip && dynamic.length
+          ? await this.sessions
+              .addressesInUse(
+                tenantId,
+                r.ip,
+                dynamic.map((p) => p.cidr),
+              )
+              .catch(() => null)
+          : null;
+      for (const p of mine) {
+        const used = p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : live?.get(p.cidr);
+        const total = sub(p).total;
+        if (used !== undefined && total > 0 && used / total >= POOL_FULL_SHARE)
+          out.push({ pool: p.name, router: r.name, used, total });
+      }
+    }
+    return out.sort((a, b) => b.used / b.total - a.used / a.total);
+  }
+
+  /** Hand-typed static IPs inside the ISP's pools, for the caller's subscribers (read-only report). */
+  async staticIps(ctx: AuthContext): Promise<z.output<typeof staticInPoolsView>> {
+    if (!ctx.tenantId) return { items: [] };
+    await assertAdvancedAddressing(this.mongo.db, ctx.tenantId);
+    const subs = await new ScopedDb(this.mongo.db, ctx.scope)
+      .collection<SubscriberDoc>('subscribers')
+      .find({ status: { $ne: 'deleted' }, 'network.staticIp': { $type: 'string' } })
+      .project<Pick<SubscriberDoc, '_id' | 'customerNo' | 'username' | 'network'>>({
+        customerNo: 1,
+        username: 1,
+        network: 1,
+      })
+      .limit(20_000)
+      .toArray();
+    const rows = await staticIpsInPools(this.mongo.db, ctx.tenantId, subs);
+    return { items: rows.map((r) => ({ ...r, subscriberId: r.subscriberId.toHexString() })) };
   }
 
   /** Pool names for plans: active, offered pools across the caller's routers. */
@@ -437,6 +637,7 @@ export class IpPoolsService {
         nasId: { $in: own.map((r) => new ObjectId(r.id)) },
         status: 'active',
         provisioning: true,
+        use: { $ne: 'fixed' },
       } satisfies Filter<IpPoolDoc>)
       .project<Pick<IpPoolDoc, 'name' | 'tag' | 'nasId'>>({ name: 1, tag: 1, nasId: 1 })
       .toArray();
@@ -603,5 +804,30 @@ export class IpPoolsController {
   })
   names(@Ctx() ctx: AuthContext) {
     return this.pools.names(ctx);
+  }
+
+  @Get('nas/:id/pools/check')
+  @Endpoint({
+    summary:
+      'Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have',
+    tags: ['nas'],
+    permission: 'nas.read',
+    params: idParams,
+    response: checkView,
+  })
+  check(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.pools.check(ctx, p.id);
+  }
+
+  @Get('ip-pools/static-ips')
+  @Endpoint({
+    summary:
+      'Report: static IPs typed by hand that lie inside one of the ISP’s pools, with the pool and router (read-only)',
+    tags: ['nas'],
+    permission: 'subscribers.read',
+    response: staticInPoolsView,
+  })
+  staticIps(@Ctx() ctx: AuthContext) {
+    return this.pools.staticIps(ctx);
   }
 }

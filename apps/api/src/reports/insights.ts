@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { advancedAddressing } from '../features.js';
+import { IpPoolsService } from '../network/ip-pools.js';
 import type { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import {
@@ -11,6 +13,7 @@ import {
   type PlanDoc,
   type RechargeDoc,
   type ResellerDoc,
+  type NasDeviceDoc,
   type SubscriberDoc,
   type WalletDoc,
 } from '@isp/db-mongo';
@@ -130,7 +133,10 @@ const hex = (id: ObjectId | null | undefined) => id?.toHexString() ?? '';
 export class FinancialInsightsService {
   private readonly cache = new Map<string, { at: number; value: Promise<InsightsView> }>();
 
-  constructor(@Inject(MONGO) private readonly mongo: MongoHandle) {}
+  constructor(
+    @Inject(MONGO) private readonly mongo: MongoHandle,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
+  ) {}
 
   private get db() {
     return this.mongo.db;
@@ -174,6 +180,12 @@ export class FinancialInsightsService {
       this.planRevenue(ctx, p),
       staff ? this.walletHealth(requireTenant(ctx)) : Promise.resolve(null),
     ]);
+    const fixedIpPending = staff ? await this.fixedIpPending(ctx) : [];
+    // Pool usage: an advanced-addressing alert, for the ISP's staff.
+    const poolsFull =
+      staff && (await advancedAddressing(this.db, ctx.tenantId))
+        ? await this.pools.fullPools(ctx.tenantId!)
+        : [];
 
     const net = (f: PeriodFigures) => f.invoices.taxable - f.creditTaxable;
     const refundRate = (f: PeriodFigures) =>
@@ -219,6 +231,8 @@ export class FinancialInsightsService {
       expiringNext7: snapshot.expiring7,
       topResellerShare: top && resellers.length > 1 ? { name: top.reseller, share: top.share } : null,
       wallets,
+      fixedIpPending,
+      poolsFull,
     });
 
     return {
@@ -606,6 +620,40 @@ export class FinancialInsightsService {
   }
 
   /** ISP staff only: reseller wallets below their low-balance level, and wallets frozen by reconciliation. */
+  /** Customers who paid online for a Public fixed plan while the router's fixed pools were full (still no address). */
+  private async fixedIpPending(ctx: AuthContext) {
+    const subs = await this.scoped(ctx)
+      .collection<SubscriberDoc>('subscribers')
+      .find({
+        status: { $ne: 'deleted' },
+        'network.fixedIpPending': { $exists: true },
+        'network.staticIp': { $exists: false },
+      })
+      .project<Pick<SubscriberDoc, 'customerNo' | 'username' | 'network'>>({
+        customerNo: 1,
+        username: 1,
+        network: 1,
+      })
+      .limit(100)
+      .toArray();
+    if (!subs.length) return [];
+    const ids = subs.flatMap((s) =>
+      s.network.fixedIpPending?.nasId ? [s.network.fixedIpPending.nasId] : [],
+    );
+    const names = new Map(
+      (
+        await this.db
+          .collection<NasDeviceDoc>('nas_devices')
+          .find({ _id: { $in: ids } }, { projection: { name: 1 } })
+          .toArray()
+      ).map((n) => [n._id.toHexString(), n.name]),
+    );
+    return subs.map((s) => ({
+      customer: `${s.customerNo}${s.username ? ` (${s.username})` : ''}`,
+      router: names.get(s.network.fixedIpPending?.nasId?.toHexString() ?? '') ?? 'unknown router',
+    }));
+  }
+
   private async walletHealth(tenantId: ObjectId) {
     const [r] = await this.db
       .collection<WalletDoc>('wallets')

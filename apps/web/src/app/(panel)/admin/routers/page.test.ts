@@ -21,6 +21,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api', () => ({ api: {}, unwrap: vi.fn() }));
 vi.mock('@/lib/auth', () => ({
   useCan: () => () => false,
+  useAdvancedAddressing: () => false,
   useMe: () => ({ data: { user: { type: 'staff' } } }),
 }));
 vi.mock('@/components/radius-target', () => ({

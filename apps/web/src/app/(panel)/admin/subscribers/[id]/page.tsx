@@ -26,6 +26,7 @@ import { actionLabel, AuditChanges } from '@/components/audit-changes';
 import { PaymentLinkDialog, RechargeDialog, SubscriberBilling } from '@/components/billing';
 import { ConnectionBadge, ConnectionDetails } from '@/components/connection-status';
 import { DeviceMac, useMacLockEditor } from '@/components/device-mac';
+import { FixedIp } from '@/components/fixed-ip';
 import { SubscriberConsent } from '@/components/privacy';
 import { PageSkeleton } from '@/components/shell';
 import { SubscriberState, SyncState } from '@/components/status';
@@ -496,10 +497,7 @@ function Overview({ s }: { s: Subscriber }) {
                 ['Billing', s.billingType === 'prepaid' ? 'Prepaid' : 'Postpaid'],
                 ['Connection', CONNECTION_LABEL[s.connectionType]],
                 ['FUP', s.fupActive ? <Badge tone="warning">At FUP speed</Badge> : 'Normal speed'],
-                [
-                  'Static IP',
-                  s.network.staticIp ? <span className="font-mono">{s.network.staticIp}</span> : 'Pool',
-                ],
+                ['Static IP', <FixedIp key="ip" s={s} fixedPlan={plan?.addressType === 'public_fixed'} />],
                 [
                   s.connectionType === 'static' ? 'Router MAC' : 'MAC lock',
                   <span key="lock" className="flex flex-wrap items-center gap-x-2 gap-y-1">

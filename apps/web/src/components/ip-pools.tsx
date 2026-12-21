@@ -10,7 +10,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdo
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { ConfirmDialog, CopyButton, ErrorState, Field } from '@/components/ui/misc';
 import { api, errorText, unwrap } from '@/lib/api';
-import { useCan } from '@/lib/auth';
+import { useAdvancedAddressing, useCan } from '@/lib/auth';
 import { isPrivate, subnet } from '@/lib/ipv4';
 import { toast } from '@/lib/toast';
 import { fmtNum, relTime } from '@/lib/utils';
@@ -73,6 +73,14 @@ export function IpPools({ nasId }: { nasId: string }) {
     onSuccess: setScript,
   });
   const write = can('nas.write');
+  const advanced = useAdvancedAddressing();
+  // Read-only: pools RADIUS may name for this router that it does not have (a warning; logins are never blocked).
+  const check = useQuery({
+    queryKey: ['nas', nasId, 'pools', 'check'],
+    queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/pools/check', { params: { path: { id: nasId } } })),
+    enabled: advanced,
+    refetchInterval: 300_000,
+  });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
   return (
@@ -93,9 +101,11 @@ export function IpPools({ nasId }: { nasId: string }) {
                 <RefreshCw /> Push all
               </Button>
             ) : null}
-            <Button variant="outline" onClick={() => setReconnecting(true)}>
-              Reconnect
-            </Button>
+            {advanced ? (
+              <Button variant="outline" onClick={() => setReconnecting(true)}>
+                Reconnect
+              </Button>
+            ) : null}
           </>
         ) : null}
         {write ? (
@@ -104,6 +114,15 @@ export function IpPools({ nasId }: { nasId: string }) {
           </Button>
         ) : null}
       </div>
+      {advanced && check.data && (check.data.missing.length || !check.data.checked) ? (
+        <p className="rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
+          {check.data.checked
+            ? `Not on the router: ${check.data.missing
+                .map((m) => `${m.name} (${m.usedBy.join(', ')})`)
+                .join('; ')}. Customers whose plan names it get no address here until it is created.`
+            : `Pools not checked on the router: ${check.data.problem ?? 'no answer'}.`}
+        </p>
+      ) : null}
       <DataTable
         caption="IP pools"
         loading={q.isLoading}
@@ -121,6 +140,7 @@ export function IpPools({ nasId }: { nasId: string }) {
                   {p.tag === 'public' ? 'Public' : 'Private'}
                 </Badge>
                 {p.default ? <Badge tone="success">Default</Badge> : null}
+                {p.use === 'fixed' ? <Badge tone="info">Fixed</Badge> : null}
                 {p.status === 'inactive' ? <Badge tone="neutral">Inactive</Badge> : null}
                 {!p.provisioning ? <Badge tone="neutral">Not offered</Badge> : null}
               </span>
@@ -141,7 +161,18 @@ export function IpPools({ nasId }: { nasId: string }) {
             key: 'use',
             header: 'In use',
             cell: (p) => (
-              <span className="tabular-nums">
+              <span
+                className={
+                  advanced && p.inUse !== null && p.total > 0 && p.inUse / p.total >= 0.9
+                    ? 'tabular-nums font-medium text-warning-text'
+                    : 'tabular-nums'
+                }
+                title={
+                  advanced && p.inUse !== null && p.total > 0 && p.inUse / p.total >= 0.9
+                    ? '90% or more used'
+                    : undefined
+                }
+              >
                 {p.inUse === null ? '—' : fmtNum(p.inUse)} / {fmtNum(p.total)}
               </span>
             ),
@@ -261,6 +292,7 @@ function PoolForm({
   onDone: (p: Pool) => void;
   onCancel: () => void;
 }) {
+  const advanced = useAdvancedAddressing();
   const [v, setV] = useState({
     name: pool?.name ?? '',
     cidr: pool?.cidr ?? '',
@@ -270,6 +302,7 @@ function PoolForm({
     provisioning: pool?.provisioning ?? true,
     allIps: pool?.allIps ?? false,
     default: pool?.default ?? false,
+    use: pool?.use ?? 'dynamic',
     remark: pool?.remark ?? '',
   });
   const set = (p: Partial<typeof v>) => setV((x) => ({ ...x, ...p }));
@@ -291,6 +324,8 @@ function PoolForm({
         provisioning: v.provisioning,
         allIps: v.allIps,
         default: v.default,
+        // Set once, when the pool is added.
+        ...(pool ? {} : { use: v.use }),
         remark: v.remark.trim() || (pool ? null : undefined),
       };
       return pool
@@ -336,6 +371,23 @@ function PoolForm({
             <option value="public">Public</option>
           </Select>
         </Field>
+        {advanced ? (
+          <Field
+            label="Use"
+            htmlFor="p-use"
+            hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
+          >
+            <Select
+              id="p-use"
+              value={v.use}
+              disabled={!!pool}
+              onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: false })}
+            >
+              <option value="dynamic">Dynamic (router hands out)</option>
+              <option value="fixed">Fixed (one per customer)</option>
+            </Select>
+          </Field>
+        ) : null}
         <Field
           label="IP / Prefix"
           htmlFor="p-cidr"
@@ -383,10 +435,12 @@ function PoolForm({
           <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
           All IPs (include network and broadcast; routed public blocks)
         </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
-          Default {tag} pool of this router (plans with a {tag} address type use it)
-        </label>
+        {advanced ? (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
+            Default {tag} pool of this router (plans with a {tag} address type use it)
+          </label>
+        ) : null}
         <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
           <Textarea
             id="p-remark"

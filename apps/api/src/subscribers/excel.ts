@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, Inject, Injectable, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { FIXED_NEEDS_ROUTER } from './fixed-ip-router.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ObjectId, type Filter } from 'mongodb';
 import readXlsxFile from 'read-excel-file/node';
@@ -304,6 +305,7 @@ export class SubscriberExcel {
             downloadKbps: 1,
             uploadKbps: 1,
             dataCapBytes: 1,
+            addressType: 1,
           },
         },
       )
@@ -519,6 +521,13 @@ export class SubscriberExcel {
             row,
             column: 'plan',
             message: `This plan is not offered for ${billingType} customers`,
+          });
+        } else if (p.addressType === 'public_fixed') {
+          // Its address comes from the router of the customer's last session, which a new customer does not have.
+          rowIssues.push({
+            row,
+            column: 'plan',
+            message: FIXED_NEEDS_ROUTER,
           });
         } else planId = p._id;
       }

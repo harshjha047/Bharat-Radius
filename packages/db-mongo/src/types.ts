@@ -25,6 +25,8 @@ export interface TenantDoc extends Standard {
   branding?: { logoKey?: string; primaryColor?: string; domain?: string; subdomain?: string };
   /** Panel options set by the ISP admin. `showUpdates`: the sidebar Updates banner for all staff and resellers. */
   ui?: { showUpdates?: boolean };
+  /** Turned on per ISP by the platform owner only (CLI `tenant-feature`); absent = off. */
+  features?: { advancedAddressing?: boolean };
   /**
    * ISP apps (integration keys). resellerNasSecret / resellerKycFiles: false stops the reseller app API from
    * revealing router RADIUS secrets / opening KYC files (absent = allowed). Read on every call, so it applies at once
@@ -149,6 +151,8 @@ export interface IpPoolDoc extends Standard {
   provisioning: boolean;
   /** The router's default pool for its tag: plans with an address type get it (at most one per router and tag). */
   default?: boolean;
+  /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. */
+  use?: 'dynamic' | 'fixed';
   remark?: string;
   /** Last push to the router. manual: the panel cannot write there (paste the commands). */
   sync?: { state: 'synced' | 'manual' | 'failed'; at: Date; message?: string };
@@ -413,7 +417,7 @@ export interface NasDiscovered {
   errors: string[];
 }
 
-export const PLAN_ADDRESS_TYPES = ['private_dynamic', 'public_dynamic'] as const;
+export const PLAN_ADDRESS_TYPES = ['private_dynamic', 'public_dynamic', 'public_fixed'] as const;
 export type PlanAddressType = (typeof PLAN_ADDRESS_TYPES)[number];
 
 export interface PlanDoc extends Standard {
@@ -620,6 +624,14 @@ export interface SubscriberDoc extends Standard {
   connectionType?: ConnectionType;
   network: {
     staticIp?: string;
+    /** public_fixed: staticIp was assigned from this fixed pool, routed to this router (only it may log them in). */
+    fixedPoolId?: ObjectId;
+    fixedNasId?: ObjectId;
+    /**
+     * Paid online for a Public fixed plan, but no address could be assigned (the router's pools filled up after the
+     * link was made): staff are alerted (insights) until an address is assigned from the Fixed IP card.
+     */
+    fixedIpPending?: { nasId: ObjectId | null; at: Date };
     macLock?: string;
     simUse?: number;
     popName?: string;

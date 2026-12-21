@@ -1,6 +1,8 @@
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
 import { coaFor } from '../coa-policy.js';
-import type { OutboxDoc, PlanDoc, SubscriberDoc } from '../types.js';
+import { releaseFixedIp } from '../subscriber-write.js';
+import { addressKind, firstFreeFixedIp, fixedIpFields } from '../fixed-ip.js';
+import type { NasDeviceDoc, OutboxDoc, PlanDoc, ResellerDoc, SubscriberDoc } from '../types.js';
 import { invoices, issueCreditNote, issueInvoice, type BillingTenant } from './invoices.js';
 import { addToTotals, isUnlimited, move } from './ledger.js';
 import {
@@ -48,6 +50,7 @@ export async function updateSubscriber(
   set: Record<string, unknown>,
   unset: Record<string, ''> = {},
   actor = 'system',
+  coa?: OutboxDoc['coa'],
 ): Promise<SubscriberDoc> {
   const u = await db.collection<SubscriberDoc>('subscribers').findOneAndUpdate(
     { _id: cur._id, tenantId: cur.tenantId, version: cur.version },
@@ -59,8 +62,38 @@ export async function updateSubscriber(
     { returnDocument: 'after', session },
   );
   if (!u) throw new MoneyError(409, 'CONFLICT', 'The subscriber was changed at the same time; try again');
-  await enqueueSubscriberSync(db, session, u, coaFor(cur, u));
+  await enqueueSubscriberSync(db, session, u, coa ?? coaFor(cur, u));
   return u;
+}
+
+/** SMS to the owning reseller (template fixed_ip_pending): which customer waits for an address, on which router. */
+async function fixedIpPendingNotice(
+  db: Db,
+  session: ClientSession,
+  s: SubscriberDoc,
+  nasId: ObjectId | null,
+  key: string,
+) {
+  if (!s.resellerId) return; // a direct ISP customer: the staff alert is enough
+  const [reseller, router] = await Promise.all([
+    db
+      .collection<ResellerDoc>('resellers')
+      .findOne({ _id: s.resellerId }, { session, projection: { phone: 1 } }),
+    nasId
+      ? db
+          .collection<NasDeviceDoc>('nas_devices')
+          .findOne({ _id: nasId }, { session, projection: { name: 1 } })
+      : null,
+  ]);
+  if (!reseller?.phone) return;
+  await notify(db, session, {
+    tenantId: s.tenantId,
+    to: reseller.phone,
+    key: 'fixed_ip_pending',
+    vars: [`${s.customerNo}${s.username ? ` (${s.username})` : ''}`, router?.name ?? 'unknown router'],
+    dedupeKey: `fixed_ip_pending:${key}`,
+    ref: { type: 'subscriber', id: s._id },
+  });
 }
 
 export interface RechargeInput {
@@ -89,6 +122,13 @@ export interface RechargeInput {
   override?: { customerTotalPaise?: number; expiresAt?: Date; reason: string };
   idempotencyKey: string;
   actor: string;
+  /**
+   * Onto a public_fixed plan without a fixed IP: the router to take the next free address from (the one the
+   * customer last logged in through, resolved by the caller). Missing or full → refused before any debit.
+   */
+  fixedNasId?: ObjectId;
+  /** Online payment already captured: never refused for the fixed IP; staff assign it from the Fixed IP card. */
+  alreadyPaid?: boolean;
   paymentId?: ObjectId;
   now?: Date;
 }
@@ -132,6 +172,30 @@ export async function performRecharge(
   if (!Number.isInteger(qty) || qty < 1 || qty > 12) {
     throw new MoneyError(400, 'VALIDATION_FAILED', 'Quantity must be 1–12');
   }
+  // Fixed public IP first: refused here, before any wallet debit or invoice.
+  let fixed: Record<string, unknown> = {};
+  if (r.plan.addressType === 'public_fixed' && !s.network.fixedPoolId) {
+    const c = r.fixedNasId ? await firstFreeFixedIp(db, s.tenantId, r.fixedNasId, session) : null;
+    if (c) fixed = fixedIpFields(c.ip, c.pool);
+    else if (r.alreadyPaid) {
+      // Paid online and the pools filled up meanwhile: recharge anyway, flag it for staff and tell the reseller.
+      fixed = { 'network.fixedIpPending': { nasId: r.fixedNasId ?? null, at: r.now ?? new Date() } };
+      await fixedIpPendingNotice(db, session, s, r.fixedNasId ?? null, r.idempotencyKey);
+    } else
+      throw new MoneyError(
+        409,
+        'CONFLICT',
+        r.fixedNasId
+          ? 'No free address in the fixed pools of the router this customer last used; nothing was charged'
+          : 'A Public fixed plan takes its address from the router the customer last logged in through, and there is no recent session; nothing was charged',
+      );
+  }
+  const previous =
+    s.planId && !s.planId.equals(r.plan._id)
+      ? await db
+          .collection<PlanDoc>('plans')
+          .findOne({ _id: s.planId }, { session, projection: { addressType: 1, ipPool: 1 } })
+      : null;
   const now = r.now ?? new Date();
   const id = new ObjectId();
   const walletTotal = (r.wallet?.amountPaise ?? 0) * qty;
@@ -172,10 +236,28 @@ export async function performRecharge(
     session,
     s,
     // A plan activates a `new` (imported, not yet activated) subscriber.
-    { planId: r.plan._id, expiresAt: newExpiresAt, ...(s.status === 'new' ? { status: 'active' } : {}) },
-    {},
+    {
+      planId: r.plan._id,
+      expiresAt: newExpiresAt,
+      ...(s.status === 'new' ? { status: 'active' } : {}),
+      ...fixed,
+    },
+    // A plan of another kind releases a fixed public IP (its address is then free for someone else).
+    (r.plan.addressType !== 'public_fixed' && releaseFixedIp(s)) || {},
     r.actor,
-  );
+    // Another kind of address (type or pool name): a new address, which needs a reconnect, not a speed CoA.
+    previous && addressKind(previous) !== addressKind(r.plan)
+      ? { action: 'disconnect', reason: 'plan_change' }
+      : undefined,
+  ).catch((e: unknown) => {
+    if ((e as { code?: number }).code === 11000 && Object.keys(fixed).length)
+      throw new MoneyError(
+        409,
+        'CONFLICT',
+        'The fixed address was taken at the same moment; nothing was charged, try again',
+      );
+    throw e;
+  });
 
   const grossCustomer = r.invoice
     ? await issueInvoice(db, session, {

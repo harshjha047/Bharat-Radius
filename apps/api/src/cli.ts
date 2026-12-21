@@ -9,6 +9,8 @@ import {
   postpaidInvoices,
   postpaidOverdue,
   reconcileWallets,
+  staticIpsInPools,
+  type SubscriberDoc,
   type AuditLogDoc,
   type RefreshTokenDoc,
   type RoleDoc,
@@ -57,6 +59,10 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   seed-scale     --tenant <slug> --remove       delete scale-test subscribers (and their RADIUS rows)
   reset-password --tenant <slug|platform> (--email <e> | --phone <p>) [--reset-2fa]
                  new password prompted (or stdin); unlocks the account and signs it out everywhere
+  tenant-feature --tenant <slug> --advanced-addressing <on|off>
+                 platform owner only: plan address types, router default pools, fixed IPs, static-IP report (audited)
+  static-ips     --tenant <slug>
+                 read-only report: hand-typed static IPs inside one of the ISP's IP pools (pool, router), tab-separated
   run-job        <postpaid-invoice|postpaid-overdue|reconcile-wallets> [--at <ISO date>]
                  run a billing job now (all ISPs); --at pretends it is that time (staging tests)
   import-legacy  --tenant <slug> [--sites 2,5] [--apply]
@@ -142,6 +148,7 @@ async function main() {
         'reseller-kyc-files',
         'money-cap-paise',
         'types',
+        'advanced-addressing',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -257,6 +264,56 @@ async function main() {
       };
       if (!job || !run[job]) throw new Error(`run-job needs one of: ${Object.keys(run).join(', ')}`);
       console.log(JSON.stringify(await run[job]()));
+      return;
+    }
+
+    if (cmd === 'tenant-feature') {
+      need(v, 'tenant', 'advanced-addressing');
+      const on = v['advanced-addressing'];
+      if (on !== 'on' && on !== 'off') throw new Error('--advanced-addressing must be on or off');
+      const t = await db.collection<TenantDoc>('tenants').findOne({ slug: v.tenant!.toLowerCase() });
+      if (!t || t.slug === PLATFORM_SLUG) throw new Error(`no tenant "${v.tenant}"`);
+      const before = t.features?.advancedAddressing === true;
+      await db
+        .collection<TenantDoc>('tenants')
+        .updateOne(
+          { _id: t._id },
+          { $set: { 'features.advancedAddressing': on === 'on', updatedAt: now, updatedBy: 'cli' } },
+        );
+      await db.collection<AuditLogDoc>('audit_logs').insertOne({
+        _id: new ObjectId(),
+        tenantId: t._id,
+        actor: { id: 'cli', type: 'system', name: 'server command line' },
+        action: 'tenant.feature',
+        entity: { type: 'tenant', id: t._id.toHexString() },
+        before: { advancedAddressing: before },
+        after: { advancedAddressing: on === 'on' },
+        createdAt: now,
+      });
+      console.log(`${t.slug}: advanced addressing ${on}`);
+      return;
+    }
+
+    if (cmd === 'static-ips') {
+      need(v, 'tenant');
+      const t = await db.collection<TenantDoc>('tenants').findOne({ slug: v.tenant!.toLowerCase() });
+      if (!t) throw new Error(`no tenant "${v.tenant}"`);
+      const subs = await db
+        .collection<SubscriberDoc>('subscribers')
+        .find({ tenantId: t._id, status: { $ne: 'deleted' }, 'network.staticIp': { $type: 'string' } })
+        .project<Pick<SubscriberDoc, '_id' | 'customerNo' | 'username' | 'network'>>({
+          customerNo: 1,
+          username: 1,
+          network: 1,
+        })
+        .toArray();
+      const rows = await staticIpsInPools(db, t._id, subs);
+      console.log(['customer_no', 'username', 'static_ip', 'pool', 'tag', 'use', 'router'].join('\t'));
+      for (const r of rows)
+        console.log([r.customerNo, r.username ?? '', r.staticIp, r.pool, r.tag, r.use, r.router].join('\t'));
+      console.error(
+        `${rows.length} static IP${rows.length === 1 ? '' : 's'} inside a pool (read-only report)`,
+      );
       return;
     }
 
