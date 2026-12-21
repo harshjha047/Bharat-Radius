@@ -6178,7 +6178,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored) */
+    /** Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info) */
     post: {
       parameters: {
         query?: {

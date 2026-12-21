@@ -65,7 +65,7 @@ export const COLUMNS: readonly Column[] = [
     key: 'phone',
     required: true,
     example: '9876543210',
-    help: '10-digit mobile or +<country><number>',
+    help: '10-digit mobile or +<country><number>; several rows may share one',
     path: 'phone',
   },
   { key: 'alt_phone', example: '', help: 'Optional second number', path: 'altPhone' },
@@ -246,7 +246,10 @@ const batchView = z.object({
   counts: z.object({ read: z.number(), valid: z.number(), created: z.number(), failed: z.number() }),
   errors: z.array(z.object({ row: z.number(), column: z.string().optional(), message: z.string() })),
   errorsTruncated: z.boolean(),
-  /** Not problems: rows left out on purpose (e.g. a plan with no username). Only in the upload response. */
+  /**
+   * Not problems: rows left out on purpose (e.g. a plan with no username) and phones shared by several rows. Only in
+   * the upload response.
+   */
   info: z.array(z.object({ row: z.number(), message: z.string() })),
   createdAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
@@ -483,7 +486,7 @@ export class SubscriberExcel {
     const valid: ValidRow[] = [];
     const seenUser = new Map<string, number>();
     const seenIp = new Map<string, number>();
-    /** Normalised phone (+91…) → the rows that carry it; 2+ rows reject the file. */
+    /** Normalised phone (+91…) → the rows that carry it; 2+ rows are allowed and listed as info. */
     const phoneRows = new Map<string, number[]>();
 
     for (const { row, cells } of rows) {
@@ -671,13 +674,12 @@ export class SubscriberExcel {
           });
       }
     }
-    // One issue per shared number (at its first row), listing every row that has it.
+    // A phone may be shared (a family, an office): one info line per shared number at its first row, never an issue.
+    for (const [num, at] of phoneRows)
+      if (at.length > 1)
+        info.push({ row: at[0]!, message: `Phone ${num} is shared by rows ${at.join(', ')}` });
+    info.sort((a, b) => a.row - b.row);
     const bad = new Set(issues.map((i) => i.row));
-    for (const [num, at] of phoneRows) {
-      if (at.length < 2) continue;
-      issues.push({ row: at[0]!, column: 'phone', message: `Phone ${num} is on rows ${at.join(', ')}` });
-      for (const r of at) bad.add(r);
-    }
     issues.sort((a, b) => a.row - b.row);
     return { read: rows.length, valid: valid.filter((r) => !bad.has(r.row)), issues, info };
   }
@@ -893,7 +895,7 @@ export class SubscriberExcelController {
   @HttpCode(200)
   @Endpoint({
     summary:
-      'Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored)',
+      'Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info)',
     tags: ['import'],
     audit: 'import.create',
     permission: 'imports.run',

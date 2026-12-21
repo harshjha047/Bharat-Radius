@@ -47,7 +47,7 @@ const mongo = {
 const ctx = { tenantId: T, userId: new ObjectId(), scope: { kind: 'tenant', tenantId: T } } as any;
 const excel = new SubscriberExcel(mongo, new FieldCrypto(randomBytes(32).toString('base64')));
 
-/** Each row gets its own synthetic phone unless one is given (a phone on 2+ rows rejects the file). */
+/** Each row gets its own synthetic phone unless one is given (a phone may be on several rows). */
 let seq = 0;
 const row = (o: Record<string, string | number | Date>) => {
   const r: Record<string, string | number | Date> = { phone: 9876500000 + ++seq, ...o };
@@ -155,7 +155,7 @@ describe('Excel import validation', () => {
     expect(importStatus('pending')).toBeNull();
   });
 
-  it('a phone on 2+ rows is one issue per number listing all its rows; formats normalise to +91', async () => {
+  it('a phone on 2+ rows is allowed: one info line per number listing its rows; formats normalise to +91', async () => {
     const data: SheetData = [
       head(),
       row({ ...base, username: 'userp1', phone: 9000000001 }),
@@ -166,12 +166,23 @@ describe('Excel import validation', () => {
       row({ ...base, username: 'userp6', phone: '919000000002' }),
     ];
     const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
-    const phones = r.issues.filter((i) => i.column === 'phone');
-    expect(phones).toEqual([
-      { row: 2, column: 'phone', message: 'Phone +919000000001 is on rows 2, 3, 5' },
-      { row: 6, column: 'phone', message: 'Phone +919000000002 is on rows 6, 7' },
+    expect(r.issues).toEqual([]);
+    expect(r.info).toEqual([
+      { row: 2, message: 'Phone +919000000001 is shared by rows 2, 3, 5' },
+      { row: 6, message: 'Phone +919000000002 is shared by rows 6, 7' },
     ]);
-    expect(r.valid.map((v) => v.row)).toEqual([4]);
+    expect(r.valid.map((v) => v.row)).toEqual([2, 3, 4, 5, 6, 7]);
+  });
+
+  it('a shared phone does not soften other checks: a duplicate username still rejects the file', async () => {
+    const data: SheetData = [
+      head(),
+      row({ ...base, username: 'userq1', phone: 9000000011 }),
+      row({ ...base, username: 'userq1', phone: 9000000011 }),
+    ];
+    const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
+    expect(r.issues.some((i) => i.column === 'username')).toBe(true);
+    expect(r.info).toEqual([{ row: 2, message: 'Phone +919000000011 is shared by rows 2, 3' }]);
   });
 
   it('rows with only a plan and no username are ignored and reported as info, not errors', async () => {

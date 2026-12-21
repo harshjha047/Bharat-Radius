@@ -13926,7 +13926,7 @@
     },
     "/api/v1/subscribers/import": {
       "post": {
-        "summary": "Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored)",
+        "summary": "Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info)",
         "tags": ["import"],
         "security": [
           {

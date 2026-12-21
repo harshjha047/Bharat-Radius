@@ -210,7 +210,7 @@ describe('password learning window (ISP admins only; default 14 days, at most 30
     expect((await up('?dryRun=true')).body.errors).toEqual([]);
   });
 
-  it('strict import: with pendingPasswords any problem (a shared phone too) still rejects the whole file', async () => {
+  it('strict import: with pendingPasswords any problem still rejects the whole file; a shared phone is only a note', async () => {
     const xlsx = (rows: (string | number | null)[][]) =>
       writeXlsxFile([COLUMNS.map((c) => c.key), ...rows] as SheetData).toBuffer();
     const row = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
@@ -228,14 +228,14 @@ describe('password learning window (ISP admins only; default 14 days, at most 30
       await xlsx([
         row({ ...base, username: 'pwl.strict1', phone: '9000000201', reseller_code: code }),
         row({ ...base, username: 'pwl.strict2', phone: '9000000201', reseller_code: code }),
-        row({ ...base, username: 'pwl.strict3', phone: '9000000202', reseller_code: code }),
+        row({ ...base, username: 'pwl.strict3', phone: '9000000202', reseller_code: code, pincode: '12' }),
       ]),
       { 'content-type': XLSX_MIME, 'x-file-name': 'p.xlsx' },
     );
+    // One bad row still rejects the whole file (skipInvalid ignored); the shared phone is only a note.
     expect(r.body).toMatchObject({ status: 'rejected', id: null });
-    expect(r.body.errors).toEqual([
-      { row: 2, column: 'phone', message: 'Phone +919000000201 is on rows 2, 3' },
-    ]);
+    expect(r.body.errors).toEqual([expect.objectContaining({ row: 4, column: 'pincode' })]);
+    expect(r.body.info).toEqual([{ row: 2, message: 'Phone +919000000201 is shared by rows 2, 3' }]);
     expect(await h.db.collection('import_rows').countDocuments()).toBe(before);
   });
 
