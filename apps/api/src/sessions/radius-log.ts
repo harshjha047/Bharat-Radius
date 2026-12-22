@@ -74,6 +74,7 @@ const whyView = z.object({
     'wrong_password',
     'suspended',
     'disabled',
+    'terminated',
     'not_activated',
     'isp_suspended',
     'mac',
@@ -275,6 +276,13 @@ export function explain(
     );
   if (r.includes('disabled'))
     return c('disabled', 'Account disabled', 'The subscriber is disabled.', 'Activate the subscriber.');
+  if (r.includes('terminated'))
+    return c(
+      'terminated',
+      'Account terminated',
+      'The service of this subscriber was ended.',
+      'If the customer is coming back, assign a plan if there is none, then activate the subscriber.',
+    );
   if (r.includes('mac'))
     return c(
       'mac',

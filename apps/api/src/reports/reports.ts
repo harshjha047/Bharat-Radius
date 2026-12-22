@@ -348,6 +348,7 @@ export class ReportsService {
           inactive: number;
           new: number;
           suspended: number;
+          terminated: number;
           total: number;
         }[];
         owners: { _id: ObjectId | null; active: number; expired: number; total: number }[];
@@ -379,6 +380,7 @@ export class ReportsService {
                   inactive: { $sum: { $cond: [{ $eq: ['$status', 'inactive'] }, 1, 0] } },
                   new: { $sum: { $cond: [{ $eq: ['$status', 'new'] }, 1, 0] } },
                   suspended: { $sum: { $cond: [{ $eq: ['$status', 'suspended'] }, 1, 0] } },
+                  terminated: { $sum: { $cond: [{ $eq: ['$status', 'terminated'] }, 1, 0] } },
                   total: { $sum: 1 },
                 },
               },
@@ -430,6 +432,7 @@ export class ReportsService {
         inactive: x.inactive,
         new: x.new,
         suspended: x.suspended,
+        terminated: x.terminated,
         total: x.total,
       }))
       .sort((a, b) => b.total - a.total);
@@ -455,6 +458,7 @@ export class ReportsService {
           { k: 'New (activation pending)', v: state.get('new') ?? 0 },
           { k: 'Suspended', v: state.get('suspended') ?? 0 },
           { k: 'Disabled', v: state.get('disabled') ?? 0 },
+          { k: 'Terminated', v: state.get('terminated') ?? 0 },
           { k: 'Expiring in the next 7 days', v: f.expiring[0]?.n ?? 0 },
           { k: `New between ${p.from} and ${p.to}`, v: f.joined[0]?.n ?? 0 },
         ],
@@ -468,12 +472,13 @@ export class ReportsService {
           { key: 'inactive', label: 'Inactive', kind: 'int' },
           { key: 'new', label: 'New', kind: 'int' },
           { key: 'suspended', label: 'Suspended', kind: 'int' },
+          { key: 'terminated', label: 'Terminated', kind: 'int' },
           { key: 'total', label: 'Total', kind: 'int' },
         ],
         rows: planRows,
         totals: {
           plan: 'Total',
-          ...sumRow(planRows, ['active', 'expired', 'inactive', 'new', 'suspended', 'total']),
+          ...sumRow(planRows, ['active', 'expired', 'inactive', 'new', 'suspended', 'terminated', 'total']),
         },
       },
       {

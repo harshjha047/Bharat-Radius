@@ -17,6 +17,12 @@ export function SubscriberState({
       </Badge>
     );
   if (s.status === 'disabled') return <Badge tone="neutral">Disabled</Badge>;
+  if (s.status === 'terminated')
+    return (
+      <Badge tone="danger" title="Service ended: cannot log in or recharge until activated">
+        Terminated
+      </Badge>
+    );
   if (s.status === 'new')
     return (
       <Badge tone="info" title="Imported: cannot log in until a plan is assigned">

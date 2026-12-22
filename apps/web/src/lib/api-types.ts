@@ -6362,7 +6362,7 @@ export interface paths {
           cursor?: string;
           limit?: number;
           q?: string;
-          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'expired';
+          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'expired';
           planId?: string;
           resellerId?: string | 'none';
           under?: string;
@@ -6404,7 +6404,7 @@ export interface paths {
                 expiresAt: string | null;
                 activatedAt: string | null;
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
                 suspendReason: string | null;
                 /** @enum {string} */
                 passwordState: 'set' | 'pending' | 'learned';
@@ -6545,7 +6545,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -6639,6 +6639,7 @@ export interface paths {
               new: number;
               suspended: number;
               disabled: number;
+              terminated: number;
               pendingPasswords: number;
               learnedPasswords: number;
               expired: number;
@@ -6737,7 +6738,7 @@ export interface paths {
                 expiresAt: string | null;
                 activatedAt: string | null;
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
                 suspendReason: string | null;
                 /** @enum {string} */
                 passwordState: 'set' | 'pending' | 'learned';
@@ -6846,7 +6847,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -7022,7 +7023,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -7132,7 +7133,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -7240,7 +7241,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -7348,7 +7349,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -7929,7 +7930,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
           planId?: string;
         };
         header?: never;
@@ -7985,7 +7986,7 @@ export interface paths {
           cursor?: string;
           limit?: number;
           q?: string;
-          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'expired';
+          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'expired';
           planId?: string;
           resellerId?: string | 'none';
           under?: string;
@@ -8027,7 +8028,7 @@ export interface paths {
                 expiresAt: string | null;
                 activatedAt: string | null;
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
                 suspendReason: string | null;
                 /** @enum {string} */
                 passwordState: 'set' | 'pending' | 'learned';
@@ -8168,7 +8169,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -8240,7 +8241,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
           planId?: string;
         };
         header?: never;
@@ -8327,7 +8328,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -8503,7 +8504,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -8613,7 +8614,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -8721,7 +8722,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -8886,7 +8887,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -9040,7 +9041,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -12467,6 +12468,7 @@ export interface paths {
                 reason:
                   | (
                       | 'deleted'
+                      | 'terminated'
                       | 'postpaid'
                       | 'no_plan'
                       | 'plan_archived'
@@ -14455,7 +14457,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -14548,7 +14550,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -14932,6 +14934,7 @@ export interface paths {
                 | 'wrong_password'
                 | 'suspended'
                 | 'disabled'
+                | 'terminated'
                 | 'not_activated'
                 | 'isp_suspended'
                 | 'mac'
@@ -16515,7 +16518,7 @@ export interface paths {
               /** @enum {string} */
               billingType: 'prepaid' | 'postpaid';
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
               expired: boolean;
               suspendReason: string | null;
               expiresAt: string | null;
@@ -18732,7 +18735,7 @@ export interface paths {
                 expiresAt: string | null;
                 activatedAt: string | null;
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
                 suspendReason: string | null;
                 /** @enum {string} */
                 passwordState: 'set' | 'pending' | 'learned';
@@ -18829,6 +18832,7 @@ export interface paths {
               new: number;
               suspended: number;
               disabled: number;
+              terminated: number;
               pendingPasswords: number;
               learnedPasswords: number;
               expired: number;
@@ -21092,6 +21096,7 @@ export interface paths {
                 reason:
                   | (
                       | 'deleted'
+                      | 'terminated'
                       | 'postpaid'
                       | 'no_plan'
                       | 'plan_archived'
@@ -25354,7 +25359,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -25447,7 +25452,7 @@ export interface paths {
               expiresAt: string | null;
               activatedAt: string | null;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
               suspendReason: string | null;
               /** @enum {string} */
               passwordState: 'set' | 'pending' | 'learned';
@@ -26866,6 +26871,7 @@ export interface paths {
                 | 'wrong_password'
                 | 'suspended'
                 | 'disabled'
+                | 'terminated'
                 | 'not_activated'
                 | 'isp_suspended'
                 | 'mac'
@@ -29489,7 +29495,7 @@ export interface paths {
                 /** @enum {string} */
                 billingType: 'prepaid' | 'postpaid';
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
                 suspendReason: string | null;
                 expired: boolean;
                 expiresAt: string | null;
@@ -29596,7 +29602,7 @@ export interface paths {
               /** @enum {string} */
               billingType: 'prepaid' | 'postpaid';
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
               suspendReason: string | null;
               expired: boolean;
               expiresAt: string | null;
@@ -29681,7 +29687,7 @@ export interface paths {
               subscriberId: string;
               at: string;
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
               expired: boolean;
               expiresAt: string | null;
               online: boolean;
@@ -29992,7 +29998,7 @@ export interface paths {
       parameters: {
         query?: {
           q?: string;
-          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'expired';
+          status?: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'expired';
           planId?: string;
           resellerId?: string | 'none';
           connectionType?: 'pppoe' | 'hotspot' | 'static';
@@ -30037,7 +30043,7 @@ export interface paths {
                 /** @enum {string} */
                 billingType: 'prepaid' | 'postpaid';
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
                 suspendReason: string | null;
                 expired: boolean;
                 expiresAt: string | null;
@@ -31243,7 +31249,7 @@ export interface paths {
               /** @enum {string} */
               billingType: 'prepaid' | 'postpaid';
               /** @enum {string} */
-              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
               suspendReason: string | null;
               expired: boolean;
               expiresAt: string | null;
@@ -31624,7 +31630,7 @@ export interface paths {
                 /** @enum {string} */
                 billingType: 'prepaid' | 'postpaid';
                 /** @enum {string} */
-                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'deleted';
+                status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated' | 'deleted';
                 suspendReason: string | null;
                 expired: boolean;
                 expiresAt: string | null;

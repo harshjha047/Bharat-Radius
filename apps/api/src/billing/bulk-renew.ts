@@ -62,6 +62,7 @@ type CommitBody = z.output<typeof commitBody>;
 /** Why a ticked subscriber is left out: every refusal of the single recharge, as a code. */
 const SKIPS = [
   'deleted',
+  'terminated',
   'postpaid',
   'no_plan',
   'plan_archived',
@@ -325,6 +326,7 @@ export class BulkRenewService {
     session?: ClientSession,
   ): Promise<Skip | null> {
     if (s.status === 'deleted') return 'deleted';
+    if (s.status === 'terminated') return 'terminated';
     if (s.billingType !== 'prepaid') return 'postpaid';
     if (!s.planId) return 'no_plan';
     if (!plan || plan.status !== 'active' || !plan.billingTypes.includes('prepaid')) return 'plan_archived';

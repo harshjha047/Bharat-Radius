@@ -273,7 +273,7 @@ then given up; the app catches up with `GET events?after=<last id it processed>`
 | Event | When | `data` |
 |---|---|---|
 | `subscriber.updated` | Anything in the profile changed (first sight too) | `{subscriberId, profile}` |
-| `subscriber.status_changed` | Active / suspended / disabled, or prepaid validity ran out or was renewed | `{subscriberId, from, to}` |
+| `subscriber.status_changed` | Active / suspended / disabled / terminated, or prepaid validity ran out or was renewed | `{subscriberId, from, to}` |
 | `subscriber.phone_changed` | Registered phone changed: end that customer's app session | `{subscriberId, from, to}` |
 | `subscriber.deleted` | Customer deleted: end the session, erase the stored profile (DPDP) | `{subscriberId, customerNo}` |
 | `payment.captured` | Gateway or cash payment captured | `{paymentId, subscriberId, amountPaise, …}` |

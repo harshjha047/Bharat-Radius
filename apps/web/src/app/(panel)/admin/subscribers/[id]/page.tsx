@@ -297,6 +297,8 @@ function Actions({ s }: { s: Subscriber }) {
   const mac = useMacLockEditor(s);
   const [billing, setBilling] = useState<'recharge' | 'link' | null>(null);
   const prepaid = s.billingType === 'prepaid';
+  // Terminated: no recharge or payment link until activated.
+  const sells = can('recharges.create') && prepaid && s.status !== 'terminated';
   return (
     <>
       <RechargeDialog
@@ -333,9 +335,16 @@ function Actions({ s }: { s: Subscriber }) {
           <Ban /> Suspend
         </Button>
       ) : null}
-      {write && s.status === 'new' && !s.planId ? (
+      {write && (s.status === 'new' || s.status === 'terminated') && !s.planId ? (
         // A disabled button shows no tooltip itself; the wrapper carries it.
-        <span title="Assign a plan or recharge to activate this new subscriber" tabIndex={0}>
+        <span
+          title={
+            s.status === 'new'
+              ? 'Assign a plan or recharge to activate this new subscriber'
+              : 'Assign a plan first, then activate this terminated subscriber'
+          }
+          tabIndex={0}
+        >
           <Button variant="outline" disabled>
             <PlayCircle /> Activate
           </Button>
@@ -345,7 +354,7 @@ function Actions({ s }: { s: Subscriber }) {
           <PlayCircle /> Activate
         </Button>
       ) : null}
-      {write || del || can('subscribers.password.reveal') || (can('recharges.create') && prepaid) ? (
+      {write || del || can('subscribers.password.reveal') || sells ? (
         <Menu>
           <MenuTrigger asChild>
             <Button variant="outline" size="icon" aria-label="More actions">
@@ -381,7 +390,7 @@ function Actions({ s }: { s: Subscriber }) {
                 ) : null}
               </>
             ) : null}
-            {can('recharges.create') && prepaid ? (
+            {sells ? (
               <MenuItem onSelect={() => setBilling('link')}>
                 <Link2 /> Send payment link
               </MenuItem>
@@ -397,7 +406,7 @@ function Actions({ s }: { s: Subscriber }) {
           </MenuContent>
         </Menu>
       ) : null}
-      {can('recharges.create') && prepaid ? (
+      {sells ? (
         <Button onClick={() => setBilling('recharge')}>
           <Zap /> Recharge
         </Button>

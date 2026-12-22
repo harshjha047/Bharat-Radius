@@ -37,7 +37,7 @@ export default function PortalHome() {
         <Tiles me={m} />
       </div>
       {m.duePaise > 0 ? <Dues me={m} /> : null}
-      {m.billingType === 'prepaid' ? <Plans me={m} /> : <PostpaidPlan />}
+      {m.billingType !== 'prepaid' ? <PostpaidPlan /> : m.status !== 'terminated' ? <Plans me={m} /> : null}
     </>
   );
 }
@@ -115,7 +115,7 @@ function StatusCard({ me }: { me: PortalMe }) {
           st.detail
         )}
       </p>
-      {me.billingType === 'prepaid' && me.plan ? (
+      {me.billingType === 'prepaid' && me.plan && me.status !== 'terminated' ? (
         me.gateways.length ? (
           <>
             <Button

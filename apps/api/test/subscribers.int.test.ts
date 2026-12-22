@@ -264,6 +264,10 @@ describe('renewals summary and the expiry filter', () => {
     await mk('ren-tomorrow', tomorrow + 12 * 3_600_000);
     await mk('ren-5d', Date.now() + 5 * DAY);
     await mk('ren-expired', earlierThisMonth);
+    await mk('ren-ended', earlierThisMonth);
+    await h.db
+      .collection('subscribers')
+      .updateOne({ username: 'ren-ended' }, { $set: { status: 'terminated' } });
 
     const s = await support.req('GET', '/api/v1/subscribers/summary');
     expect(s.status).toBe(200);
@@ -276,6 +280,7 @@ describe('renewals summary and the expiry filter', () => {
           | 'new'
           | 'suspended'
           | 'disabled'
+          | 'terminated'
           | 'expired'
           | 'expiredThisMonth'
           | 'expiringToday'
@@ -288,7 +293,8 @@ describe('renewals summary and the expiry filter', () => {
     expect(b.expiring7d).toBeGreaterThanOrEqual(b.expiringToday + b.expiringTomorrow);
     expect(b.expiredThisMonth).toBeGreaterThanOrEqual(1);
     expect(b.expired).toBeGreaterThanOrEqual(b.expiredThisMonth);
-    expect(b.active + b.inactive + b.new + b.expired + b.suspended + b.disabled).toBe(b.total);
+    expect(b.active + b.inactive + b.new + b.expired + b.suspended + b.disabled + b.terminated).toBe(b.total);
+    expect(b.terminated).toBe(1);
     const raw = s.body as { unverified: number; staticIps: number };
     expect(raw.unverified).toBeGreaterThanOrEqual(0);
     expect(raw.unverified).toBeLessThanOrEqual(b.total);
@@ -332,7 +338,7 @@ describe('renewals summary and the expiry filter', () => {
 
 describe('imported statuses: inactive logs in, new waits for a plan', () => {
   let n = 0;
-  const make = async (status: 'new' | 'inactive') => {
+  const make = async (status: 'new' | 'inactive' | 'terminated') => {
     const r = await admin.req('POST', '/api/v1/subscribers', {
       ...base,
       phone: `90000${String(++n).padStart(5, '0')}`,
@@ -346,7 +352,9 @@ describe('imported statuses: inactive logs in, new waits for a plan', () => {
       .collection<SubscriberDoc>('subscribers')
       .updateOne(
         { _id: new ObjectId(r.body.id as string) },
-        status === 'new' ? { $set: { status }, $unset: { planId: '', expiresAt: '' } } : { $set: { status } },
+        status !== 'inactive'
+          ? { $set: { status }, $unset: { planId: '', expiresAt: '' } }
+          : { $set: { status } },
       );
     return r.body.id as string;
   };
@@ -415,5 +423,35 @@ describe('imported statuses: inactive logs in, new waits for a plan', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const s = await admin.req('GET', `/api/v1/subscribers/${id}`);
     expect(s.body).toMatchObject({ status: 'active', planId: planA, radiusState: 'active' });
+  });
+
+  it('terminated: filtered apart; no recharge, quote or suspend; Activate needs a plan', async () => {
+    const id = await make('terminated');
+    expect(await ids('status=terminated')).toContain(id);
+    expect(await ids('status=active')).not.toContain(id);
+    const post = (action: string) => admin.req('POST', `/api/v1/subscribers/${id}/${action}`);
+    const recharge = (key: string) =>
+      admin.req(
+        'POST',
+        '/api/v1/recharges',
+        { subscriberId: id, planId: planA, payment: 'none' },
+        { 'idempotency-key': `${key}-${id}` },
+      );
+    expect((await post('activate')).status).toBe(409);
+    expect((await post('suspend')).status).toBe(409);
+    const no = await recharge('ended');
+    expect(no.status).toBe(409);
+    expect(no.body.error.message).toMatch(/terminated/);
+    expect(
+      (await admin.req('GET', `/api/v1/recharges/quote?subscriberId=${id}&planId=${planA}`)).status,
+    ).toBe(409);
+    // Unlike `new`, a plan alone does not bring it back.
+    const e = await admin.req('PATCH', `/api/v1/subscribers/${id}`, { planId: planA, expiresAt: future() });
+    expect(e.body).toMatchObject({ status: 'terminated', radiusState: 'blocked', planId: planA });
+    expect((await recharge('planned')).status).toBe(409);
+    const ok = await post('activate');
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body).toMatchObject({ status: 'active', radiusState: 'active' });
+    expect((await recharge('back')).status).toBe(200);
   });
 });

@@ -195,6 +195,8 @@ const summaryView = z.object({
   new: z.number(),
   suspended: z.number(),
   disabled: z.number(),
+  /** Service ended: no login and no recharge until activated. */
+  terminated: z.number(),
   /** Password learning: no password yet / learned at login. */
   pendingPasswords: z.number(),
   learnedPasswords: z.number(),
@@ -572,6 +574,7 @@ export class SubscribersService {
         learnedPw: number;
         suspended: number;
         disabled: number;
+        terminated: number;
         expired: number;
         expMonth: number;
         today: number;
@@ -595,6 +598,7 @@ export class SubscribersService {
             learnedPw: when({ $eq: ['$passwordState', 'learned'] }),
             suspended: when({ $eq: ['$status', 'suspended'] }),
             disabled: when({ $eq: ['$status', 'disabled'] }),
+            terminated: when({ $eq: ['$status', 'terminated'] }),
             expired: when(isActive, hasExpiry, { $lte: ['$expiresAt', now] }),
             expMonth: when(
               isActive,
@@ -647,6 +651,7 @@ export class SubscribersService {
       new: sum('new'),
       suspended: sum('suspended'),
       disabled: sum('disabled'),
+      terminated: sum('terminated'),
       pendingPasswords: sum('pendingPw'),
       learnedPasswords: sum('learnedPw'),
       expired: sum('expired'),
@@ -985,6 +990,11 @@ export class SubscribersService {
     // A new (imported) subscriber is activated by a plan: Activate alone needs one assigned first.
     if (status === 'active' && cur.status === 'new' && !cur.planId)
       throw conflict('This new subscriber has no plan yet. Assign a plan or recharge to activate it.');
+    if (status === 'active' && cur.status === 'terminated' && !cur.planId)
+      throw conflict('This terminated subscriber has no plan. Assign a plan, then activate it.');
+    // Suspended may be recharged, terminated may not: suspending must not lift that.
+    if (status === 'suspended' && cur.status === 'terminated')
+      throw conflict('This subscriber is terminated and cannot log in. Activate it first.');
     const set: Record<string, unknown> = { status };
     const unset: Record<string, ''> = {};
     if (status === 'suspended') set.suspendReason = reason ?? 'manual';

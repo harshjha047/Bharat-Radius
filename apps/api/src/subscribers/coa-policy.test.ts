@@ -18,6 +18,7 @@ describe('radiusState', () => {
     expect(radiusState(s({ status: 'inactive' }))).toBe('active');
     expect(radiusState(s({ status: 'inactive', expiresAt: past }))).toBe('expired');
     expect(radiusState(s({ status: 'new' }))).toBe('blocked');
+    expect(radiusState(s({ status: 'terminated' }))).toBe('blocked');
     expect(radiusState(s({ expiresAt: past }))).toBe('expired');
     const noPlan = s();
     delete noPlan.planId;

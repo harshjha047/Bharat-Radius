@@ -35,7 +35,7 @@ describe.each([
 ] as const)('%s dashboard cards', (kind, prefix) => {
   const cards = useGlanceCards(kind);
   const widgets = cards.map(glanceWidget);
-  const status = [`${prefix}suspended`, `${prefix}disabled`];
+  const status = [`${prefix}suspended`, `${prefix}disabled`, `${prefix}terminated`];
   const visible = (order: string[], hidden: string[]) =>
     widgets.filter(layoutFor(widgets, order, new Set(hidden)).isShown).map((w) => w.id);
 
@@ -44,7 +44,7 @@ describe.each([
     expect(propsOf(online.render()).value).toBe('1');
   });
 
-  it('shows Suspended and Disabled by default', () => {
+  it('shows Suspended, Disabled and Terminated by default', () => {
     expect(visible([], [])).toEqual(expect.arrayContaining(status));
   });
 

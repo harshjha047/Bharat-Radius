@@ -151,6 +151,7 @@ describe('Excel import validation', () => {
     expect(importStatus('New - Activation Pending')).toBe('new');
     expect(importStatus('new-activation  pending')).toBe('new');
     expect(importStatus('Suspended')).toBe('suspended');
+    for (const v of ['Terminated', 'TERMINATED', ' terminated ']) expect(importStatus(v)).toBe('terminated');
     expect(importStatus('deleted')).toBeNull();
     expect(importStatus('pending')).toBeNull();
   });
@@ -199,6 +200,29 @@ describe('Excel import validation', () => {
     expect(r.valid.map((v) => v.row)).toEqual([2]);
     // A row with other data but no username is still an error.
     expect(r.issues.map((i) => [i.row, i.column])).toEqual([[5, 'username']]);
+  });
+
+  it('activated_on may be in the future, but not after expires_on or before created_on', async () => {
+    const data: SheetData = [
+      head(),
+      row({ ...base, username: 'usera1', activated_on: '01-02-2099', expires_on: '28-02-2099' }),
+      row({ ...base, username: 'usera2', activated_on: '01-02-2099' }),
+      row({ ...base, username: 'usera3', activated_on: '28-02-2099', expires_on: '28-02-2099' }),
+      row({ ...base, username: 'usera4', activated_on: '01-03-2099', expires_on: '28-02-2099' }),
+      row({ ...base, username: 'usera5', created_on: '10-05-2024', activated_on: '09-05-2024' }),
+      row({ ...base, username: 'usera6', created_on: '01-02-2099' }),
+    ];
+    const r = await excel.validate(ctx, await writeXlsxFile(data).toBuffer());
+    expect(r.valid.map((v) => [v.row, v.migrated.activatedAt])).toEqual([
+      [2, new Date('2099-01-31T18:30:00Z')],
+      [3, new Date('2099-01-31T18:30:00Z')],
+      [4, new Date('2099-02-27T18:30:00Z')],
+    ]);
+    expect(r.issues.map((i) => [i.row, i.column, i.message])).toEqual([
+      [5, 'activated_on', 'Cannot be after expires_on'],
+      [6, 'activated_on', 'Cannot be before created_on'],
+      [7, 'created_on', 'Cannot be in the future'],
+    ]);
   });
 
   it('accepts new (no plan, no expiry) and inactive rows with their stored status', async () => {

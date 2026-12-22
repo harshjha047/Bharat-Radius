@@ -26,6 +26,7 @@ import {
   type PlanDoc,
   type SubscriberDoc,
   planAssignedIn,
+  assertNotTerminated,
   planSelections,
   sellablePlans,
   SUBSCRIBER_STATUSES,
@@ -319,6 +320,8 @@ export class PortalService {
       gateway?: 'razorpay' | 'cashfree' | undefined;
     },
   ) {
+    // Before an open link is reused: it may be older than the termination.
+    if (b.planId) assertNotTerminated(s);
     const tenant = await this.db
       .collection<BillingTenant>('tenants')
       .findOne({ _id: s.tenantId }, { projection: { gateways: 1 } });

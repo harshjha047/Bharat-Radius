@@ -307,7 +307,7 @@ describe('reports', () => {
 });
 
 describe('subscriber report: imported statuses', () => {
-  it('counts inactive and new on their own lines (summary and by plan)', async () => {
+  it('counts inactive, new and terminated on their own lines (summary and by plan)', async () => {
     const before = await admin.req('GET', `/api/v1/reports/subscribers${q(dec)}`);
     const line = (r: typeof before, k: string) =>
       r.body.tables[0].rows.find((x: { k: string }) => x.k === k)?.v as number;
@@ -315,15 +315,19 @@ describe('subscriber report: imported statuses', () => {
     const b = await seedSubscriber(h, tenant, 'rep-new');
     await h.db.collection('subscribers').updateOne({ _id: a }, { $set: { status: 'inactive' } });
     await h.db.collection('subscribers').updateOne({ _id: b }, { $set: { status: 'new' } });
+    const t = await seedSubscriber(h, tenant, 'rep-terminated');
+    await h.db.collection('subscribers').updateOne({ _id: t }, { $set: { status: 'terminated' } });
     const r = await admin.req('GET', `/api/v1/reports/subscribers${q(dec)}`);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(line(r, 'Inactive (can log in)')).toBe(line(before, 'Inactive (can log in)') + 1);
     expect(line(r, 'New (activation pending)')).toBe(line(before, 'New (activation pending)') + 1);
+    expect(line(r, 'Terminated')).toBe(line(before, 'Terminated') + 1);
     const byPlan = r.body.tables.find((t: { title: string }) => t.title === 'By plan');
     expect(byPlan.columns.map((c: { key: string }) => c.key)).toEqual(
-      expect.arrayContaining(['inactive', 'new']),
+      expect.arrayContaining(['inactive', 'new', 'terminated']),
     );
     expect(byPlan.totals.inactive).toBeGreaterThanOrEqual(1);
     expect(byPlan.totals.new).toBeGreaterThanOrEqual(1);
+    expect(byPlan.totals.terminated).toBeGreaterThanOrEqual(1);
   });
 });

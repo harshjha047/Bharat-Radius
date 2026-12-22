@@ -127,7 +127,10 @@ export interface RechargeInput {
    * customer last logged in through, resolved by the caller). Missing or full → refused before any debit.
    */
   fixedNasId?: ObjectId;
-  /** Online payment already captured: never refused for the fixed IP; staff assign it from the Fixed IP card. */
+  /**
+   * Online payment already captured: never refused for the fixed IP (staff assign it from the Fixed IP card) or a
+   * terminated account.
+   */
   alreadyPaid?: boolean;
   paymentId?: ObjectId;
   now?: Date;
@@ -137,6 +140,16 @@ export interface RechargeResult {
   recharge: RechargeDoc;
   subscriber: SubscriberDoc | null;
   replayed: boolean;
+}
+
+/** A terminated subscriber buys nothing until staff activate it. */
+export function assertNotTerminated(s: Pick<SubscriberDoc, 'status'>) {
+  if (s.status === 'terminated')
+    throw new MoneyError(
+      409,
+      'CONFLICT',
+      'This account is terminated; staff must activate it before a recharge',
+    );
 }
 
 /**
@@ -158,6 +171,8 @@ export async function performRecharge(
   }
   const s = r.subscriber;
   if (s.status === 'deleted') throw new MoneyError(404, 'NOT_FOUND', 'Subscriber not found');
+  // Paid online before the termination: the money is recorded, but the account stays terminated.
+  if (!r.alreadyPaid) assertNotTerminated(s);
   if (s.billingType !== 'prepaid') {
     throw new MoneyError(
       400,

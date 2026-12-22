@@ -6,7 +6,7 @@ Panel → **Reports** (`reports.view`: ISP Admin, Accountant, Reseller Owner). I
 |---|---|---|
 | Revenue | `invoices` by issue date, `credit_notes` by date | Taxable, CGST, SGST, IGST, invoiced, credit notes, net; by day and by type |
 | Collections | `payments` captured, by capture time | Cash / Razorpay / Cashfree / bank transfer per day |
-| Subscribers | `subscribers` now | Active (valid), expired (prepaid past expiry), suspended, disabled; by plan; by owner; new in period; expiring in 7 days |
+| Subscribers | `subscribers` now | Active (valid), expired (prepaid past expiry), suspended, disabled, terminated; by plan; by owner; new in period; expiring in 7 days |
 | Reseller sales | `recharges` by recharge date | Per recharging level: count, refunds, wallet debit, customer value incl. GST |
 | Usage | PostgreSQL `usage_daily` | ISP staff only: daily totals, top 50 users |
 | Tickets | `tickets` opened in period | Per category: opened, resolved, average first response and resolution (hours) |

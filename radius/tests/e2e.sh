@@ -80,6 +80,7 @@ INSERT INTO seed VALUES
   ('e2e-b', 'e2e-buser',     'Pa55-buser', 'p100', 'active',    '30 days',  NULL, NULL, NULL, false),
   ('e2e-a', 'e2e-suspended', 'Pa55-x',     'p50',  'suspended', '30 days',  NULL, NULL, NULL, false),
   ('e2e-a', 'e2e-disabled',  'Pa55-x',     'p50',  'disabled',  '30 days',  NULL, NULL, NULL, false),
+  ('e2e-a', 'e2e-terminated', 'Pa55-x',    'p50',  'terminated', '30 days', NULL, NULL, NULL, false),
   ('e2e-a', 'e2e-expired',   'Pa55-x',     'p50',  'active',    '-1 day',   NULL, NULL, NULL, false),
   ('e2e-a', 'e2e-noplan',    'Pa55-x',     NULL,   'active',    NULL,       NULL, NULL, NULL, false),
   ('e2e-a', 'e2e-mac',       'Pa55-x',     'p50',  'active',    '30 days',  NULL, 'AA:BB:CC:DD:EE:FF', NULL, false),
@@ -140,6 +141,9 @@ auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-suspended,User-Password=Pa55-x' >/dev/n
 check "suspended user rejected, reason logged" eq "$(reason "$TA" e2e-suspended)" "Account suspended"
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-disabled,User-Password=Pa55-x' >/dev/null
 check "disabled user rejected, reason logged" eq "$(reason "$TA" e2e-disabled)" "Account disabled"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-terminated,User-Password=Pa55-x')"
+check "terminated user rejected" has "$r" "Received Access-Reject"
+check "  reason logged: Account terminated" eq "$(reason "$TA" e2e-terminated)" "Account terminated"
 q -c "UPDATE tenants SET status='suspended' WHERE id=$TB"
 r="$(auth "$NAS_B" "$SECRET_B" 'User-Name=e2e-buser,User-Password=Pa55-buser')"
 check "suspended ISP: its users rejected, reason logged" eq "$(reason "$TB" e2e-buser)" "Service provider suspended"

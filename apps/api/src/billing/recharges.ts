@@ -24,6 +24,7 @@ import {
   type SubscriberDoc,
   isPlanAssigned,
   isUnlimited,
+  assertNotTerminated,
   NOT_ASSIGNED,
   NOT_SELLABLE,
   planSellableIn,
@@ -268,6 +269,7 @@ export class RechargesService {
       .collection<SubscriberDoc>('subscribers')
       .findOne({ _id: id, status: { $ne: 'deleted' } });
     if (!s) throw notFound('Subscriber');
+    assertNotTerminated(s);
     return s;
   }
 

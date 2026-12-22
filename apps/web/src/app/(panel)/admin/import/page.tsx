@@ -292,6 +292,7 @@ function ExportCard() {
             <option value="new">New</option>
             <option value="suspended">Suspended</option>
             <option value="disabled">Disabled</option>
+            <option value="terminated">Terminated</option>
           </Select>
         </Field>
         <Field label="Plan" htmlFor="x-plan">

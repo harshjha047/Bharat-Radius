@@ -161,7 +161,7 @@ describe('Excel import / export', () => {
       {
         row: 2,
         column: 'status',
-        message: 'Use active, inactive, new, "new - activation pending", suspended or disabled',
+        message: 'Use active, inactive, new, "new - activation pending", suspended, disabled or terminated',
       },
       { row: 3, column: 'created_on', message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' },
       { row: 4, column: 'created_on', message: 'Cannot be in the future' },
@@ -252,6 +252,7 @@ describe('Excel import / export', () => {
           plan: 'Home 50',
           expires_on: '2027-01-31',
         }),
+        row({ ...base, username: 'st.terminated', status: 'Terminated' }),
       ]),
     );
     expect(r.body.status, JSON.stringify(r.body)).toBe('queued');
@@ -263,6 +264,7 @@ describe('Excel import / export', () => {
       ['st.new', 'new', false],
       ['st.new2', 'new', false],
       ['st.inactive', 'inactive', true],
+      ['st.terminated', 'terminated', false],
     ]);
   });
 
