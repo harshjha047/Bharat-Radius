@@ -73,6 +73,7 @@ import {
 import { MONGO } from '../infra/infra.module.js';
 import { Outbox } from '../sync/outbox.js';
 import { coaFor, radiusState, searchTokens } from './coa-policy.js';
+import { removeSubscriber } from './remove.js';
 
 const username = z
   .string()
@@ -993,22 +994,9 @@ export class SubscribersService {
 
   async remove(ctx: AuthContext, id: ObjectId) {
     const cur = await this.find(ctx, id);
-    await this.apply(
-      ctx,
-      cur,
-      {
-        status: 'deleted',
-        deletedAt: new Date(),
-        ...(cur.username ? { deletedUsername: cur.username } : {}),
-      },
-      {
-        username: '',
-        'network.staticIp': '',
-        ...releaseFixedIp(cur),
-        // Frees the MAC for another static IP subscriber (unique per ISP while in use).
-        ...(connectionTypeOf(cur) === 'static' ? { 'network.macLock': '' } : {}),
-      },
-    );
+    const after = await removeSubscriber(this.mongo, cur, ctx.userId.toHexString());
+    if (!after) throw conflict('The subscriber was changed at the same time. Reload and try again.');
+    noteChange({ before: cur, after, entityId: id });
   }
 
   /**

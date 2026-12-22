@@ -23,6 +23,7 @@ import { hashPassword, passwordSchema } from './auth/passwords.js';
 import { formatKycReport, importKycFiles } from './documents/import.js';
 import { formatReport, importLegacy, snapshotSchema } from './migration/legacy.js';
 import { filesFromEnv } from './storage/storage.js';
+import { deleteResellerSubscribers } from './subscribers/remove.js';
 import { benchSearch, removeScale, seedScale } from './scale-seed.js';
 import { email as emailSchema, phone as phoneSchema } from './http/schemas.js';
 import {
@@ -71,6 +72,9 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
   import-kyc     --tenant <slug> --dir <path> [--apply]
                  old CAF / ID files (JPEG, PNG, WebP, PDF) matched by username, customer no., phone or old id
                  in the folder or file name; stored encrypted; dry run unless --apply; re-runnable
+  subscribers-delete --tenant <slug> --reseller <code> [--import-batch <id>] [--expect <n>] [--apply]
+                 delete that reseller's own customers (not its sub-resellers'), optionally of one import only; dry run
+                 unless --apply, which needs --expect <the dry run's count>; refused if any has billing history
   integration-create  --tenant <slug> --name <n> --scopes <staff|customer|ops|reseller>[,...] [--ip <cidr,...>] [--expires <date>]
                       [--rps <n> --burst <n>] [--webhook <https url>]   --ip applies only with INTEGRATION_IP_ALLOW_ENFORCED=true
                  server key for an ISP app (Samadhan, Drishyam); key and webhook secret printed once
@@ -149,6 +153,9 @@ async function main() {
         'money-cap-paise',
         'types',
         'advanced-addressing',
+        'reseller',
+        'import-batch',
+        'expect',
       ].map((k) => [k, { type: 'string' as const }]),
     ),
     allowPositionals: true,
@@ -313,6 +320,25 @@ async function main() {
         console.log([r.customerNo, r.username ?? '', r.staticIp, r.pool, r.tag, r.use, r.router].join('\t'));
       console.error(
         `${rows.length} static IP${rows.length === 1 ? '' : 's'} inside a pool (read-only report)`,
+      );
+      return;
+    }
+
+    if (cmd === 'subscribers-delete') {
+      need(v, 'tenant', 'reseller');
+      // A batch id typed without --import-batch must not select every batch.
+      if (positionals.length) throw new Error(`unexpected argument: ${positionals.join(' ')}`);
+      if (v.expect !== undefined && !/^\d+$/.test(v.expect)) throw new Error('--expect must be a number');
+      await deleteResellerSubscribers(
+        { client, db },
+        {
+          tenant: v.tenant!,
+          reseller: v.reseller!,
+          ...(v['import-batch'] !== undefined ? { importBatch: v['import-batch'] } : {}),
+          ...(v.expect !== undefined ? { expect: Number(v.expect) } : {}),
+          apply: flags.has('--apply'),
+        },
+        (m) => console.log(m),
       );
       return;
     }
