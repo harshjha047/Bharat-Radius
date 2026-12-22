@@ -152,6 +152,7 @@ describe('bulk renewal preview', () => {
     const gone = await customer(id.l3!);
     const post = await customer(id.l3!);
     const none = await customer(id.l3!);
+    const ended = await customer(id.l3!);
     await h.db
       .collection('subscribers')
       .updateOne({ _id: new ObjectId(gone) }, { $set: { status: 'deleted' } });
@@ -159,13 +160,17 @@ describe('bulk renewal preview', () => {
       .collection('subscribers')
       .updateOne({ _id: new ObjectId(post) }, { $set: { billingType: 'postpaid' } });
     await h.db.collection('subscribers').updateOne({ _id: new ObjectId(none) }, { $unset: { planId: '' } });
-    const p = await preview(l2User, [ok, gone, post, none]);
+    await h.db
+      .collection('subscribers')
+      .updateOne({ _id: new ObjectId(ended) }, { $set: { status: 'terminated' } });
+    const p = await preview(l2User, [ok, gone, post, none, ended]);
     expect(p.status, JSON.stringify(p.body)).toBe(200);
     expect(p.body.items.map((i: { status: string; reason: string | null }) => [i.status, i.reason])).toEqual([
       ['eligible', null],
       ['skipped', 'deleted'],
       ['skipped', 'postpaid'],
       ['skipped', 'no_plan'],
+      ['skipped', 'terminated'],
     ]);
     expect(p.body.items[0]).toMatchObject({
       plan: { id: id.plan, name: 'Bulk 100' },
@@ -176,7 +181,7 @@ describe('bulk renewal preview', () => {
     });
     expect(p.body).toMatchObject({
       eligible: 1,
-      skipped: 3,
+      skipped: 4,
       payment: 'wallet',
       totalPaise: 100 * RS,
       walletBalancePaise: (await wallet(id.l2!)).balancePaise,

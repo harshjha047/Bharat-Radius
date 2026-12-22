@@ -20,6 +20,7 @@ import {
   type PaymentDoc,
   type PlanDoc,
   type SubscriberDoc,
+  assertNotTerminated,
   isPlanAssigned,
   planSellableIn,
 } from '@isp/db-mongo';
@@ -230,6 +231,7 @@ export class PaymentsService {
     let purposeText: string;
     let purpose: PaymentDoc['purpose'];
     if (b.planId) {
+      assertNotTerminated(s);
       if (s.billingType !== 'prepaid')
         throw new AppError(400, 'VALIDATION_FAILED', 'Postpaid customers pay invoices');
       await assertBranchOpen(this.db, tenantId, s.ancestors);

@@ -176,10 +176,10 @@ describe('SMS queue', () => {
     expect((await expiryReminders(db, new Date('2026-11-10T03:00:00Z'))).queued).toBe(0); // 08:30 IST: too early
   });
 
-  it('inactive subscribers get expiry reminders like active; new ones do not', async () => {
+  it('inactive subscribers get expiry reminders like active; new and terminated ones do not', async () => {
     await notifications(db).deleteMany({});
     const at = new Date('2026-11-10T06:00:00Z');
-    const sub = (username: string, status: 'inactive' | 'new') => ({
+    const sub = (username: string, status: 'inactive' | 'new' | 'terminated') => ({
       _id: new ObjectId(),
       tenantId,
       resellerId: null,
@@ -207,7 +207,7 @@ describe('SMS queue', () => {
     });
     await db
       .collection<SubscriberDoc>('subscribers')
-      .insertMany([sub('remind-in', 'inactive'), sub('remind-new', 'new')]);
+      .insertMany([sub('remind-in', 'inactive'), sub('remind-new', 'new'), sub('remind-end', 'terminated')]);
     await expiryReminders(db, at);
     const reminded = new Set(
       (await notifications(db).find({ templateKey: 'expiry_reminder' }).toArray()).map((n) =>
@@ -218,5 +218,6 @@ describe('SMS queue', () => {
       (await db.collection<SubscriberDoc>('subscribers').findOne({ username: u }))!._id.toHexString();
     expect(reminded.has(await idOf('remind-in'))).toBe(true);
     expect(reminded.has(await idOf('remind-new'))).toBe(false);
+    expect(reminded.has(await idOf('remind-end'))).toBe(false);
   });
 });

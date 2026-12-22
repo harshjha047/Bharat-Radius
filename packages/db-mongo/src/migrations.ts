@@ -1551,22 +1551,26 @@ const rechargeBatches: Migration = {
   },
 };
 
+/**
+ * Adds statuses to the status enum of the current subscribers validator and changes nothing else, so validator
+ * migrations keep each other's changes whichever runs first.
+ */
+async function addSubscriberStatuses(db: Db, statuses: string[]) {
+  const [info] = await db.listCollections({ name: 'subscribers' }).toArray();
+  const current = (
+    info as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
+  )?.options?.validator?.$jsonSchema;
+  const schema = structuredClone(
+    current ?? subscribersSchema(['active', 'suspended', 'disabled', 'deleted']),
+  ) as { properties: { status: { enum: string[] } } };
+  schema.properties.status = { enum: [...new Set([...schema.properties.status.enum, ...statuses])] };
+  await ensureCollection(db, 'subscribers', schema);
+}
+
 /** Import statuses `inactive` (logs in like active) and `new` (blocked until a plan is assigned). Validator only. */
 const subscriberNewInactive: Migration = {
   id: '034_subscriber_new_inactive',
-  async up(db) {
-    // Patch only the status enum of the current validator, so other validator migrations (e.g. password learning)
-    // keep their changes whichever runs first.
-    const [info] = await db.listCollections({ name: 'subscribers' }).toArray();
-    const current = (
-      info as { options?: { validator?: { $jsonSchema?: Record<string, unknown> } } } | undefined
-    )?.options?.validator?.$jsonSchema;
-    const schema = structuredClone(
-      current ?? subscribersSchema(['active', 'suspended', 'disabled', 'deleted']),
-    ) as { properties: Record<string, unknown> };
-    schema.properties.status = { enum: ['active', 'inactive', 'new', 'suspended', 'disabled', 'deleted'] };
-    await ensureCollection(db, 'subscribers', schema);
-  },
+  up: (db) => addSubscriberStatuses(db, ['inactive', 'new']),
 };
 
 /**
@@ -1717,6 +1721,12 @@ const tenantFeatures: Migration = {
   },
 };
 
+/** Status `terminated` (service ended: no login, no recharge until activated). Validator only. */
+const subscriberTerminated: Migration = {
+  id: '039_subscriber_terminated',
+  up: (db) => addSubscriberStatuses(db, ['terminated']),
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1756,4 +1766,5 @@ export const MIGRATIONS: readonly Migration[] = [
   ipAddressTypes,
   fixedPublicIps,
   tenantFeatures,
+  subscriberTerminated,
 ];

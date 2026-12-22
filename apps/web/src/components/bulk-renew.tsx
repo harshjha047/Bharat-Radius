@@ -23,6 +23,7 @@ type Reason = NonNullable<Preview['items'][number]['reason']>;
 
 export const SKIP_LABEL: Record<Reason, string> = {
   deleted: 'Deleted',
+  terminated: 'Terminated (activate first)',
   postpaid: 'Postpaid (pays invoices)',
   no_plan: 'No plan',
   plan_archived: 'Plan archived or not prepaid',

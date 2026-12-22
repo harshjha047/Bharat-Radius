@@ -805,6 +805,28 @@ describe('payment gateways', () => {
     expect((await wallet(id.l2!)).balancePaise).toBe(l2before + 142 * RS - 80 * RS);
   });
 
+  it('terminated: no new link; a link paid before the termination is recorded, the account stays terminated', async () => {
+    const c = await admin.req('POST', '/api/v1/subscribers', customer('ended1', { planId: id.plan }));
+    const order = { subscriberId: c.body.id, gateway: 'razorpay', planId: id.plan };
+    const link = await admin.req('POST', '/api/v1/payments/link', order);
+    expect(link.status, JSON.stringify(link.body)).toBe(200);
+    await h.db
+      .collection('subscribers')
+      .updateOne({ _id: new ObjectId(c.body.id) }, { $set: { status: 'terminated' } });
+    expect((await admin.req('POST', '/api/v1/payments/link', order)).status).toBe(409);
+    const linkId = [...links.entries()].find(([, v]) => v.ref === link.body.id)![0];
+    links.get(linkId)!.paid = true;
+    const r = await rzpHook({
+      event: 'payment_link.paid',
+      payload: { payment_link: { entity: { id: linkId, reference_id: link.body.id } } },
+    });
+    expect(JSON.parse(r.body).action).toBe('settled');
+    expect((await admin.req('GET', `/api/v1/payments/${link.body.id}`)).body.status).toBe('captured');
+    const s = await sub(c.body.id);
+    expect(s.status).toBe('terminated');
+    expect(s.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+  });
+
   it('a failed payment changes nothing', async () => {
     const c = await admin.req('POST', '/api/v1/subscribers', customer('online2', { planId: id.plan }));
     const link = await admin.req('POST', '/api/v1/payments/link', {

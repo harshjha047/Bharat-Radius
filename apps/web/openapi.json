@@ -13584,7 +13584,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["active", "inactive", "new", "suspended", "disabled", "expired"]
+              "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "expired"]
             }
           },
           {
@@ -13723,7 +13723,7 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                            "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]
@@ -14159,7 +14159,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -14403,6 +14403,9 @@
                     "disabled": {
                       "type": "number"
                     },
+                    "terminated": {
+                      "type": "number"
+                    },
                     "pendingPasswords": {
                       "type": "number"
                     },
@@ -14474,6 +14477,7 @@
                     "new",
                     "suspended",
                     "disabled",
+                    "terminated",
                     "pendingPasswords",
                     "learnedPasswords",
                     "expired",
@@ -14634,7 +14638,7 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                            "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]
@@ -14912,7 +14916,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -15374,7 +15378,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -15737,7 +15741,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -16010,7 +16014,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -16283,7 +16287,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -17312,7 +17316,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["active", "inactive", "new", "suspended", "disabled"]
+              "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
             }
           },
           {
@@ -17414,7 +17418,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["active", "inactive", "new", "suspended", "disabled", "expired"]
+              "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "expired"]
             }
           },
           {
@@ -17553,7 +17557,7 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                            "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]
@@ -17994,7 +17998,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -18209,7 +18213,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["active", "inactive", "new", "suspended", "disabled"]
+              "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
             }
           },
           {
@@ -18344,7 +18348,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -18811,7 +18815,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -19184,7 +19188,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -19462,7 +19466,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -19819,7 +19823,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -20191,7 +20195,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -28445,6 +28449,7 @@
                                 "type": "string",
                                 "enum": [
                                   "deleted",
+                                  "terminated",
                                   "postpaid",
                                   "no_plan",
                                   "plan_archived",
@@ -33192,7 +33197,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -33463,7 +33468,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -34308,6 +34313,7 @@
                         "wrong_password",
                         "suspended",
                         "disabled",
+                        "terminated",
                         "not_activated",
                         "isp_suspended",
                         "mac",
@@ -37457,7 +37463,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "deleted"]
                     },
                     "expired": {
                       "type": "boolean"
@@ -41571,7 +41577,7 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                            "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]
@@ -41825,6 +41831,9 @@
                     "disabled": {
                       "type": "number"
                     },
+                    "terminated": {
+                      "type": "number"
+                    },
                     "pendingPasswords": {
                       "type": "number"
                     },
@@ -41896,6 +41905,7 @@
                     "new",
                     "suspended",
                     "disabled",
+                    "terminated",
                     "pendingPasswords",
                     "learnedPasswords",
                     "expired",
@@ -46811,6 +46821,7 @@
                                 "type": "string",
                                 "enum": [
                                   "deleted",
+                                  "terminated",
                                   "postpaid",
                                   "no_plan",
                                   "plan_archived",
@@ -56510,7 +56521,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -56786,7 +56797,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -60004,6 +60015,7 @@
                         "wrong_password",
                         "suspended",
                         "disabled",
+                        "terminated",
                         "not_activated",
                         "isp_suspended",
                         "mac",
@@ -66315,7 +66327,15 @@
                             },
                             "status": {
                               "type": "string",
-                              "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                              "enum": [
+                                "active",
+                                "inactive",
+                                "new",
+                                "suspended",
+                                "disabled",
+                                "terminated",
+                                "deleted"
+                              ]
                             },
                             "suspendReason": {
                               "type": ["string", "null"]
@@ -66589,7 +66609,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "deleted"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -66790,7 +66810,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "deleted"]
                     },
                     "expired": {
                       "type": "boolean"
@@ -67520,7 +67540,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["active", "inactive", "new", "suspended", "disabled", "expired"]
+              "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "expired"]
             }
           },
           {
@@ -67670,7 +67690,15 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                            "enum": [
+                              "active",
+                              "inactive",
+                              "new",
+                              "suspended",
+                              "disabled",
+                              "terminated",
+                              "deleted"
+                            ]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]
@@ -70363,7 +70391,7 @@
                     },
                     "status": {
                       "type": "string",
-                      "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated", "deleted"]
                     },
                     "suspendReason": {
                       "type": ["string", "null"]
@@ -71159,7 +71187,15 @@
                           },
                           "status": {
                             "type": "string",
-                            "enum": ["active", "inactive", "new", "suspended", "disabled", "deleted"]
+                            "enum": [
+                              "active",
+                              "inactive",
+                              "new",
+                              "suspended",
+                              "disabled",
+                              "terminated",
+                              "deleted"
+                            ]
                           },
                           "suspendReason": {
                             "type": ["string", "null"]

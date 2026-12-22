@@ -762,7 +762,8 @@ export async function importLegacy(
         /* no old expiry: keep ours (staff may have set one); only a real old date is followed */
         if (x.expireDate && cur.expiresAt?.getTime() !== m.input.expiresAt?.getTime())
           set.expiresAt = m.input.expiresAt;
-        if (cur.status !== status && cur.status !== 'suspended') set.status = status;
+        if (cur.status !== status && cur.status !== 'suspended' && cur.status !== 'terminated')
+          set.status = status;
         if (!cur.resellerId?.equals(r._id)) Object.assign(set, { resellerId: r._id, ancestors });
         if (!mm) {
           await remember('subscriber', x.id, cur._id);

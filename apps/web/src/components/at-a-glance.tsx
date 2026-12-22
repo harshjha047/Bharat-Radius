@@ -214,6 +214,17 @@ export function useGlanceCards(
           href: '/admin/subscribers?status=disabled',
         }),
     },
+    subsOk && {
+      id: `${p}terminated`,
+      label: 'Terminated subscribers',
+      render: () =>
+        card(subs, {
+          label: 'Terminated subscribers',
+          value: fmtNum(s?.terminated ?? 0),
+          tone: 'plain',
+          href: '/admin/subscribers?status=terminated',
+        }),
+    },
     kind === 'reseller' &&
       !!wallet &&
       can('billing.read') && {

@@ -77,6 +77,7 @@ BEGIN
     WHEN s.tstatus <> 'active' THEN 'Service provider suspended'
     WHEN s.sstatus = 'suspended' THEN 'Account suspended'
     WHEN s.sstatus = 'disabled' THEN 'Account disabled'
+    WHEN s.sstatus = 'terminated' THEN 'Account terminated'
     WHEN s.sstatus = 'new' THEN 'Account not activated'
     WHEN s.conn_type = 'static' AND v_static IS NULL THEN 'Static IP account: login by MAC only'
     -- The MAC is the only credential, so it is honoured only from the DHCP server: never typed into PPPoE or Hotspot.
@@ -158,7 +159,8 @@ BEGIN
     JOIN learn_windows w ON w.reseller_ext = sub.reseller_ext AND w.until > now()
    WHERE n.nasname = p_nas AND n.reseller_ext IS NOT NULL AND n.reseller_ext = sub.reseller_ext
      AND sub.pw_state = 'pending' AND sub.conn_type <> 'static'
-     -- Only accounts that may log in at all: new (not activated), suspended and disabled never learn.
+     -- Only accounts that may log in at all: new (not activated), suspended, disabled and
+     -- terminated never learn.
      AND sub.status IN ('active', 'inactive');
   IF NOT FOUND THEN
     RETURN 'ineligible';

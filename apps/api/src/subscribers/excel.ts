@@ -112,7 +112,7 @@ export const COLUMNS: readonly Column[] = [
   {
     key: 'status',
     example: 'active',
-    help: 'active (default), inactive (can log in), new or "new - activation pending" (blocked until a plan is assigned), suspended or disabled',
+    help: 'active (default), inactive (can log in), new or "new - activation pending" (blocked until a plan is assigned), suspended, disabled or terminated (no login, no recharge until activated)',
     path: 'status',
   },
   {
@@ -124,7 +124,7 @@ export const COLUMNS: readonly Column[] = [
   {
     key: 'activated_on',
     example: '',
-    help: 'First day of service: DD-MM-YYYY or YYYY-MM-DD, not before created_on or in the future',
+    help: 'First day of service: DD-MM-YYYY or YYYY-MM-DD; may be in the future (advance renewal), not before created_on or after expires_on',
     path: 'activatedAt',
   },
   { key: 'static_ip', example: '', help: 'Optional IPv4', path: 'network.staticIp' },
@@ -544,7 +544,7 @@ export class SubscriberExcel {
         rowIssues.push({
           row,
           column: 'status',
-          message: 'Use active, inactive, new, "new - activation pending", suspended or disabled',
+          message: 'Use active, inactive, new, "new - activation pending", suspended, disabled or terminated',
         });
       const today = istDay(new Date());
       const dayOf = (key: 'created_on' | 'activated_on') => {
@@ -552,7 +552,9 @@ export class SubscriberExcel {
         if (!v) return undefined;
         const d = parseDayFirst(v);
         if (!d) rowIssues.push({ row, column: key, message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' });
-        else if (d > today) rowIssues.push({ row, column: key, message: 'Cannot be in the future' });
+        // activated_on may be ahead: an advance renewal starts later.
+        else if (key === 'created_on' && d > today)
+          rowIssues.push({ row, column: key, message: 'Cannot be in the future' });
         else return d;
         return undefined;
       };
@@ -560,6 +562,8 @@ export class SubscriberExcel {
       const activatedOn = dayOf('activated_on');
       if (createdOn && activatedOn && activatedOn < createdOn)
         rowIssues.push({ row, column: 'activated_on', message: 'Cannot be before created_on' });
+      if (expires && activatedOn && activatedOn > expires)
+        rowIssues.push({ row, column: 'activated_on', message: 'Cannot be after expires_on' });
       const migrated: Migrated = {
         status,
         ...(createdOn ? { createdAt: istStart(createdOn) } : {}),

@@ -71,6 +71,38 @@ describe('migration order 034 → 035', () => {
   });
 });
 
+describe('migration 039 (terminated)', () => {
+  it('composes with 034 and 035 in any order', async () => {
+    const up = (id: string) => MIGRATIONS.find((m) => m.id === id)!.up;
+    const [a, b, c] = ['034_subscriber_new_inactive', '035_password_learning', '039_subscriber_terminated'];
+    const before = MIGRATIONS.slice(
+      0,
+      MIGRATIONS.findIndex((m) => m.id === a),
+    );
+    for (const [i, order] of [
+      [c, a, b],
+      [a, c, b],
+      [b, c, a],
+      [a, b, c],
+    ].entries()) {
+      const d = client.db(`${db.databaseName}_${i}`);
+      try {
+        for (const m of before) await m.up(d);
+        for (const id of order) await up(id!)(d);
+        const subs = d.collection('subscribers');
+        for (const status of ['active', 'inactive', 'new', 'suspended', 'disabled', 'terminated'])
+          await subs.insertOne(sub({ status, pppoePassword: pw }));
+        await subs.insertOne(sub({ status: 'terminated', passwordState: 'pending' }));
+        await expect(subs.insertOne(sub({ status: 'paused', pppoePassword: pw }))).rejects.toThrow(
+          /validation/,
+        );
+      } finally {
+        await d.dropDatabase();
+      }
+    }
+  }, 60_000);
+});
+
 describe('migration 036 (router default pools) after 035', () => {
   it('marks a default only where it is the only active, offered pool of its tag, and queues those routers', async () => {
     await MIGRATIONS.find((m) => m.id === '035_password_learning')!.up(db);

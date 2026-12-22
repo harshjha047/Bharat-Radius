@@ -252,6 +252,12 @@ describe('portal data is the customer’s own', () => {
     const again = await c.req('POST', '/api/v1/portal/pay', { planId: id.fast });
     expect(again.body.id).toBe(one.body.id);
     expect(linksMade).toBe(before + 1);
+    // Terminated: not even the link that is still open is handed out.
+    const setStatus = (status: 'active' | 'terminated') =>
+      h.db.collection('subscribers').updateOne({ _id: new ObjectId(id.a) }, { $set: { status } });
+    await setStatus('terminated');
+    expect((await c.req('POST', '/api/v1/portal/pay', { planId: id.fast })).status).toBe(409);
+    await setStatus('active');
     const p = await h.db.collection<PaymentDoc>('payments').findOne({ _id: new ObjectId(one.body.id) });
     expect(p?.subscriberId.toHexString()).toBe(id.a);
     expect(p?.createdBy).toBe(`customer:${id.a}`);

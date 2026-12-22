@@ -143,28 +143,28 @@ afterAll(async () => {
 });
 
 describe('outbox → RADIUS', () => {
-  it('inactive logs in like active; new is rejected until activated', async () => {
+  it('inactive logs in like active; new and terminated are rejected until activated', async () => {
     const admin = new pg.Pool({ connectionString: process.env.RADIUS_ADMIN_URL });
     try {
       const t = await tenant();
       const nasIp = ip(77);
       const n = await nas(t, nasIp);
       const p = await plan(t, 'Status plan');
-      const sub = async (status: 'new' | 'inactive') => {
+      const sub = async (status: 'new' | 'inactive' | 'terminated') => {
         const _id = new ObjectId();
         await db.collection<SubscriberDoc>('subscribers').insertOne({
           _id,
           tenantId: t,
           resellerId: null,
           ancestors: [],
-          customerNo: `C9${status === 'new' ? 1 : 2}`,
+          customerNo: `C9${{ new: 1, inactive: 2, terminated: 3 }[status]}`,
           username: `${status}${run}`,
           pppoePassword: crypto.encrypt('pppoe-pw', `subscribers.pppoe:${_id.toHexString()}`),
           name: 'Synthetic User',
           phone: '+919000000000',
           address: { line1: 'x', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
           billingType: 'prepaid',
-          ...(status === 'inactive' ? { planId: p, expiresAt: new Date(Date.now() + 86_400_000) } : {}),
+          ...(status !== 'new' ? { planId: p, expiresAt: new Date(Date.now() + 86_400_000) } : {}),
           status,
           network: {},
           kyc: { status: 'pending' },
@@ -179,6 +179,7 @@ describe('outbox → RADIUS', () => {
       };
       const fresh = await sub('new');
       await sub('inactive');
+      const ended = await sub('terminated');
       await enqueue(t, 'nas', n);
       await worker.drain();
       const status = async (u: string) =>
@@ -199,6 +200,20 @@ describe('outbox → RADIUS', () => {
         expect(await check(`new${run}`)).toEqual([
           { attribute: 'Auth-Type', value: 'Reject' },
           { attribute: 'Tmp-String-0', value: 'Account not activated' },
+        ]);
+        expect(await status(`terminated${run}`)).toBe('terminated');
+        expect(await check(`terminated${run}`)).toEqual([
+          { attribute: 'Auth-Type', value: 'Reject' },
+          { attribute: 'Tmp-String-0', value: 'Account terminated' },
+        ]);
+        // Activated by staff: the next sync lets it log in.
+        await db
+          .collection<SubscriberDoc>('subscribers')
+          .updateOne({ _id: ended }, { $set: { status: 'active' } });
+        await enqueue(t, 'subscriber', ended);
+        await worker.drain();
+        expect(await check(`terminated${run}`)).toEqual([
+          { attribute: 'Cleartext-Password', value: 'pppoe-pw' },
         ]);
         expect(await check(`inactive${run}`)).toEqual([
           { attribute: 'Cleartext-Password', value: 'pppoe-pw' },

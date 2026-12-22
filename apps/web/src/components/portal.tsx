@@ -57,6 +57,8 @@ export function connectionState(me: PortalMe, online = false): ConnectionState {
     };
   if (me.status === 'disabled')
     return { label: 'Disabled', tone: 'danger', detail: 'Contact your provider.' };
+  if (me.status === 'terminated')
+    return { label: 'Terminated', tone: 'danger', detail: 'Your service has ended. Contact your provider.' };
   if (me.status === 'new')
     return { label: 'Not activated', tone: 'warning', detail: 'Recharge a plan to start your service.' };
   if (me.expired)
