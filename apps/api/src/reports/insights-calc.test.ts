@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rupees } from '@isp/db-mongo';
 import {
   ageingBucket,
   anomalies,
@@ -154,6 +155,20 @@ describe('alerts', () => {
     );
     expect(many[0]!.title).toBe('7 paid customers on a Public fixed plan without an address');
     expect(many[0]!.detail).toContain('and 2 more');
+  });
+  it('warns about payments of terminated subscribers, naming them', () => {
+    expect(buildAlerts(base({ terminatedPaid: [] })).some((x) => x.code === 'terminated_paid')).toBe(false);
+    const a = buildAlerts(
+      base({
+        terminatedPaid: Array.from({ length: 6 }, (_, i) => ({
+          customer: `Asha (C${i})`,
+          amountPaise: 11_800,
+        })),
+      }),
+    ).find((x) => x.code === 'terminated_paid')!;
+    expect(a).toMatchObject({ severity: 'warning', title: '6 terminated subscribers paid' });
+    expect(a.detail).toContain(`Asha (C0): ${rupees(11_800)}`);
+    expect(a.detail).toContain('and 1 more');
   });
   it('warns about IP pools at 90% or more, naming pool, router and usage', () => {
     expect(buildAlerts(base({ poolsFull: [] })).some((x) => x.code === 'pool_usage')).toBe(false);

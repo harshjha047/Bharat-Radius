@@ -719,13 +719,25 @@ describe('GST invoices and postpaid', () => {
       .findOne({ entityId: s._id, coa: { $exists: true } }, { sort: { _id: -1 } });
     expect(disc?.coa).toEqual({ action: 'disconnect', reason: 'suspend' });
 
-    const pay = await admin.req(
-      'POST',
-      '/api/v1/payments/cash',
-      { invoiceId: inv._id.toHexString(), amountPaise: 118 * RS },
-      key(),
-    );
-    expect(pay.status).toBe(200);
+    const cash = (rupees: number) =>
+      admin.req(
+        'POST',
+        '/api/v1/payments/cash',
+        { invoiceId: inv._id.toHexString(), amountPaise: rupees * RS },
+        key(),
+      );
+    // Cash taken while terminated is marked for the staff alert and reactivates nothing.
+    const setStatus = (status: string) =>
+      h.db.collection('subscribers').updateOne({ _id: s._id }, { $set: { status } });
+    const marked = () =>
+      h.db.collection('payments').countDocuments({ subscriberId: s._id, whileTerminated: true });
+    await setStatus('terminated');
+    expect((await cash(18)).status).toBe(200);
+    expect(await marked()).toBe(1);
+    expect((await sub(c.body.id)).status).toBe('terminated');
+    await setStatus('suspended');
+    expect((await cash(100)).status).toBe(200);
+    expect(await marked()).toBe(1);
     expect((await sub(c.body.id)).status).toBe('active');
     expect((await h.db.collection<InvoiceDoc>('invoices').findOne({ _id: inv._id }))!.status).toBe('paid');
   });
@@ -825,6 +837,15 @@ describe('payment gateways', () => {
     const s = await sub(c.body.id);
     expect(s.status).toBe('terminated');
     expect(s.expiresAt!.getTime()).toBeGreaterThan(Date.now());
+    // Staff see it in the insights, by name; the reseller view has no such alert.
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const alertOf = async (who: typeof admin) => {
+      const i = await who.req('GET', `/api/v1/reports/insights?from=${day}&to=${day}`);
+      expect(i.status, JSON.stringify(i.body)).toBe(200);
+      return i.body.alerts.find((a: { code: string }) => a.code === 'terminated_paid');
+    };
+    expect((await alertOf(admin)).detail).toContain(`${s.name} (${s.customerNo})`);
+    expect(await alertOf(l1User)).toBeUndefined();
   });
 
   it('a failed payment changes nothing', async () => {

@@ -203,7 +203,7 @@ describe('assign and release', () => {
     expect(new Set(ips).size).toBe(20);
   });
 
-  it('released on a plan of another kind, a move to another reseller, a recharge onto another kind, and delete', async () => {
+  it('released on a plan of another kind, a move to another reseller, a recharge onto another kind, terminate, and delete', async () => {
     const byPlan = await customer();
     await assign(admin, byPlan, { nasId: id.a });
     await admin.req('PATCH', `${S}/${byPlan}`, { planId: id.privPlan });
@@ -225,6 +225,17 @@ describe('assign and release', () => {
     );
     expect(rc.status, JSON.stringify(rc.body)).toBe(200);
     expect(await ipOf(byRecharge)).not.toHaveProperty('staticIp');
+
+    const byEnd = await customer();
+    const freed = (await assign(admin, byEnd, { nasId: id.a })).body.network.staticIp as string;
+    await subs().updateOne(
+      { _id: new ObjectId(byEnd) },
+      { $set: { 'network.fixedIpPending': { nasId: new ObjectId(id.a), at: new Date() } } },
+    );
+    expect((await admin.req('POST', `${S}/${byEnd}/terminate`)).status).toBe(200);
+    for (const k of ['staticIp', 'fixedPoolId', 'fixedNasId', 'fixedIpPending'])
+      expect(await ipOf(byEnd)).not.toHaveProperty(k);
+    expect((await assign(admin, await customer(), { nasId: id.a, address: freed })).status).toBe(201);
 
     const byDelete = await customer();
     const ip = (await assign(admin, byDelete, { nasId: id.a })).body.network.staticIp as string;
@@ -483,6 +494,33 @@ describe('paid online while the fixed pools are full (race path)', () => {
       to: '+919000000501',
       vars: [`${sub.customerNo} (${sub.username})`, 'Router empty'],
     });
+    // Terminated: recorded, but no address is taken or waited for.
+    const ended = await customer(id.r1);
+    await subs().updateOne(
+      { _id: new ObjectId(ended) },
+      { $set: { planId: new ObjectId(id.privPlan), status: 'terminated' } },
+    );
+    const endedSub = (await subs().findOne({ _id: new ObjectId(ended) }))!;
+    await h.client.withSession((session) =>
+      session.withTransaction(() =>
+        performRecharge(h.db, session, {
+          tenant: tenantDoc,
+          subscriber: endedSub,
+          plan: fixedPlan,
+          channel: 'online',
+          customerPricePaise: 49_900,
+          invoice: false,
+          idempotencyKey: `fx-ended-${ended}`,
+          actor: 'system',
+          fixedNasId: new ObjectId(id.a),
+          alreadyPaid: true,
+        }),
+      ),
+    );
+    const endedAfter = (await subs().findOne({ _id: new ObjectId(ended) }))!;
+    expect(endedAfter.status).toBe('terminated');
+    expect(endedAfter.network.staticIp).toBeUndefined();
+    expect(endedAfter.network.fixedIpPending).toBeUndefined();
     // Not paid yet (staff recharge, payment link): refused instead, before anything is written.
     const s2 = await customer(id.r1);
     await subs().updateOne({ _id: new ObjectId(s2) }, { $set: { planId: new ObjectId(id.privPlan) } });

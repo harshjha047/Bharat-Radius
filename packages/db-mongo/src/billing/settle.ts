@@ -179,6 +179,7 @@ async function settleOnce(
       status: 'captured',
       capturedAt: now,
       settledAt: now,
+      ...(sub.status === 'terminated' ? { whileTerminated: true as const } : {}),
       updatedAt: now,
       gateway: {
         ...p.gateway,

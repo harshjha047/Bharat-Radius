@@ -181,6 +181,7 @@ export class FinancialInsightsService {
       staff ? this.walletHealth(requireTenant(ctx)) : Promise.resolve(null),
     ]);
     const fixedIpPending = staff ? await this.fixedIpPending(ctx) : [];
+    const terminatedPaid = staff ? await this.terminatedPaid(ctx, p) : [];
     // Pool usage: an advanced-addressing alert, for the ISP's staff.
     const poolsFull =
       staff && (await advancedAddressing(this.db, ctx.tenantId))
@@ -232,6 +233,7 @@ export class FinancialInsightsService {
       topResellerShare: top && resellers.length > 1 ? { name: top.reseller, share: top.share } : null,
       wallets,
       fixedIpPending,
+      terminatedPaid,
       poolsFull,
     });
 
@@ -651,6 +653,26 @@ export class FinancialInsightsService {
     return subs.map((s) => ({
       customer: `${s.customerNo}${s.username ? ` (${s.username})` : ''}`,
       router: names.get(s.network.fixedIpPending?.nasId?.toHexString() ?? '') ?? 'unknown router',
+    }));
+  }
+
+  /** Payments of the period recorded while the subscriber was terminated, and it still is. */
+  private async terminatedPaid(ctx: AuthContext, p: Period) {
+    const s = this.scoped(ctx);
+    const paid = await s
+      .collection<PaymentDoc>('payments')
+      .find({ whileTerminated: true, status: 'captured', capturedAt: { $gte: p.start, $lt: p.end } })
+      .project<Pick<PaymentDoc, 'subscriberId' | 'amountPaise'>>({ subscriberId: 1, amountPaise: 1 })
+      .toArray();
+    if (!paid.length) return [];
+    const subs = await s
+      .collection<SubscriberDoc>('subscribers')
+      .find({ _id: { $in: paid.map((x) => x.subscriberId) }, status: 'terminated' })
+      .project<Pick<SubscriberDoc, '_id' | 'name' | 'customerNo'>>({ name: 1, customerNo: 1 })
+      .toArray();
+    return subs.map((x) => ({
+      customer: `${x.name} (${x.customerNo})`,
+      amountPaise: paid.reduce((n, y) => n + (y.subscriberId.equals(x._id) ? y.amountPaise : 0), 0),
     }));
   }
 

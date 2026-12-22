@@ -984,7 +984,12 @@ export class SubscribersService {
     }
   }
 
-  async setStatus(ctx: AuthContext, id: ObjectId, status: 'active' | 'suspended', reason?: string) {
+  async setStatus(
+    ctx: AuthContext,
+    id: ObjectId,
+    status: 'active' | 'suspended' | 'terminated',
+    reason?: string,
+  ) {
     const cur = await this.find(ctx, id);
     if (cur.status === status) return this.view(ctx, cur);
     // A new (imported) subscriber is activated by a plan: Activate alone needs one assigned first.
@@ -999,6 +1004,8 @@ export class SubscribersService {
     const unset: Record<string, ''> = {};
     if (status === 'suspended') set.suspendReason = reason ?? 'manual';
     else unset.suspendReason = '';
+    // The fixed public IP (given or still waited for) goes back to the pool; staff assign a new one on return.
+    if (status === 'terminated') Object.assign(unset, releaseFixedIp(cur), { 'network.fixedIpPending': '' });
     return this.view(ctx, await this.apply(ctx, cur, set, unset));
   }
 
@@ -1177,6 +1184,21 @@ export class SubscribersController {
   })
   activate(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.subs.setStatus(ctx, p.id, 'active');
+  }
+
+  @Post(':id/terminate')
+  @HttpCode(200)
+  @Endpoint({
+    summary:
+      'Terminate (disconnects the session, frees a fixed public IP; no login or recharge until activated)',
+    tags: ['subscribers'],
+    audit: 'subscriber.terminate',
+    permission: 'subscribers.write',
+    params: idParams,
+    response: subscriberView,
+  })
+  terminate(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.subs.setStatus(ctx, p.id, 'terminated');
   }
 
   @Delete(':id')

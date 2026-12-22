@@ -258,6 +258,22 @@ describe('staff keys (D3)', () => {
     expect(a?.actor).toMatchObject({ id: `${staffKey.id}:agent-1`, type: 'integration' });
     expect(a?.actor.name).toContain('(as R-0101)');
   });
+
+  it('terminate: own branch only, audited; activate brings the customer back', async () => {
+    const post = (s: unknown, action: string) =>
+      call(resellerKey.key, 'POST', `${base}/customers/${String(s)}/${action}`, H(R.r1));
+    expect((await post(S.r2, 'terminate')).status).toBe(404);
+    const r = await post(S.r1, 'terminate');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.status).toBe('terminated');
+    expect(
+      await h.db
+        .collection<AuditLogDoc>('audit_logs')
+        .countDocuments({ action: 'subscriber.terminate', 'entity.id': String(S.r1) }),
+    ).toBe(1);
+    await h.db.collection('subscribers').updateOne({ _id: S.r1 }, { $set: { planId: new ObjectId() } });
+    expect((await post(S.r1, 'activate')).body.status).toBe('active');
+  });
 });
 
 describe('level-1-only rights', () => {
