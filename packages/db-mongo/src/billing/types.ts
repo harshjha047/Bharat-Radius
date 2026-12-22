@@ -307,6 +307,8 @@ export interface PaymentDoc {
   walletTxnId?: ObjectId;
   capturedAt?: Date;
   settledAt?: Date;
+  /** The subscriber was terminated when this was recorded: shown to staff (insights), who refund or activate. */
+  whileTerminated?: true;
   createdAt: Date;
   updatedAt: Date;
   createdBy: string;

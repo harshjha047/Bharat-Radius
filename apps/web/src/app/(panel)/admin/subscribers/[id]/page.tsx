@@ -2,6 +2,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
+  CircleOff,
   Eye,
   Fingerprint,
   KeyRound,
@@ -66,7 +67,7 @@ const UsageChart = dynamic(() => import('@/components/usage-chart'), {
   loading: () => <Skeleton className="h-64 w-full" />,
 });
 
-type Action = 'kick' | 'suspend' | 'activate' | 'delete' | 'reveal' | 'portal' | null;
+type Action = 'kick' | 'suspend' | 'activate' | 'terminate' | 'delete' | 'reveal' | 'portal' | null;
 
 export default function SubscriberPage() {
   const { id } = useParams<{ id: string }>();
@@ -273,6 +274,10 @@ function Actions({ s }: { s: Subscriber }) {
     mutationFn: () => unwrap(api.POST('/api/v1/subscribers/{id}/activate', path)),
     onSuccess: (n) => done('Activated.')(n),
   });
+  const terminate = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/subscribers/{id}/terminate', path)),
+    onSuccess: (n) => done('Terminated and disconnected.')(n),
+  });
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE('/api/v1/subscribers/{id}', path)),
     onSuccess: () => {
@@ -395,6 +400,14 @@ function Actions({ s }: { s: Subscriber }) {
                 <Link2 /> Send payment link
               </MenuItem>
             ) : null}
+            {write && s.status !== 'terminated' ? (
+              <>
+                <MenuSeparator />
+                <MenuItem destructive onSelect={() => setOpen('terminate')}>
+                  <CircleOff /> Terminate
+                </MenuItem>
+              </>
+            ) : null}
             {del ? (
               <>
                 <MenuSeparator />
@@ -453,6 +466,16 @@ function Actions({ s }: { s: Subscriber }) {
         confirmLabel="Activate"
         loading={activate.isPending}
         onConfirm={() => activate.mutate()}
+      />
+      <ConfirmDialog
+        open={open === 'terminate'}
+        onOpenChange={(o) => setOpen(o ? 'terminate' : null)}
+        title="Terminate this subscriber?"
+        description="They are disconnected now and cannot log in or recharge until you activate them. A fixed public IP is released; assign a new one if they come back."
+        confirmLabel="Terminate"
+        destructive
+        loading={terminate.isPending}
+        onConfirm={() => terminate.mutate()}
       />
       <ConfirmDialog
         open={open === 'delete'}

@@ -169,6 +169,9 @@ export class PaymentsService {
     const actor = ctx.userId.toHexString();
     const p = await this.outbox.tx(async (session) => {
       const now = new Date();
+      const terminated = await this.db
+        .collection<SubscriberDoc>('subscribers')
+        .findOne({ _id: inv.subscriberId, status: 'terminated' }, { session, projection: { _id: 1 } });
       const doc: PaymentDoc = {
         _id: new ObjectId(),
         tenantId,
@@ -183,6 +186,7 @@ export class PaymentsService {
         ...(b.receiptNo ? { receiptNo: b.receiptNo } : {}),
         ...(b.note ? { note: b.note } : {}),
         invoiceId: inv._id,
+        ...(terminated ? { whileTerminated: true as const } : {}),
         capturedAt: now,
         settledAt: now,
         createdAt: now,

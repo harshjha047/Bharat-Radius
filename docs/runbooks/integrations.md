@@ -151,7 +151,7 @@ is the boundary, so keep it on the app server, rotate it if exposed.
 | `POST customers` | `subscribers.write` | `POST /subscribers` |
 | `GET customers/:id` | `subscribers.read` | `GET /subscribers/:id` |
 | `PATCH customers/:id` | `subscribers.write` | `PATCH /subscribers/:id` |
-| `POST customers/:id/suspend`, `…/activate` | `subscribers.write` | `POST /subscribers/:id/suspend`, `…/activate` |
+| `POST customers/:id/suspend`, `…/activate`, `…/terminate` | `subscribers.write` | `POST /subscribers/:id/suspend`, `…/activate`, `…/terminate` |
 | `DELETE customers/:id` | `subscribers.delete` (level 1) | `DELETE /subscribers/:id` |
 | `POST customers/:id/kick` | `subscribers.kick` | `POST /subscribers/:id/kick` |
 | `POST customers/:id/mac-reset` | `subscribers.write` | `POST /subscribers/:id/mac-reset` |

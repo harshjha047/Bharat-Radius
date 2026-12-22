@@ -142,6 +142,8 @@ export interface AlertInput {
   wallets: { low: number; frozen: number } | null;
   /** Paid online for a Public fixed plan but no address yet (staff only): customer label and router. */
   fixedIpPending?: { customer: string; router: string }[];
+  /** Paid while terminated (staff only): subscriber label and what they paid in the period. */
+  terminatedPaid?: { customer: string; amountPaise: number }[];
   /** IP pools at 90% or more (advanced addressing, staff only). */
   poolsFull?: { pool: string; router: string; used: number; total: number }[];
 }
@@ -312,6 +314,16 @@ export function buildAlerts(a: AlertInput): Alert[] {
       severity: 'critical',
       title: `${waiting.length} paid customer${waiting.length > 1 ? 's' : ''} on a Public fixed plan without an address`,
       detail: `${shown.join('; ')}${waiting.length > 5 ? `; and ${waiting.length - 5} more` : ''}. They cannot log in until an address is assigned from the customer's Fixed IP card.`,
+    });
+  }
+  const ended = a.terminatedPaid ?? [];
+  if (ended.length) {
+    const shown = ended.slice(0, 5).map((e) => `${e.customer}: ${rupees(e.amountPaise)}`);
+    out.push({
+      code: 'terminated_paid',
+      severity: 'warning',
+      title: `${ended.length} terminated subscriber${ended.length > 1 ? 's' : ''} paid`,
+      detail: `${shown.join('; ')}${ended.length > 5 ? `; and ${ended.length - 5} more` : ''}. They still cannot log in: activate them or refund the payment.`,
     });
   }
   return out.sort((x, y) => order[x.severity] - order[y.severity]);

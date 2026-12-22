@@ -179,6 +179,21 @@ describe('subscribers', () => {
     expect(await lastCoa(id)).toEqual({ action: 'disconnect', reason: 'kick' });
   });
 
+  it('terminate disconnects and is audited; again changes nothing; activate brings the customer back', async () => {
+    const terminate = () => admin.req('POST', `/api/v1/subscribers/${id}/terminate`);
+    const t = await terminate();
+    expect(t.status, JSON.stringify(t.body)).toBe(200);
+    expect(t.body).toMatchObject({ status: 'terminated', radiusState: 'blocked' });
+    expect(await lastCoa(id)).toEqual({ action: 'disconnect', reason: 'suspend' });
+    expect(
+      await h.db.collection('audit_logs').countDocuments({ action: 'subscriber.terminate', 'entity.id': id }),
+    ).toBe(1);
+    const queued = (await outbox(id)).length;
+    expect((await terminate()).body.status).toBe('terminated');
+    expect((await outbox(id)).length).toBe(queued);
+    expect((await admin.req('POST', `/api/v1/subscribers/${id}/activate`)).body.status).toBe('active');
+  });
+
   it('a plan speed change queues a CoA for everyone on the plan; a rename does not', async () => {
     await admin.req('PATCH', `/api/v1/plans/${planB}`, { name: 'B renamed' });
     expect((await outbox(planB)).at(-1)?.coa).toBeUndefined();

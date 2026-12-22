@@ -216,6 +216,21 @@ export class ResellerApiController {
     return this.subs.setStatus(ctx, p.id, 'active');
   }
 
+  @Post('customers/:id/terminate')
+  @HttpCode(200)
+  @Endpoint({
+    ...write,
+    summary: 'Terminate a customer (panel POST /subscribers/:id/terminate)',
+    tags,
+    audit: 'subscriber.terminate',
+    permission: 'subscribers.write',
+    params: idParams,
+    response: subscriberView,
+  })
+  terminate(@Ctx() ctx: AuthContext, @Param() p: Id) {
+    return this.subs.setStatus(ctx, p.id, 'terminated');
+  }
+
   @Delete('customers/:id')
   @Endpoint({
     ...write,

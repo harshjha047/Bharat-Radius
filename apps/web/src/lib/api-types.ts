@@ -7302,6 +7302,114 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/subscribers/{id}/terminate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Terminate (disconnects the session, frees a fixed public IP; no login or recharge until activated) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              warnings?: string[];
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/subscribers/{id}/mac-reset': {
     parameters: {
       query?: never;
@@ -8685,6 +8793,114 @@ export interface paths {
     get?: never;
     put?: never;
     /** Lift a suspension (panel POST /subscribers/:id/activate) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              warnings?: string[];
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/customers/{id}/terminate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Terminate a customer (panel POST /subscribers/:id/terminate) */
     post: {
       parameters: {
         query?: never;

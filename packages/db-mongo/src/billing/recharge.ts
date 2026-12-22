@@ -189,7 +189,8 @@ export async function performRecharge(
   }
   // Fixed public IP first: refused here, before any wallet debit or invoice.
   let fixed: Record<string, unknown> = {};
-  if (r.plan.addressType === 'public_fixed' && !s.network.fixedPoolId) {
+  // Not for a terminated account (paid online before): it cannot log in and must not hold an address.
+  if (r.plan.addressType === 'public_fixed' && !s.network.fixedPoolId && s.status !== 'terminated') {
     const c = r.fixedNasId ? await firstFreeFixedIp(db, s.tenantId, r.fixedNasId, session) : null;
     if (c) fixed = fixedIpFields(c.ip, c.pool);
     else if (r.alreadyPaid) {
