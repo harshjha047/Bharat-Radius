@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ObjectId } from 'mongodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   Client,
@@ -100,5 +101,49 @@ describe('cli tenant-feature', () => {
     expect(audit.map((a) => a.after)).toEqual([{ advancedAddressing: true }, { advancedAddressing: false }]);
     expect(() => run(['--tenant', 'clitest', '--advanced-addressing', 'yes'])).toThrow(/on or off/);
     expect(() => run(['--tenant', 'nobody', '--advanced-addressing', 'on'])).toThrow(/no tenant/);
+  });
+});
+
+describe('cli wallet-report', () => {
+  it('lists wallets below zero or with a credit limit, not normal ones, and changes nothing', async () => {
+    const tenantId = await seedTenant(h.db, 'walletisp', 'wallets.example.test');
+    // Only the fields the report reads; the collection validators ask for much more.
+    const partial = { bypassDocumentValidation: true };
+    const wallet = async (code: string, balancePaise: number, creditLimitPaise: number, frozen = false) => {
+      const ownerId = new ObjectId();
+      await h.db.collection('resellers').insertOne({ _id: ownerId, tenantId, code }, partial);
+      await h.db
+        .collection('wallets')
+        .insertOne(
+          { tenantId, ownerType: 'reseller', ownerId, balancePaise, creditLimitPaise, frozen },
+          partial,
+        );
+    };
+    await wallet('NEG', -500, 0, true);
+    await wallet('CREDIT', 2000, 10000);
+    await wallet('NORMAL', 1000, 0);
+    await wallet('ZERO', 0, 0);
+
+    const snapshot = async () => {
+      const names = (await h.db.listCollections().toArray()).map((c) => c.name).sort();
+      return Promise.all(
+        names.map(async (n) => [n, await h.db.collection(n).find().sort({ _id: 1 }).toArray()]),
+      );
+    };
+    const run = (args: string[]) =>
+      execFileSync(process.execPath, [CLI, 'wallet-report', ...args], {
+        env: { ...process.env, MONGO_URL: h.config.MONGO_URL },
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+    const before = await snapshot();
+    const rows = (out: string) => out.trim().split('\n').slice(1);
+    const expected = ['walletisp\tCREDIT\t2000\t10000\tno', 'walletisp\tNEG\t-500\t0\tyes'];
+    expect(rows(run(['--tenant', 'walletisp']))).toEqual(expected);
+    expect(rows(run([]))).toEqual(expect.arrayContaining(expected));
+    expect(run([])).not.toMatch(/NORMAL|ZERO/);
+    expect(() => run(['--tenant', 'nobody'])).toThrow(/no tenant/);
+    expect(() => run(['walletisp'])).toThrow(/unexpected argument/);
+    expect(await snapshot()).toEqual(before);
   });
 });

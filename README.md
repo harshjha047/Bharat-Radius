@@ -32,6 +32,9 @@ sudo INSTANCE=staging radius/tests/e2e.sh
 sudo INSTANCE=staging USERS=20000 PARALLEL=200 TARGET=2000 radius/tests/load.sh
 ```
 
+Server commands (`migrate`, `create-tenant`, reports and more): `node apps/api/dist/cli.js` with `MONGO_URL` set
+lists them. `wallet-report [--tenant <slug>]` lists wallets below zero or with a credit limit and changes nothing.
+
 ## Rules
 
 - No secrets or customer files in git. `git config core.hooksPath .githooks` (done by `pnpm install`) runs gitleaks before each commit; CI fails on any finding.

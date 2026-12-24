@@ -16,6 +16,8 @@ import {
   type RoleDoc,
   type TenantDoc,
   type UserDoc,
+  type ResellerDoc,
+  type WalletDoc,
 } from '@isp/db-mongo';
 import { FieldCrypto } from '@isp/shared';
 import { PLATFORM_SLUG } from './auth/auth.service.js';
@@ -64,6 +66,9 @@ const USAGE = `usage: node dist/cli.js <command> [options]   (MONGO_URL from the
                  platform owner only: plan address types, router default pools, fixed IPs, static-IP report (audited)
   static-ips     --tenant <slug>
                  read-only report: hand-typed static IPs inside one of the ISP's IP pools (pool, router), tab-separated
+  wallet-report  [--tenant <slug>]
+                 read-only report: wallets below zero or with a credit limit (ISP, company code, balance and
+                 credit limit in paise, frozen), tab-separated; MASTER is the ISP's own wallet
   run-job        <postpaid-invoice|postpaid-overdue|reconcile-wallets> [--at <ISO date>]
                  run a billing job now (all ISPs); --at pretends it is that time (staging tests)
   import-legacy  --tenant <slug> [--sites 2,5] [--apply]
@@ -321,6 +326,42 @@ async function main() {
       console.error(
         `${rows.length} static IP${rows.length === 1 ? '' : 's'} inside a pool (read-only report)`,
       );
+      return;
+    }
+
+    if (cmd === 'wallet-report') {
+      // A slug typed without --tenant must not report every ISP.
+      if (positionals.length) throw new Error(`unexpected argument: ${positionals.join(' ')}`);
+      const tenants = await db
+        .collection<TenantDoc>('tenants')
+        .find(v.tenant !== undefined ? { slug: v.tenant.toLowerCase() } : {}, { projection: { slug: 1 } })
+        .toArray();
+      if (v.tenant !== undefined && !tenants.length) throw new Error(`no tenant "${v.tenant}"`);
+      const wallets = await db
+        .collection<WalletDoc>('wallets')
+        .find({
+          tenantId: { $in: tenants.map((t) => t._id) },
+          $or: [{ balancePaise: { $lt: 0 } }, { creditLimitPaise: { $gt: 0 } }],
+        })
+        .toArray();
+      const owners = await db
+        .collection<ResellerDoc>('resellers')
+        .find({ _id: { $in: wallets.map((w) => w.ownerId) } }, { projection: { code: 1 } })
+        .toArray();
+      const slugs = new Map(tenants.map((t) => [t._id.toHexString(), t.slug]));
+      const codes = new Map(owners.map((r) => [r._id.toHexString(), r.code]));
+      console.log(['isp', 'company_code', 'balance_paise', 'credit_limit_paise', 'frozen'].join('\t'));
+      const rows = wallets.map((w) =>
+        [
+          slugs.get(w.tenantId.toHexString()),
+          w.ownerType === 'tenant' ? 'MASTER' : (codes.get(w.ownerId.toHexString()) ?? '?'),
+          w.balancePaise,
+          w.creditLimitPaise,
+          w.frozen ? 'yes' : 'no',
+        ].join('\t'),
+      );
+      for (const r of rows.sort()) console.log(r);
+      console.error(`${rows.length} wallet${rows.length === 1 ? '' : 's'} (read-only report)`);
       return;
     }
 
