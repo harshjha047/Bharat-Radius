@@ -97,7 +97,7 @@ export async function createResellerWallet(
 export interface Movement {
   tenantId: ObjectId;
   walletId: ObjectId;
-  /** Signed: + credit, − debit. Never 0. */
+  /** Signed: + credit, − debit. 0 only for the RECHARGE / REFUND entry of a ₹0 sale. */
   deltaPaise: number;
   type: WalletTxnType;
   referenceId: ObjectId;
@@ -115,19 +115,20 @@ export interface Movement {
  * with before/after balances. Throws `Insufficient Wallet Balance` with nothing changed.
  */
 export async function move(db: Db, session: ClientSession, m: Movement): Promise<WalletTxnDoc> {
-  if (!Number.isSafeInteger(m.deltaPaise) || m.deltaPaise === 0) {
+  const zeroSale = m.deltaPaise === 0 && (m.type === 'RECHARGE' || m.type === 'REFUND');
+  if (!Number.isSafeInteger(m.deltaPaise) || (m.deltaPaise === 0 && !zeroSale)) {
     throw new MoneyError(400, 'VALIDATION_FAILED', 'Amount must be a whole number of paise above zero');
   }
-  const debit = m.deltaPaise < 0;
+  const debit = m.deltaPaise < 0 || (zeroSale && m.type === 'RECHARGE');
   const amount = Math.abs(m.deltaPaise);
   const total = TOTAL_FOR[m.type][debit ? 'debit' : 'credit'];
+  // A ₹0 entry moves no money, so a frozen, inactive or overdrawn wallet does not block it.
   const filter: Record<string, unknown> = {
     _id: m.walletId,
     tenantId: m.tenantId,
-    isActive: true,
-    frozen: false,
+    ...(zeroSale ? {} : { isActive: true, frozen: false }),
   };
-  if (debit && m.checkBalance !== false) {
+  if (debit && !zeroSale && m.checkBalance !== false) {
     filter.$expr = { $gte: [{ $add: ['$balancePaise', '$creditLimitPaise'] }, amount] };
   }
   const now = new Date();

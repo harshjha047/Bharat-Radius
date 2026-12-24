@@ -481,7 +481,7 @@ export class BulkRenewService {
     self: ObjectId | null,
   ): Promise<RechargeDoc> {
     let paymentId: ObjectId | undefined;
-    if (b.payment === 'cash') {
+    if (b.payment === 'cash' && e.cp !== 0) {
       paymentId = new ObjectId();
       const now = new Date();
       const p: PaymentDoc = {

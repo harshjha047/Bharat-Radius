@@ -199,6 +199,11 @@ const signed = (t: Pick<WalletTxnDoc, 'direction' | 'amountPaise'>) =>
 /** True when the entries form one unbroken before → after chain from 0 to `balance`. */
 function chainOk(txns: WalletTxnDoc[], balance: number): boolean {
   if (txns.some((t) => t.balanceAfterPaise - t.balanceBeforePaise !== signed(t))) return false;
+  // ₹0 entries do not move the chain (and would derail the walk below): each only has to sit on a balance in it.
+  const moves = txns.filter((t) => signed(t) !== 0);
+  const balances = new Set([0, ...moves.map((t) => t.balanceAfterPaise)]);
+  if (txns.some((t) => signed(t) === 0 && !balances.has(t.balanceBeforePaise))) return false;
+  txns = moves;
   let cur = 0;
   let ordered = true;
   for (const t of txns) {
@@ -224,7 +229,7 @@ function chainOk(txns: WalletTxnDoc[], balance: number): boolean {
 /**
  * Nightly reconciliation (TRD §6.5): every wallet balance equals the sum of its ledger and the entries chain;
  * every transfer has one debit and one equal credit (credit only when sent by an unlimited L1); every wallet
- * recharge has its RECHARGE entry (and REFUND when reversed), none when paid by an unlimited L1. A failing wallet is frozen and counted for the alert.
+ * recharge has its RECHARGE entry (and REFUND when reversed), ₹0 included; none when paid by an unlimited L1. A failing wallet is frozen and counted for the alert.
  */
 export async function reconcileWallets(db: Db) {
   const problems = new Map<string, string>();
@@ -257,12 +262,22 @@ export async function reconcileWallets(db: Db) {
     const legs = await walletTxns(db).find({ referenceId: r._id }).toArray();
     const rc = legs.filter((l) => l.type === 'RECHARGE');
     const rf = legs.filter((l) => l.type === 'REFUND');
-    const ok = r.unlimited
+    // Older ₹0 recharges were recorded without a ledger entry.
+    const noEntry = r.unlimited || (r.amountPaise === 0 && !r.walletTxnId);
+    const ok = noEntry
       ? rc.length === 0 && rf.length === 0
       : rc.length === 1 &&
         rc[0]!.amountPaise === r.amountPaise &&
         (r.status === 'REVERSED' ? rf.length === 1 && rf[0]!.amountPaise === r.amountPaise : rf.length === 0);
-    if (!ok) flag(r.walletId!.toHexString(), `recharge ${r._id.toHexString()} entries do not match`);
+    // A ₹0 entry on the wrong wallet or side changes no balance, so only this comparison can see it.
+    const misplaced = [...rc, ...rf].filter(
+      (l) => !l.walletId.equals(r.walletId!) || l.direction !== (l.type === 'RECHARGE' ? 'debit' : 'credit'),
+    );
+    if (!ok || misplaced.length) {
+      const why = `recharge ${r._id.toHexString()} entries do not match`;
+      flag(r.walletId!.toHexString(), why);
+      for (const l of misplaced) flag(l.walletId.toHexString(), why);
+    }
   }
   const now = new Date();
   for (const [id, why] of problems) {

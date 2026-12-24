@@ -219,12 +219,12 @@ export async function performRecharge(
   const unlimited = !!r.wallet && isUnlimited(r.wallet.doc);
   // Unlimited (L1) wallet: no debit, only its recharged total moves.
   if (unlimited) await addToTotals(db, session, r.wallet!.doc._id, 'rechargedPaise', walletTotal);
-  // Zero for a reseller's own plan: the recharge is still recorded against the wallet, with no ledger entry.
-  else if (r.wallet && walletTotal > 0) {
+  // A ₹0 cost (a reseller's own plan, a ₹0 rate) gets its ledger entry too.
+  else if (r.wallet) {
     const txn = await move(db, session, {
       tenantId: s.tenantId,
       walletId: r.wallet.doc._id,
-      deltaPaise: -walletTotal,
+      deltaPaise: 0 - walletTotal,
       type: 'RECHARGE',
       referenceId: id,
       description: `Recharge ${s.username ?? s.customerNo} · ${r.plan.name}${qty > 1 ? ` × ${qty}` : ''}`,
@@ -374,7 +374,8 @@ export async function reverseRecharge(
   if (rc.unlimited && rc.walletId)
     await addToTotals(db, session, rc.walletId, 'refundedPaise', rc.amountPaise);
   const refund =
-    !rc.unlimited && rc.walletId && rc.amountPaise > 0
+    // Older ₹0 recharges have no RECHARGE entry, so they get no REFUND entry either.
+    !rc.unlimited && rc.walletId && (rc.amountPaise > 0 || rc.walletTxnId)
       ? await move(db, session, {
           tenantId: rc.tenantId,
           walletId: rc.walletId,

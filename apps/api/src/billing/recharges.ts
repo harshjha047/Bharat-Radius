@@ -365,7 +365,8 @@ export class RechargesService {
         }
         const cp = await customerPrice(this.db, sub.resellerId, plan, session);
         let paymentId: ObjectId | undefined;
-        if (b.payment === 'cash') {
+        // A ₹0 price collects no cash, so there is no payment to record. A price that only rounds to ₹0 is not free.
+        if (b.payment === 'cash' && (b.override?.customerTotalPaise ?? cp) !== 0) {
           paymentId = new ObjectId();
           const now = new Date();
           const p: PaymentDoc = {

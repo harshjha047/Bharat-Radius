@@ -266,6 +266,8 @@ export class PaymentsService {
       purposeText = `Invoice ${inv.number}`;
       purpose = { type: 'invoice', invoiceId: inv._id };
     }
+    if (amount <= 0)
+      throw new AppError(400, 'VALIDATION_FAILED', 'The price is ₹0, so there is nothing to pay online');
     const gw = gatewayFor(tenant, b.gateway, this.crypto);
     const now = new Date();
     const id = new ObjectId();

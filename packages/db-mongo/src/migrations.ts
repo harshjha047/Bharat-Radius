@@ -1727,6 +1727,20 @@ const subscriberTerminated: Migration = {
   up: (db) => addSubscriberStatuses(db, ['terminated']),
 };
 
+/** A ₹0 sale has a ₹0 ledger entry. Validator only. */
+const zeroLedgerEntry: Migration = {
+  id: '040_zero_ledger_entry',
+  async up(db) {
+    const [info] = await db.listCollections({ name: 'wallet_txns' }).toArray();
+    const schema = structuredClone(
+      (info as unknown as { options: { validator: { $jsonSchema: Record<string, unknown> } } }).options
+        .validator.$jsonSchema,
+    ) as { properties: Record<string, unknown> };
+    schema.properties.amountPaise = { ...money, minimum: 0 };
+    await ensureCollection(db, 'wallet_txns', schema);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1767,4 +1781,5 @@ export const MIGRATIONS: readonly Migration[] = [
   fixedPublicIps,
   tenantFeatures,
   subscriberTerminated,
+  zeroLedgerEntry,
 ];
