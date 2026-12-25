@@ -825,6 +825,90 @@ describe('outbox → RADIUS', () => {
       expect(await open(name)).toEqual(['x1']);
       expect(await disconnected()).toEqual([]);
     });
+
+    /** Two dialers on one MAC: each new session cuts the other, which reports its own Stop, until the limit of 3. */
+    const dialTwice = async (name: string) => {
+      await acct('start', name, 's0', MAC);
+      for (const i of [1, 2, 3]) {
+        expect(await login(name, MAC)).toBe(true);
+        await acct('start', name, `s${i}`, MAC);
+        expect(await open(name)).toEqual([`s${i}`]);
+        expect(await disconnected()).toEqual([`s${i - 1}`]);
+        await acct('stop', name, `s${i - 1}`, MAC, { cause: 'NAS-Request' });
+      }
+    };
+    const later = (name: string, hours: number) =>
+      admin.query(
+        `UPDATE session_replacements SET replaced_at = replaced_at - make_interval(hours => $2) WHERE username = $1`,
+        [name, hours],
+      );
+
+    it('two dialers on one MAC: after 3 replacements the next login is refused and the live session stays', async () => {
+      const { name } = await user(1);
+      await dialTwice(name);
+      expect(await login(name, MAC)).toBe(false);
+      expect(await login(name, 'aabb.cc00.1122')).toBe(false);
+      expect(await open(name)).toEqual(['s3']);
+      expect(await disconnected()).toEqual([]);
+      // Refused only while the old session is live.
+      await acct('stop', name, 's3', MAC, { cause: 'User-Request' });
+      expect(await login(name, MAC)).toBe(true);
+    });
+
+    it('24 hours after its replacements a device may replace its session again', async () => {
+      const { name } = await user(1);
+      await dialTwice(name);
+      await later(name, 23);
+      expect(await login(name, MAC)).toBe(false);
+      await later(name, 1);
+      expect(await login(name, MAC)).toBe(true);
+      await acct('start', name, 's4', MAC);
+      expect(await open(name)).toEqual(['s4']);
+      expect(await disconnected()).toEqual(['s3']);
+    });
+
+    it("the limit is per account and device: another device's reconnect is not counted", async () => {
+      const { name } = await user(2);
+      await acct('start', name, 'b1', 'AA:BB:CC:00:11:33', { at: -60 });
+      await acct('start', name, 's0', MAC);
+      for (const i of [1, 2, 3]) await acct('start', name, `s${i}`, MAC);
+      await disconnected();
+      expect(await login(name, MAC)).toBe(false);
+      expect(await login(name, 'AA:BB:CC:00:11:33')).toBe(true);
+      await acct('start', name, 'b2', 'AA:BB:CC:00:11:33');
+      expect(await open(name)).toEqual(['b2', 's3']);
+      expect(await disconnected()).toEqual(['b1']);
+    });
+
+    it('after 3 replacements an account that allows 2 logins keeps both, also after an outage closed them as stale', async () => {
+      const { name } = await user(2);
+      await dialTwice(name);
+      expect(await login(name, MAC)).toBe(true);
+      await acct('start', name, 's4', MAC);
+      expect(await open(name)).toEqual(['s3', 's4']);
+      expect(await login(name, MAC)).toBe(false);
+      await admin.query(
+        `UPDATE radacct SET acctupdatetime = now() - interval '20 minutes' WHERE username = $1 AND acctstoptime IS NULL`,
+        [name],
+      );
+      await admin.query('SELECT radius_close_stale_sessions()');
+      for (const sid of ['s4', 's3']) await acct('interim-update', name, sid, MAC);
+      expect(await open(name)).toEqual(['s3', 's4']);
+      expect(await disconnected()).toEqual([]);
+    });
+
+    it('cutting a stale session that is still alive counts as a replacement, once', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'old', MAC, { at: -1200 });
+      await admin.query('SELECT radius_close_stale_sessions()');
+      await acct('start', name, 'new', MAC);
+      for (const secs of [1200, 1201]) await acct('interim-update', name, 'old', MAC, { secs });
+      const n = await admin.query('SELECT count(*)::int AS n FROM session_replacements WHERE username = $1', [
+        name,
+      ]);
+      expect(n.rows).toEqual([{ n: 1 }]);
+      expect(await disconnected()).toEqual(['old']);
+    });
   });
 
   it('setup check: a test CoA reaches the router from the worker; result on the router (ack/nak = reachable)', async () => {

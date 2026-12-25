@@ -46,6 +46,16 @@ RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
               THEN lower(regexp_replace(p_id, '[^0-9A-Fa-f]', '', 'g')) END;
 $$;
 
+-- A device may replace its own old session 3 times in any 24 hours. After that the old session counts like any other,
+-- so a router that dials the same account twice keeps one connection instead of cutting its own again and again.
+CREATE OR REPLACE FUNCTION radius_may_replace(p_tenant integer, p_user text, p_mac text)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  RETURN (SELECT count(*) < 3 FROM session_replacements r
+           WHERE r.tenant_id = p_tenant AND r.username = p_user AND r.device = radius_mac(p_mac)
+             AND r.replaced_at > now() - interval '24 hours');
+END $$;
+
 -- p_service / p_proto: Service-Type and Framed-Protocol of the request (MikroTik: Hotspot = Login-User; PPPoE =
 -- Framed-User + PPP). Defaults keep the old 3-argument call working while FreeRADIUS reloads its queries.
 BEGIN;
@@ -61,7 +71,8 @@ DECLARE
   s record;
   v_reason text;
   v_mac text := upper(replace(nullif(btrim(p_mac), ''), '-', ':'));
-  v_device text := radius_mac(p_mac);
+  v_live integer; -- open sessions of the account
+  v_own integer;  -- of those, from this same device
   v_static text := radius_static_user(p_nas, p_user);
 BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.status AS sstatus, sub.mac_lock, sub.password_enc, sub.conn_type,
@@ -110,14 +121,20 @@ BEGIN
   -- Not for static IP: one MAC is one device, and a DHCP lease renewal re-asks while its session is still open.
   -- Nor this device's own old session (power cut, no Stop): radius_acct replaces it when the new one starts.
   -- Not on a standby: its radacct stops at the primary's failure, so a user re-dialling would match their own old session.
-  IF v_reason IS NULL AND s.conn_type <> 'static' AND NOT pg_is_in_recovery() AND (
-       SELECT count(*)
-         FROM radacct a
-        WHERE a.tenant_id = s.tid AND a.username = s.uname AND a.acctstoptime IS NULL
-          AND a.acctupdatetime > now() - make_interval(secs => 3 * s.interim)
-          AND (v_device IS NULL OR radius_mac(a.callingstationid) IS DISTINCT FROM v_device)
-     ) >= s.sim THEN
-    v_reason := 'You are already logged in - access denied';
+  IF v_reason IS NULL AND s.conn_type <> 'static' AND NOT pg_is_in_recovery() THEN
+    SELECT count(*), count(*) FILTER (WHERE radius_mac(a.callingstationid) = radius_mac(p_mac))
+      INTO v_live, v_own
+      FROM radacct a
+     WHERE a.tenant_id = s.tid AND a.username = s.uname AND a.acctstoptime IS NULL
+       AND a.acctupdatetime > now() - make_interval(secs => 3 * s.interim);
+    IF v_live >= s.sim AND v_own > 0 THEN
+      IF radius_may_replace(s.tid, s.uname, p_mac) THEN
+        v_live := v_live - v_own;
+      END IF;
+    END IF;
+    IF v_live >= s.sim THEN
+      v_reason := 'You are already logged in - access denied';
+    END IF;
   END IF;
 
   id := s.sid; username := s.uname; op := ':=';
@@ -315,11 +332,13 @@ BEGIN
   RETURN 1;
 END $$;
 
--- True when a newer open session of the same account and device took this one's place (never for static IP).
+-- True when a newer open session of the same account and device took this one's place (never for static IP). A session
+-- not counted as replaced yet (closed as stale or by a restart message) needs the device's limit to allow it.
 CREATE OR REPLACE FUNCTION radius_replaced(p_old radacct)
 RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 BEGIN
-  RETURN EXISTS (
+  RETURN (p_old.acctterminatecause = 'Session-Replaced'
+          OR radius_may_replace(p_old.tenant_id, p_old.username, p_old.callingstationid)) AND EXISTS (
     SELECT 1
       FROM radacct b
       JOIN subscribers s ON s.tenant_id = b.tenant_id AND s.username = b.username AND s.conn_type <> 'static'
@@ -409,13 +428,22 @@ BEGIN
     IF v_rows = 0 THEN
       -- Replaced, yet still alive on its router: ask again. Same start time only: after a reboot the router can give
       -- the same session ID to the customer's new session, which must not be cut.
-      INSERT INTO sessions_to_disconnect
-      SELECT a.radacctid FROM radacct a
-       WHERE a.acctuniqueid = p_uid
-         AND a.acctterminatecause IN ('Stale-Session', 'Session-Replaced', 'NAS-Reboot')
-         AND abs(extract(epoch FROM v_ts - make_interval(secs => v_sess) - a.acctstarttime)) <= 60
-         AND radius_replaced(a)
-      ON CONFLICT DO NOTHING;
+      WITH old AS (
+        SELECT a.radacctid, a.tenant_id, a.username, radius_mac(a.callingstationid) AS device,
+               a.acctterminatecause <> 'Session-Replaced' AS uncounted
+          FROM radacct a
+         WHERE a.acctuniqueid = p_uid
+           AND a.acctterminatecause IN ('Stale-Session', 'Session-Replaced', 'NAS-Reboot')
+           AND abs(extract(epoch FROM v_ts - make_interval(secs => v_sess) - a.acctstarttime)) <= 60
+           AND radius_replaced(a)
+      ), counted AS (
+        INSERT INTO session_replacements (tenant_id, username, device)
+        SELECT tenant_id, username, device FROM old WHERE uncounted
+      ), marked AS (
+        UPDATE radacct a SET acctterminatecause = 'Session-Replaced'
+          FROM old WHERE a.acctuniqueid = p_uid AND a.radacctid = old.radacctid AND old.uncounted
+      )
+      INSERT INTO sessions_to_disconnect SELECT radacctid FROM old ON CONFLICT DO NOTHING;
     END IF;
     IF v_rows > 0 OR EXISTS (SELECT 1 FROM radacct WHERE acctuniqueid = p_uid) THEN
       RETURN 1;
@@ -476,7 +504,11 @@ BEGIN
          AND radius_mac(a.callingstationid) = radius_mac(p_calling)
          AND (a.acctstarttime <= v_ts - make_interval(secs => v_sess)
               OR (p_type = 'start' AND coalesce(nullif(p_delay, '')::integer, 0) = 0))
-      RETURNING a.radacctid)
+         AND radius_may_replace(a.tenant_id, a.username, a.callingstationid)
+      RETURNING a.radacctid, a.tenant_id, a.username, radius_mac(a.callingstationid) AS device
+    ), counted AS (
+      INSERT INTO session_replacements (tenant_id, username, device) SELECT tenant_id, username, device FROM old
+    )
     INSERT INTO sessions_to_disconnect SELECT radacctid FROM old ON CONFLICT DO NOTHING;
   END IF;
   RETURN 1;

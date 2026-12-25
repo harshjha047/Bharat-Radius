@@ -54,6 +54,7 @@ cleanup() {
   q <<'SQL' >/dev/null
 DELETE FROM sessions_to_disconnect WHERE radacctid IN
   (SELECT radacctid FROM radacct WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%'));
+DELETE FROM session_replacements WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%');
 DELETE FROM radacct WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%');
 DELETE FROM radpostauth WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%');
 DELETE FROM tenants WHERE slug LIKE 'e2e-%';
@@ -303,6 +304,14 @@ check "  the router is asked to disconnect all 100 old sessions" \
   eq "$(q -c "SELECT count(*) FROM sessions_to_disconnect d JOIN radacct a USING (radacctid) WHERE a.tenant_id=$TA AND a.acctsessionid LIKE 'pc-old-%'")" "100"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc1,User-Password=Pa55-x,Calling-Station-Id=AA:BB:CC:00:02:01')"
 check "  another device is still rejected after the reconnect" has "$r" "Received Access-Reject"
+mac1='Calling-Station-Id=AA:BB:CC:00:01:01'
+for i in 2 3; do acct "$NAS_A" "$SECRET_A" "Acct-Status-Type=Start,User-Name=e2e-pc1,Acct-Session-Id=pc-again-$i,NAS-IP-Address=127.0.0.1,$mac1" >/dev/null; done
+r="$(auth "$NAS_A" "$SECRET_A" "User-Name=e2e-pc1,User-Password=Pa55-x,$mac1")"
+check "after 3 replacements in 24 hours the same device is rejected too" has "$r" "Received Access-Reject"
+check "  its live session stays open" \
+  eq "$(q -c "SELECT string_agg(acctsessionid, ',') FROM radacct WHERE tenant_id=$TA AND username='e2e-pc1' AND acctstoptime IS NULL")" "pc-again-3"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc2,User-Password=Pa55-x,Calling-Station-Id=AA:BB:CC:00:01:02')"
+check "  a customer with one replacement can still reconnect" has "$r" "Received Access-Accept"
 q -c "DELETE FROM sessions_to_disconnect WHERE radacctid IN (SELECT radacctid FROM radacct WHERE tenant_id=$TA)" \
   -c "DELETE FROM radacct WHERE tenant_id=$TA AND username LIKE 'e2e-pc%'" >/dev/null
 
