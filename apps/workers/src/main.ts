@@ -97,6 +97,11 @@ const scheduler = new Scheduler(
       periodMs: 5 * 60_000,
       run: async () => ({ disconnected: await coa.expiredSweep() }),
     },
+    {
+      name: 'replaced-sessions',
+      periodMs: 5_000,
+      run: async () => ({ asked: await coa.replacedSweep() }),
+    },
     // Disk guard drill (disk >= 70 %): Excel imports wait; queued rows stay queued.
     {
       name: 'imports',

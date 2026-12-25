@@ -52,6 +52,8 @@ eq() { [[ "$1" == "$2" ]]; }
 
 cleanup() {
   q <<'SQL' >/dev/null
+DELETE FROM sessions_to_disconnect WHERE radacctid IN
+  (SELECT radacctid FROM radacct WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%'));
 DELETE FROM radacct WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%');
 DELETE FROM radpostauth WHERE tenant_id IN (SELECT id FROM tenants WHERE slug LIKE 'e2e-%');
 DELETE FROM tenants WHERE slug LIKE 'e2e-%';
@@ -268,6 +270,41 @@ check "  reason logged: already logged in" eq "$(reason "$TA" e2e-sim)" "You are
 q -c "UPDATE radacct SET acctupdatetime = now() - interval '16 minutes' WHERE tenant_id=$TA AND username='e2e-sim'"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-sim,User-Password=Pa55-x')"
 check "silent (crashed-router) session does not block login" has "$r" "Received Access-Accept"
+
+echo "[reconnect from the same device: power cut, no Accounting-On]"
+q -1 -v key="$RADIUS_PW_KEY" >/dev/null <<SQL
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, expires_at)
+SELECT $TA, 'e2e-pc' || g, radius_encrypt_password('Pa55-x', :'key'), p.id, now() + interval '30 days'
+  FROM plans p, generate_series(1, 100) g WHERE p.tenant_id = $TA AND p.name = 'p50';
+SQL
+pc() { # auth|acct, "attributes" (%d = customer number, %02x = its MAC byte): 100 customers in flight together
+  local port="$ACCT_PORT" i; [[ "$1" == auth ]] && port="$AUTH_PORT"
+  # shellcheck disable=SC2059 # the attributes are the format
+  for i in $(seq 1 100); do printf "User-Name=e2e-pc%d,NAS-IP-Address=127.0.0.1,$2\n\n" "$i" "$i" "$i"; done \
+    | radclient -x -p 100 -r 1 -t 10 "$NAS_A:$port" "$1" "$SECRET_A" 2>&1 || true
+}
+pc acct 'Acct-Status-Type=Start,Acct-Session-Id=pc-old-%d,Calling-Station-Id=AA:BB:CC:00:01:%02X' >/dev/null
+check "100 customers online before the power cut" \
+  eq "$(q -c "SELECT count(*) FROM radacct WHERE tenant_id=$TA AND username LIKE 'e2e-pc%' AND acctstoptime IS NULL")" "100"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc1,User-Password=Pa55-x,Calling-Station-Id=AA:BB:CC:00:02:01')"
+check "another device is still rejected while the account is online" has "$r" "Received Access-Reject"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc1,User-Password=Pa55-x')"
+check "a login without a MAC is still rejected while the account is online" has "$r" "Received Access-Reject"
+r="$(pc auth 'User-Password=Pa55-x,NAS-Port=%d,Calling-Station-Id=aa-bb-cc-00-01-%02x')"
+check "all 100 log in at once from the same devices (MAC case and separators ignored)" \
+  eq "$(grep -c 'Received Access-Accept' <<<"$r")" "100"
+r="$(pc acct 'Acct-Status-Type=Start,Acct-Session-Id=pc-new-%d,Calling-Station-Id=aa-bb-cc-00-01-%02x')"
+check "  all 100 new sessions answered" eq "$(grep -c 'Received Accounting-Response' <<<"$r")" "100"
+check "  each account has one open session, the new one; the old one closed as Session-Replaced" \
+  eq "$(q -c "SELECT count(*) FILTER (WHERE acctstoptime IS NULL AND acctsessionid LIKE 'pc-new-%') || '/' ||
+                     count(*) FILTER (WHERE acctterminatecause = 'Session-Replaced' AND acctsessionid LIKE 'pc-old-%') || '/' || count(*)
+                FROM radacct WHERE tenant_id=$TA AND username LIKE 'e2e-pc%'")" "100/100/200"
+check "  the router is asked to disconnect all 100 old sessions" \
+  eq "$(q -c "SELECT count(*) FROM sessions_to_disconnect d JOIN radacct a USING (radacctid) WHERE a.tenant_id=$TA AND a.acctsessionid LIKE 'pc-old-%'")" "100"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc1,User-Password=Pa55-x,Calling-Station-Id=AA:BB:CC:00:02:01')"
+check "  another device is still rejected after the reconnect" has "$r" "Received Access-Reject"
+q -c "DELETE FROM sessions_to_disconnect WHERE radacctid IN (SELECT radacctid FROM radacct WHERE tenant_id=$TA)" \
+  -c "DELETE FROM radacct WHERE tenant_id=$TA AND username LIKE 'e2e-pc%'" >/dev/null
 
 echo "[accounting]"
 base='User-Name=e2e-acct,Acct-Session-Id=acct-1,NAS-IP-Address=127.0.0.1,NAS-Port-Id=ether1,Framed-IP-Address=100.64.2.2,Calling-Station-Id=AA:00:00:00:00:01'

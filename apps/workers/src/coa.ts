@@ -17,13 +17,14 @@ interface Session {
   conn_type: string | null;
 }
 
-const SESSION_SQL = `
+const SESSION_FROM = `
   SELECT t.external_id AS tenant_ext, s.external_id AS subscriber_ext, a.username, a.acctsessionid, host(a.framedipaddress) AS framedip,
          host(a.nasipaddress) AS nasip, n.secret, n.coa_port, s.conn_type
     FROM radacct a
     JOIN tenants t ON t.id = a.tenant_id
     JOIN nas n ON n.nasname = a.nasipaddress AND n.tenant_id = a.tenant_id
-    LEFT JOIN subscribers s ON s.tenant_id = a.tenant_id AND s.username = a.username
+    LEFT JOIN subscribers s ON s.tenant_id = a.tenant_id AND s.username = a.username`;
+const SESSION_SQL = `${SESSION_FROM}
    WHERE a.acctstoptime IS NULL
      AND a.acctupdatetime > now() - make_interval(secs => 3 * t.interim_interval)`;
 
@@ -179,6 +180,9 @@ export class CoaSender {
       }
     }
     const r = await this.client.disconnect(target, session).catch((e: Error) => e);
+    // The usual answer for a replaced session, no such session (RouterOS 6 and 7 say 406, RFC 5176 says 503): it had
+    // already ended, nothing to report.
+    if (coa.reason === 'replaced' && !(r instanceof Error) && [406, 503].includes(r.errorCause ?? 0)) return;
     await log('disconnect', r);
   }
 
@@ -226,6 +230,35 @@ export class CoaSender {
         this.one(s, new ObjectId(s.tenant_ext!), new ObjectId(s.subscriber_ext!), {
           action: 'disconnect',
           reason: 'expired',
+        }),
+      ),
+    );
+    return rows.length;
+  }
+
+  /**
+   * Old sessions whose device started a new one (radius_acct): the router drops them if they are still alive. Each is
+   * asked once; one that survives (router unreachable) is queued again by its next Interim. A session ID the router
+   * has since given to a live session of the same customer is left alone.
+   */
+  async replacedSweep(limit = 500): Promise<number> {
+    const { rows } = await this.pool.query<Session>(
+      `WITH q AS (DELETE FROM sessions_to_disconnect
+                   WHERE radacctid IN (SELECT radacctid FROM sessions_to_disconnect LIMIT $1)
+                  RETURNING radacctid)
+       ${SESSION_FROM}
+       WHERE a.radacctid IN (SELECT radacctid FROM q)
+         AND s.external_id IS NOT NULL AND t.external_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM radacct b
+                          WHERE b.tenant_id = a.tenant_id AND b.username = a.username AND b.acctstoptime IS NULL
+                            AND b.nasipaddress = a.nasipaddress AND b.acctsessionid = a.acctsessionid)`,
+      [limit],
+    );
+    await Promise.all(
+      rows.map((s) =>
+        this.one(s, new ObjectId(s.tenant_ext!), new ObjectId(s.subscriber_ext!), {
+          action: 'disconnect',
+          reason: 'replaced',
         }),
       ),
     );

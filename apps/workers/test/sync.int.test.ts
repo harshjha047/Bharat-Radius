@@ -604,6 +604,229 @@ describe('outbox → RADIUS', () => {
     }
   });
 
+  describe('reconnect from the same device', () => {
+    const MAC = 'AA:BB:CC:00:11:22';
+    const NAS_IP = '127.0.0.9';
+    let admin: pg.Pool;
+    let nasDev: Awaited<ReturnType<typeof startFakeNas>>;
+    let sender: CoaSender;
+    let t: ObjectId;
+    let planId: ObjectId;
+    let seq = 0;
+
+    beforeAll(async () => {
+      admin = new pg.Pool({
+        connectionString: process.env.RADIUS_ADMIN_URL,
+        options: `-c app.pw_key=${PW_KEY}`,
+      });
+      nasDev = await startFakeNas('Router-Secret-12345', 'ack', NAS_IP);
+      sender = new CoaSender(pool, db, new RadiusCoaClient({ timeoutMs: 500, retries: 1 }), log);
+      t = await tenant();
+      const n = await nas(t, NAS_IP);
+      await db
+        .collection<NasDeviceDoc>('nas_devices')
+        .updateOne({ _id: n }, { $set: { coaPort: nasDev.port } });
+      planId = await plan(t, 'Reconnect');
+      await enqueue(t, 'nas', n);
+      await worker.drain();
+    });
+    afterAll(async () => {
+      await nasDev?.close();
+      await admin?.end();
+    });
+
+    async function user(simUse: number): Promise<{ id: ObjectId; name: string }> {
+      const id = new ObjectId();
+      const name = `rc${++seq}-${run}`;
+      await db.collection<SubscriberDoc>('subscribers').insertOne({
+        _id: id,
+        tenantId: t,
+        resellerId: null,
+        ancestors: [],
+        customerNo: `CR${seq}`,
+        username: name,
+        pppoePassword: crypto.encrypt('pppoe-pw', `subscribers.pppoe:${id.toHexString()}`),
+        name: 'Synthetic',
+        phone: '+919000000000',
+        address: { line1: 'x', city: 'Delhi', state: 'Delhi', stateCode: '07', pincode: '110001' },
+        billingType: 'prepaid',
+        planId,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        status: 'active',
+        network: { simUse },
+        kyc: { status: 'pending' },
+        tags: [],
+        search: [],
+        syncStatus: 'pending',
+        version: 0,
+        ...std(),
+      });
+      await enqueue(t, 'subscriber', id);
+      await worker.drain();
+      return { id, name };
+    }
+    /** One accounting packet; `at` = seconds from now on the router's clock. */
+    const acct = (
+      type: 'start' | 'interim-update' | 'stop',
+      name: string,
+      sid: string,
+      mac: string,
+      o: { at?: number; delay?: number; secs?: number; cause?: string } = {},
+    ) =>
+      admin.query(
+        `SELECT radius_acct($1, $2::inet, $3, $4, $5, $6, '0', $7, $8, '0', '0', '0', '0', '', '', '', '', '', $9,
+                            '', '', '', '', '', '', '', $10)`,
+        [
+          type,
+          NAS_IP,
+          `${name}/${sid}`,
+          sid,
+          name,
+          String(Math.floor(Date.now() / 1000) + (o.at ?? 0)),
+          String(o.delay ?? 0),
+          String(o.secs ?? 0),
+          mac,
+          o.cause ?? '',
+        ],
+      );
+    const login = async (name: string, mac: string) =>
+      (
+        await admin.query<{ attribute: string }>('SELECT attribute FROM radius_check($1, $2, $3)', [
+          NAS_IP,
+          name,
+          mac,
+        ])
+      ).rows[0]?.attribute === 'Cleartext-Password';
+    const open = async (name: string) =>
+      (
+        await admin.query<{ acctsessionid: string }>(
+          'SELECT acctsessionid FROM radacct WHERE username = $1 AND acctstoptime IS NULL ORDER BY 1',
+          [name],
+        )
+      ).rows.map((r) => r.acctsessionid);
+    /** Session IDs the router was asked to disconnect since the last call. */
+    const disconnected = async () => {
+      await sender.replacedSweep();
+      return nasDev.received
+        .splice(0)
+        .filter((r) => r.code === 40)
+        .map((r) => r.attributes.find((a) => a.type === 44)!.value.toString());
+    };
+
+    it('the old session does not block its own device; the new one replaces it and the router drops the old', async () => {
+      const { id, name } = await user(1);
+      await acct('start', name, 'old', MAC, { at: -60 });
+      for (const same of [MAC, 'aa-bb-cc-00-11-22', 'aabbcc001122', 'aabb.cc00.1122'])
+        expect(await login(name, same)).toBe(true);
+      for (const other of ['AA:BB:CC:00:11:23', '', '10.0.0.1']) expect(await login(name, other)).toBe(false);
+      await acct('start', name, 'new', 'aa-bb-cc-00-11-22');
+      expect(await open(name)).toEqual(['new']);
+      expect(await disconnected()).toEqual(['old']);
+      expect(await disconnected()).toEqual([]);
+      expect(await db.collection<CoaLogDoc>('coa_log').findOne({ subscriberId: id })).toMatchObject({
+        type: 'disconnect',
+        result: 'ack',
+        trigger: { type: 'replaced' },
+      });
+    });
+
+    it.each([503, 406])(
+      'a router that no longer has the old session (NAK %i) leaves no log entry',
+      async (cause) => {
+        const ip2 = `127.0.1.${cause - 400}`;
+        const gone = await startFakeNas('Router-Secret-12345', 'nak', ip2, cause);
+        try {
+          const n = await nas(t, ip2);
+          await db
+            .collection<NasDeviceDoc>('nas_devices')
+            .updateOne({ _id: n }, { $set: { coaPort: gone.port } });
+          await enqueue(t, 'nas', n);
+          const { id, name } = await user(1);
+          await acct('start', name, 'old', MAC, { at: -60 });
+          await admin.query('UPDATE radacct SET nasipaddress = $1 WHERE username = $2', [ip2, name]);
+          await acct('start', name, 'new', MAC);
+          await sender.replacedSweep();
+          expect(gone.received).toHaveLength(1);
+          expect(await db.collection('coa_log').countDocuments({ subscriberId: id })).toBe(0);
+        } finally {
+          await gone.close();
+        }
+      },
+    );
+
+    it('an address in place of the MAC (L2TP and others) is not a device: same rule as before', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'vpn', '100.110.120.130', { at: -60 }); // 12 digits, still not a MAC
+      expect(await login(name, '100.110.120.130')).toBe(false);
+    });
+
+    it('two devices, limit 2: a reconnect replaces only its own session and a third device stays out', async () => {
+      const { name } = await user(2);
+      await acct('start', name, 'a1', MAC, { at: -60 });
+      await acct('start', name, 'b1', 'AA:BB:CC:00:11:33', { at: -50 });
+      expect(await login(name, 'AA:BB:CC:00:11:44')).toBe(false);
+      expect(await login(name, MAC)).toBe(true);
+      await acct('start', name, 'a2', MAC);
+      expect(await open(name)).toEqual(['a2', 'b1']);
+      expect(await login(name, 'AA:BB:CC:00:11:44')).toBe(false);
+      expect(await disconnected()).toEqual(['a1']);
+    });
+
+    it('a router that boots with an old clock: the new session still wins', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'old', MAC, { at: -60 });
+      await acct('start', name, 'new', MAC, { at: -86_400 });
+      expect(await open(name)).toEqual(['new']);
+      expect(await disconnected()).toEqual(['old']);
+    });
+
+    it('a delayed Start of the older session never drops the newer one', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'new', MAC, { at: -5 });
+      await acct('start', name, 'old', MAC, { at: -30, delay: 30 });
+      expect(await open(name)).toContain('new');
+      expect(await disconnected()).toEqual([]);
+    });
+
+    it('an Interim shows the old session is still alive: it stays closed and is disconnected again', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'old', MAC, { at: -600 });
+      await acct('start', name, 'new', MAC, { at: -30 });
+      expect(await disconnected()).toEqual(['old']);
+      await acct('interim-update', name, 'old', MAC, { secs: 600 });
+      expect(await open(name)).toEqual(['new']);
+      expect(await disconnected()).toEqual(['old']);
+      // Its own Stop then records how it really ended.
+      await acct('stop', name, 'old', MAC, { secs: 601, cause: 'Admin-Reset' });
+      const old = await admin.query('SELECT acctterminatecause AS c FROM radacct WHERE acctuniqueid = $1', [
+        `${name}/old`,
+      ]);
+      expect(old.rows).toEqual([{ c: 'Admin-Reset' }]);
+    });
+
+    it('a silent session closed as stale does not come back beside the one that took its place', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'old', MAC, { at: -1200 });
+      await admin.query('SELECT radius_close_stale_sessions()');
+      expect(await open(name)).toEqual([]);
+      await acct('start', name, 'new', MAC);
+      await acct('interim-update', name, 'old', MAC, { secs: 1200 });
+      expect(await open(name)).toEqual(['new']);
+      expect(await disconnected()).toEqual(['old']);
+    });
+
+    it('a session ID the rebooted router gave out again is never disconnected', async () => {
+      const { name } = await user(1);
+      await acct('start', name, 'x1', MAC, { at: -60 });
+      await admin.query(`UPDATE radacct SET acctuniqueid = acctuniqueid || '-before' WHERE username = $1`, [
+        name,
+      ]);
+      await acct('start', name, 'x1', MAC);
+      expect(await open(name)).toEqual(['x1']);
+      expect(await disconnected()).toEqual([]);
+    });
+  });
+
   it('setup check: a test CoA reaches the router from the worker; result on the router (ack/nak = reachable)', async () => {
     // Its own loopback address: router IPs are unique and 127.0.0.1 belongs to another test's router.
     const nasDev = await startFakeNas('Router-Secret-12345', 'nak', '127.0.0.3');

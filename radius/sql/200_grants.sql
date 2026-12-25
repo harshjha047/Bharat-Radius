@@ -10,10 +10,15 @@ GRANT SELECT ON tenants, nas, plans, plan_attributes, subscribers TO :"fr_role";
 GRANT SELECT ON learn_windows TO :"fr_role";
 GRANT SELECT, INSERT, UPDATE ON radacct TO :"fr_role";
 GRANT INSERT ON radpostauth TO :"fr_role";
+-- Replaced sessions: FreeRADIUS queues them, the worker takes them and sends the Disconnect-Request.
+GRANT INSERT ON sessions_to_disconnect TO :"fr_role";
+GRANT SELECT, DELETE ON sessions_to_disconnect TO :"app_role";
 GRANT USAGE ON SEQUENCE radacct_radacctid_seq, radpostauth_id_seq TO :"fr_role";
 GRANT EXECUTE ON FUNCTION
   radius_pw_key(),
   radius_static_user(inet, text),
+  radius_mac(text),
+  radius_replaced(radacct),
   radius_check(inet, text, text, text, text),
   radius_reply(inet, text),
   radius_online_count(inet, text),
