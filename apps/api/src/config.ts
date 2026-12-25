@@ -127,6 +127,8 @@ const schema = z
     INTEGRATION_SENSITIVE_PER_HOUR: z.coerce.number().int().min(1).default(300),
     /** Off (default): every key's ipAllow is ignored on every route. On: a key with an ipAllow is held to it. */
     INTEGRATION_IP_ALLOW_ENFORCED: bool.transform((v) => v ?? false),
+    /** Person / service tokens on the app API. `off` (default): not used; `optional`; `required`. */
+    INTEGRATION_TOKEN_MODE: z.enum(['off', 'optional', 'required']).default('off'),
   })
   .refine(
     (c) =>

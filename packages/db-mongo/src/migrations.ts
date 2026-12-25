@@ -1741,6 +1741,48 @@ const zeroLedgerEntry: Migration = {
   },
 };
 
+/** App tokens (hash only). New collection. */
+const appTokensStore: Migration = {
+  id: '041_app_tokens',
+  async up(db) {
+    await ensureCollection(db, 'app_tokens', {
+      bsonType: 'object',
+      required: ['tenantId', 'clientId', 'subject', 'resellerId', 'tokenHash', 'expiresAt', 'createdAt'],
+      additionalProperties: false,
+      properties: {
+        _id: oid,
+        tenantId: oid,
+        clientId: oid,
+        subject: {
+          oneOf: [
+            {
+              bsonType: 'object',
+              required: ['type', 'userId'],
+              additionalProperties: false,
+              properties: { type: { enum: ['user'] }, userId: oid },
+            },
+            {
+              bsonType: 'object',
+              required: ['type', 'name'],
+              additionalProperties: false,
+              properties: { type: { enum: ['service'] }, name: { ...str, minLength: 1, maxLength: 64 } },
+            },
+          ],
+        },
+        resellerId: oidOrNull,
+        tokenHash: { bsonType: 'string', pattern: '^[0-9a-f]{64}$' },
+        expiresAt: date,
+        withdrawnAt: date,
+        createdAt: date,
+      },
+    });
+    await ensureIndexes(db, 'app_tokens', [
+      { key: { tokenHash: 1 }, unique: true },
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
+    ]);
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   identity,
   config,
@@ -1782,4 +1824,5 @@ export const MIGRATIONS: readonly Migration[] = [
   tenantFeatures,
   subscriberTerminated,
   zeroLedgerEntry,
+  appTokensStore,
 ];

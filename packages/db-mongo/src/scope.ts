@@ -84,6 +84,7 @@ export const POLICIES: Record<string, CollectionPolicy> = {
   // Integrations (Samadhan, Drishyam): server keys of the ISP; never reseller-visible.
   integration_clients: { tenantField: 'tenantId', branch: 'deny' },
   integration_events: { tenantField: 'tenantId', branch: 'deny' },
+  app_tokens: { tenantField: 'tenantId', branch: 'deny' },
   incidents: { tenantField: 'tenantId', branch: 'deny' },
   nas_health: { tenantField: 'tenantId', branch: 'deny' },
 };

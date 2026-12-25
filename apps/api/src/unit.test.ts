@@ -19,6 +19,14 @@ export const testEnv = (over: Record<string, string> = {}) => ({
 });
 
 describe('config', () => {
+  it('keeps app tokens off unless set, and refuses an unknown mode', () => {
+    expect(loadConfig(testEnv()).INTEGRATION_TOKEN_MODE).toBe('off');
+    expect(loadConfig(testEnv({ INTEGRATION_TOKEN_MODE: 'required' })).INTEGRATION_TOKEN_MODE).toBe(
+      'required',
+    );
+    expect(() => loadConfig(testEnv({ INTEGRATION_TOKEN_MODE: 'on' }))).toThrow(/INTEGRATION_TOKEN_MODE/);
+  });
+
   it('parses with defaults and derives origins', () => {
     const c = loadConfig(testEnv({ ALLOWED_ORIGINS: 'http://localhost:3000' }));
     expect(c.API_PORT).toBe(4100);

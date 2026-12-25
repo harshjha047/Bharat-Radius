@@ -169,6 +169,29 @@ export interface IntegrationSubscriberStateDoc {
 
 export const integrationClients = (db: Db) => db.collection<IntegrationClientDoc>('integration_clients');
 
+/** Who an app token was issued to: a signed-in person (users._id) or a named service. */
+export type AppTokenSubject = { type: 'user'; userId: ObjectId } | { type: 'service'; name: string };
+
+/**
+ * Short-lived, withdrawable token of one app (integration client) for a person or service, in one company.
+ * Only the SHA-256 of the token is stored (256 random bits). Removed by TTL once expired.
+ */
+export interface AppTokenDoc {
+  _id: ObjectId;
+  tenantId: ObjectId;
+  /** The app. */
+  clientId: ObjectId;
+  subject: AppTokenSubject;
+  /** The company: a reseller and its branch; null = the whole ISP. */
+  resellerId: ObjectId | null;
+  tokenHash: string;
+  expiresAt: Date;
+  withdrawnAt?: Date;
+  createdAt: Date;
+}
+
+export const appTokens = (db: Db) => db.collection<AppTokenDoc>('app_tokens');
+
 /** One money/link POST of an app key, by Idempotency-Key (TTL 48 h): replayed, or 422 for a different request. */
 export interface IntegrationIdempotencyDoc {
   /** SHA-256 of key id, route and Idempotency-Key. */
