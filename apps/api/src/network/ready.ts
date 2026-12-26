@@ -52,6 +52,7 @@ export interface ReadyReads extends ConfigReads {
 }
 /** What our RADIUS serves on the router: PPPoE, Hotspots (by profile) and DHCP servers. */
 export interface ConnectedServices {
+  /** With a PPPoE server that is on: our entry serves ppp on every router "Add router" set up. */
   ppp: boolean;
   hotspotProfiles: string[];
   dhcpServers: string[];
@@ -117,12 +118,24 @@ export function readyCheck(r: ReadyReads, want: ManualWant, expected: ConnectedS
   const dhcpServers = serves('dhcp')
     ? (r.dhcp ?? []).filter((d) => yes(d['use-radius']) && running(d)).map((d) => d.name ?? '')
     : [];
+  const connected = {
+    hotspotProfiles: union(expected.hotspotProfiles, hotspotProfiles),
+    dhcpServers: union(expected.dhcpServers, dhcpServers),
+  };
+  const pppoe = r.pppoe?.filter(running);
+  const hasPppoe = ppp && !!pppoe?.length;
+  // Not needed on a router that only has Hotspots or DHCP servers through us and never had a PPPoE server.
+  const needsPppoe =
+    hasPppoe ||
+    expected.ppp ||
+    (ppp && !pppoe) ||
+    !(connected.hotspotProfiles.length || connected.dhcpServers.length);
 
   // Another server before ours.
   const first = (s: string) => entries.find((x) => services(x.service).includes(s));
   const behind = (
     [
-      ['ppp', 'PPPoE', ppp],
+      ['ppp', 'PPPoE', ppp && needsPppoe],
       ['hotspot', 'Hotspot', hotspotProfiles.length > 0],
       ['dhcp', 'DHCP', dhcpServers.length > 0],
     ] as const
@@ -133,13 +146,12 @@ export function readyCheck(r: ReadyReads, want: ManualWant, expected: ConnectedS
     );
 
   // PPPoE can serve customers.
-  if (expected.ppp && !ppp && r.radius) reasons.push('Our RADIUS entry no longer serves PPPoE.');
-  if (ppp) {
-    const servers = r.pppoe?.filter(running);
-    if (!servers || !r.pppProfiles) reasons.push('The panel could not read the PPPoE servers and profiles.');
-    else if (!servers.length) reasons.push('The router has no PPPoE server that is on.');
+  if (needsPppoe && !ppp && r.radius) reasons.push('Our RADIUS entry does not serve PPPoE.');
+  if (needsPppoe && ppp) {
+    if (!pppoe || !r.pppProfiles) reasons.push('The panel could not read the PPPoE servers and profiles.');
+    else if (!pppoe.length) reasons.push('The router has no PPPoE server that is on.');
     else
-      for (const s of servers) {
+      for (const s of pppoe) {
         const name = s['default-profile'] ?? 'default';
         if (!r.pppProfiles.find((p) => p.name === name)?.['local-address'])
           reasons.push(
@@ -165,10 +177,6 @@ export function readyCheck(r: ReadyReads, want: ManualWant, expected: ConnectedS
     ok: !reasons.length,
     reason: reasons.join(' '),
     otherFirst: behind.length > 0,
-    services: {
-      ppp: ppp || expected.ppp,
-      hotspotProfiles: union(expected.hotspotProfiles, hotspotProfiles),
-      dhcpServers: union(expected.dhcpServers, dhcpServers),
-    },
+    services: { ppp: hasPppoe || expected.ppp, ...connected },
   };
 }

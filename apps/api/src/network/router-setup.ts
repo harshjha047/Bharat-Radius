@@ -2418,7 +2418,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             },
           }
         : {};
-    const ready = conn ? { ready: await this.ready.judge(n, c.reads, true) } : {};
+    const ready = conn ? { ready: await this.ready.judge(n, c.reads, source ? 'one-click' : 'admin') } : {};
     const write = { manualConfig: m, ...ready, ...stop, ...reconfirm };
     if (state === 'checking') await this.sendProbe(n, manualProbeId(m), {}, write, probeAt);
     else await this.nas.raw().updateOne({ _id: n._id, tenantId: n.tenantId }, { $set: write });

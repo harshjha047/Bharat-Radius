@@ -87,7 +87,7 @@ describe('ready: what Operational needs on the router', () => {
     ['the Hotspot itself', { hotspots: [] }, /Hotspot profile hsp/],
     ['a disabled Hotspot', { hotspots: [{ name: 'hs1', profile: 'hsp', disabled: 'true' }] }, /profile hsp/],
     ['the entry’s Hotspot service', { radius: [entry(OURS, 'ppp,dhcp')] }, /Hotspot profile hsp/],
-    ['the entry’s PPP service', { radius: [entry(OURS, 'hotspot,dhcp')] }, /no longer serves PPPoE/],
+    ['the entry’s PPP service', { radius: [entry(OURS, 'hotspot,dhcp')] }, /does not serve PPPoE/],
     ['the DHCP switch', { dhcp: [{ name: 'dhcp1', 'use-radius': 'no' }] }, /DHCP server dhcp1/],
     // v7's use-radius=accounting gives no addresses from RADIUS.
     ['DHCP accounting only', { dhcp: [{ name: 'dhcp1', 'use-radius': 'accounting' }] }, /DHCP server dhcp1/],
@@ -107,6 +107,26 @@ describe('ready: what Operational needs on the router', () => {
     expect(r.reason).toMatch(reason);
     // Still expected at the next check, so it stays "not ready" until it is back.
     expect(r.services).toEqual(before);
+  });
+
+  const hotspotOnly = { ppp: false, hotspotProfiles: ['hsp'], dhcpServers: [] };
+  it('PPPoE is needed when a server is on or was on before, or when nothing else is connected', () => {
+    // Our entry always serves ppp after "Add router"; the router has no PPPoE server.
+    const now = { pppoe: [], dhcp: [] };
+    expect(check(now, hotspotOnly)).toMatchObject({ ok: true, services: hotspotOnly });
+    // Another server for PPPoE does not matter there either.
+    const radius = [entry(OTHER, 'ppp'), entry(OURS, 'ppp,hotspot')];
+    expect(check({ ...now, radius }, hotspotOnly).ok).toBe(true);
+    expect(check(now, { ...hotspotOnly, ppp: true }).reason).toMatch(/no PPPoE server/);
+    // Nothing connected: needed, but not remembered as a service the router had.
+    const bare = check({ ...now, hotspots: [] }, none);
+    expect(bare).toMatchObject({ ok: false, services: none });
+    expect(bare.reason).toMatch(/no PPPoE server/);
+    // One that is on is checked, and expected from then on.
+    expect(check({ pppProfiles: [{ name: 'pppoe' }] }, hotspotOnly).reason).toMatch(/no local address/);
+    expect(check({ dhcp: [] }, hotspotOnly).services.ppp).toBe(true);
+    // Unreadable is never counted as fine.
+    expect(check({ ...now, pppoe: null }, hotspotOnly).reason).toMatch(/could not read/);
   });
 
   it('a Hotspot-only router (our entry does not serve PPP) needs no PPPoE server', () => {

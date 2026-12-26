@@ -39,7 +39,7 @@ export function RouterNotReady({
           <span className="font-medium">Not ready for customers.</span> {ready.reason}
           {ready.at ? (
             <span className="block text-xs">
-              Last checked {new Date(ready.at).toLocaleString()}. The panel checks every hour.
+              Last checked {new Date(ready.at).toLocaleString()}. The panel checks at least every hour.
             </span>
           ) : null}
         </span>

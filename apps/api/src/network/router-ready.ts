@@ -41,6 +41,8 @@ const RECLAIM_MS = 5 * 60_000;
 /** The router did not answer: tried again after 5 minutes; the third time in a row it is no longer Operational. */
 const RETRY_MS = 5 * 60_000;
 const TRIES = 3;
+/** From then on, until it answers. */
+const OFFLINE_RETRY_MS = 15 * 60_000;
 
 const firstView = z.object({
   ready: readyView.nullable(),
@@ -91,26 +93,34 @@ export class RouterReadyService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The state to store for these reads (READY_READS). `verified`: an admin verified the router as it is now, so a
-   * service is expected when it was ticked and is still on the router, or is connected now; else what the last check
-   * expected.
+   * The state to store for these reads (READY_READS). Besides what is connected now, it expects what the last check
+   * expected · `one-click` (the verify after a push): what was ticked and is still on the router, and PPPoE as before ·
+   * `admin` (pressed Verify): nothing else, the router is right as it is; a menu that could not be read stays expected.
    */
-  async judge(n: NasDeviceDoc, reads: Reads, verified = false): Promise<NasReady> {
+  async judge(n: NasDeviceDoc, reads: Reads, by?: 'admin' | 'one-click'): Promise<NasReady> {
     const r = readyReads(reads);
     const names = (rows: Record<string, string>[] | null) => (rows ?? []).map((x) => x.name);
     const picks = [n.radiusServices, n.setup?.options];
     const ticked: ConnectedServices = {
-      ppp: n.apiPush?.state === 'configured',
+      ppp: n.ready?.services?.ppp ?? false,
       hotspotProfiles: picks
         .flatMap((x) => x?.hotspotProfiles ?? [])
         .filter((x) => names(r.hotspotProfiles).includes(x)),
       dhcpServers: picks.flatMap((x) => x?.dhcpServers ?? []).filter((x) => names(r.dhcp).includes(x)),
     };
-    const { reason, ...c } = readyCheck(
-      r,
-      await this.want(n),
-      (verified ? undefined : n.ready?.services) ?? ticked,
-    );
+    const last = n.ready?.services ?? ticked;
+    const read = (...rows: unknown[]) => !!r.radius && rows.every(Boolean);
+    const expected =
+      by === 'one-click'
+        ? ticked
+        : by === 'admin'
+          ? {
+              ppp: !read(r.pppoe) && last.ppp,
+              hotspotProfiles: read(r.hotspots, r.hotspotProfiles) ? [] : last.hotspotProfiles,
+              dhcpServers: read(r.dhcp) ? [] : last.dhcpServers,
+            }
+          : last;
+    const { reason, ...c } = readyCheck(r, await this.want(n), expected);
     const at = new Date();
     return { ...c, reason: reason.slice(0, 500), at, nextAt: new Date(at.getTime() + READY_EVERY_MS) };
   }
@@ -176,7 +186,7 @@ export class RouterReadyService implements OnModuleInit, OnModuleDestroy {
               ...was,
               tries,
               at,
-              nextAt: new Date(at.getTime() + READY_EVERY_MS),
+              nextAt: new Date(at.getTime() + OFFLINE_RETRY_MS),
               ok: false,
               otherFirst: false,
               reason: `The panel could not read the router: ${c.message}`.slice(0, 500),

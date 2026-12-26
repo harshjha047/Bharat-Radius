@@ -285,14 +285,19 @@ it (`ready`) found all of this:
 - our RADIUS entry is the first enabled one for every connected service (PPPoE, Hotspot, DHCP);
 - every connected service reads back: the RADIUS entry, PPP AAA and CoA as in Verify, each connected Hotspot profile
   (`use-radius`, accounting, a Hotspot that is on) and each connected DHCP server (`use-radius=yes`);
-- there is a PPPoE server that is on, and the profile of every such server has a local address. Only a router whose
-  RADIUS entry does not serve `ppp` (Hotspot only) needs none.
+- PPPoE, where the RADIUS entry serves `ppp`: a PPPoE server that is on, and a local address in the profile of every
+  such server. A router with a Hotspot or DHCP server connected to us needs none if it never had one; so a Hotspot-only
+  router becomes Operational once its Hotspot is ticked. With nothing connected, PPPoE is needed.
 
 The panel looks at every verification and then every hour, read-only, over the saved API login. A service that was
-connected and is gone stays reported until it is back, or until an admin verifies the router again as it now is (one
-that was ticked and is still on the router stays expected). A router that does not answer is tried again after 5
-minutes and leaves Operational at the third time in a row; with its API login turned off it is not ready. Changes are
-audited as `nas.ready_check`.
+connected and is gone stays reported until it is back, or until an admin presses **Verify**: from then on only what is
+connected at that moment is expected. So after switching a service off on purpose, press Verify. The automatic verify
+after a one-click setup is not an admin's Verify: it expects every ticked service that is still on the router, also one
+an admin's Verify had accepted as off.
+
+A router that does not answer is tried again after 5 minutes and leaves Operational at the third time in a row; it is
+then tried every 15 minutes until it answers. With its API login turned off it is not ready. Changes are audited as
+`nas.ready_check`.
 
 **Another server first.** The panel never moves it on its own. **Put our server first** (with a confirmation,
 `POST /nas/:id/radius-first`, `nas.write`, audited `nas.radius_first`) moves our entry above the others over api-ssl

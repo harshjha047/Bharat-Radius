@@ -33,6 +33,37 @@ async function shown(id: string) {
   expect(s.push.outcome).toBe(n.oneClick);
   return { outcome: n.oneClick, ready: n.ready };
 }
+/** The test CoA answered, and the second readback done after a one-click setup. */
+async function settle(id: string) {
+  await col().updateOne(at(id), {
+    $set: {
+      'coaProbe.at': new Date(Date.now() + 1000),
+      'coaProbe.result': 'nak',
+      'apiPush.confirm.nextAt': new Date(0),
+    },
+  });
+  await h.app.get(RouterSetupService).runPushConfirms();
+}
+/** One-click setup; a minute after any other check. */
+async function oneClick(id: string, port: number) {
+  await col().updateOne(at(id), { $unset: { verifyAt: '' } });
+  const p = await admin.req('POST', `/api/v1/nas/${id}/setup/push`, { ...LOGIN, port });
+  expect(p.status, JSON.stringify(p.body)).toBe(201);
+  await settle(id);
+}
+/** An admin presses Verify. */
+async function verify(id: string) {
+  await col().updateOne(at(id), { $unset: { verifyAt: '' } });
+  const p = await admin.req('POST', `/api/v1/nas/${id}/setup/manual-verify`);
+  expect(p.status, JSON.stringify(p.body)).toBe(201);
+  await settle(id);
+}
+async function tickHotspot(id: string) {
+  const t = await admin.req('POST', `/api/v1/nas/${id}/services`, { hotspotProfiles: ['hsp'] });
+  expect(t.status, JSON.stringify(t.body)).toBe(201);
+  await h.app.get(RouterReadyService).runDue();
+}
+const noPppoe = (r: MemRouter) => void r.t('/interface/pppoe-server/server').splice(0);
 /** The hourly check, an hour later. */
 async function hourLater(id: string) {
   await col().updateOne(at(id), { $set: { 'ready.nextAt': new Date(Date.now() - 1) } });
@@ -51,17 +82,8 @@ async function router(encrypted = true, prepare: (r: MemRouter) => void = () => 
   const s = await r.serve({ host: ip, ...(encrypted ? { tls } : {}) });
   closers.push(s.close);
   const id: string = (await admin.req('POST', '/api/v1/nas', { name: `ready-${ip}`, ip })).body.id;
-  const p = await admin.req('POST', `/api/v1/nas/${id}/setup/push`, { ...LOGIN, port: s.port });
-  expect(p.status, JSON.stringify(p.body)).toBe(201);
-  await col().updateOne(at(id), {
-    $set: {
-      'coaProbe.at': new Date(Date.now() + 1000),
-      'coaProbe.result': 'nak',
-      'apiPush.confirm.nextAt': new Date(0),
-    },
-  });
-  await h.app.get(RouterSetupService).runPushConfirms();
-  return { r, id, close: s.close };
+  await oneClick(id, s.port);
+  return { r, id, ip, port: s.port, close: s.close };
 }
 const first = (id: string, c = admin) => c.req('POST', `/api/v1/nas/${id}/radius-first`);
 
@@ -188,6 +210,72 @@ describe('Operational means ready', () => {
       .sort({ _id: 1 })
       .toArray();
     expect(log.map((x) => x.after.ready)).toEqual([false, true]);
+  });
+
+  it('no PPPoE server: not ready before a Hotspot is ticked, Operational after', async () => {
+    const { id } = await router(true, noPppoe);
+    expect(await shown(id)).toMatchObject({
+      outcome: 'not_ready',
+      ready: { reason: 'The router has no PPPoE server that is on.' },
+    });
+    await tickHotspot(id);
+    expect(await shown(id)).toMatchObject({ outcome: 'operational', ready: { ok: true, reason: '' } });
+  });
+
+  it('PPPoE and Hotspot: a lost PPPoE server is reported, also after one-click again', async () => {
+    const { r, id, port } = await router();
+    await tickHotspot(id);
+    expect((await shown(id)).outcome).toBe('operational');
+    noPppoe(r);
+    const lost = { outcome: 'not_ready', ready: { reason: 'The router has no PPPoE server that is on.' } };
+    await hourLater(id);
+    expect(await shown(id)).toMatchObject(lost);
+    await oneClick(id, port);
+    expect(await shown(id)).toMatchObject(lost);
+  });
+
+  it('a Hotspot taken off our RADIUS: reported hourly and after one-click again, accepted by an admin’s Verify', async () => {
+    const { r, id, port } = await router();
+    await tickHotspot(id);
+    r.t('/ip/hotspot/profile')[0]!['use-radius'] = 'false';
+    const lost = {
+      outcome: 'not_ready',
+      ready: { reason: 'Hotspot profile hsp no longer uses our RADIUS.' },
+    };
+    for (let i = 0; i < 2; i++) {
+      await hourLater(id);
+      expect(await shown(id)).toMatchObject(lost);
+    }
+    await oneClick(id, port);
+    expect(await shown(id)).toMatchObject(lost);
+    // A menu that could not be read is not "switched off".
+    r.trapOn = (w) => (w[0] === '/ip/hotspot/print' ? 'failure: busy' : null);
+    await verify(id);
+    r.trapOn = null;
+    await hourLater(id);
+    expect(await shown(id)).toMatchObject(lost);
+    await verify(id);
+    expect(await shown(id)).toMatchObject({ outcome: 'operational', ready: { ok: true, reason: '' } });
+    await hourLater(id);
+    expect((await shown(id)).outcome).toBe('operational');
+  });
+
+  it('offline: after the third try, tried every 15 minutes; Operational at the first answer', async () => {
+    const { r, id, ip, port, close } = await router();
+    await close();
+    const nextIn = async () => ((await col().findOne(at(id)))!.ready!.nextAt.getTime() - Date.now()) / 60_000;
+    for (let i = 0; i < 5; i++) {
+      await hourLater(id);
+      const next = await nextIn();
+      expect(next).toBeGreaterThan(i < 2 ? 4 : 14);
+      expect(next).toBeLessThanOrEqual(i < 2 ? 5 : 15);
+    }
+    expect((await shown(id)).outcome).toBe('not_ready');
+    const back = await r.serve({ host: ip, port, tls });
+    closers.push(back.close);
+    await hourLater(id); // the next try is due
+    expect((await shown(id)).outcome).toBe('operational');
+    expect(await nextIn()).toBeGreaterThan(59);
   });
 
   it('a router that stops answering is tried three times before it leaves Operational; login off is not ready', async () => {
