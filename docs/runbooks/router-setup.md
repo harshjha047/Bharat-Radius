@@ -230,13 +230,14 @@ never turned off). Routers saved as **RouterOS v6** open the Setup dialog on **G
 version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/setup/guided` refuses v7 with 409).
 
 - `POST /nas/:id/setup/guided` (`nas.write`, audited `nas.setup_guided`, tenant- and reseller-scoped like every router
-  route: a reseller sets up only routers it manages) returns nine blocks to paste one at a time: read-only preflight
-  (version, DNS, ping RADIUS, current settings), RADIUS server, PPP AAA, CoA listener, CoA firewall (accept from
-  `RADIUS_PUBLIC_HOST`, drop others), API group (read-only; write only when the admin let the panel manage pools), API
-  user `isp-radius-api` (password generated per router, limited to `ROUTER_API_SOURCE_IPS`), API service (api-ssl with a
-  self-signed certificate when it has none, an existing certificate kept; plain api only with the admin's explicit
-  consent), read-only readback. Values come from the tenant and router (RADIUS host and ports, secret, router IP, CoA
-  port, ISP interim interval); nothing is hard-coded.
+  route: a reseller sets up only routers it manages) returns nine blocks to paste one at a time (plus one each for
+  named Hotspot profiles and DHCP servers): read-only preflight (version, DNS, ping RADIUS, current settings), RADIUS
+  server, PPP AAA, CoA listener, CoA firewall (accept from `RADIUS_PUBLIC_HOST`, drop others), API group (read-only;
+  write only when the admin let the panel manage pools, over api-ssl), API user `isp-radius-api` (password generated
+  per router, limited to `ROUTER_API_SOURCE_IPS`), API service (api-ssl with a self-signed certificate when it has
+  none, an existing certificate kept; plain api only with the admin's explicit consent), read-only readback. Values
+  come from the tenant and router (RADIUS host and ports, secret, router IP, CoA port, ISP interim interval); nothing
+  is hard-coded.
 - Idempotent: each block is safe to paste again. RADIUS: an `isp-radius` entry for this server is updated, an
   operator's own entry for it is left alone (Verify checks it). CoA firewall rules are re-added only when they differ;
   new rules go above the operator's rules before the old `isp-radius` CoA rules are removed. Address lists on API
@@ -248,8 +249,29 @@ version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/se
   separately; the router shows "Manually configured — Operational" only after the test CoA gets an authenticated reply.
   Guided setup never creates or changes an automatic setup attempt.
 - Limits: no report from the router, so the api-ssl certificate is not pinned (encrypted, identity not verified);
-  hotspot / Static IP, walled garden and fallback RADIUS entries are not part of guided setup (use the file
-  upload); CHR-012 still applies, so check `/ppp aaa print` before Verify. Not yet run on a 6.49 CHR.
+  walled garden and fallback RADIUS entries are not part of guided setup (use the file upload); CHR-012 still applies,
+  so check `/ppp aaa print` before Verify.
+
+## Hotspots and DHCP servers
+
+After **Add router** the panel lists the Hotspots and DHCP servers it finds on the router (`GET /nas/:id/services`,
+read-only). Each needs its own tick; nothing is switched without one (`POST /nas/:id/services`, `nas.write`, audited
+`nas.services`). RADIUS is a setting of the Hotspot profile, so Hotspots that share a profile are one tick.
+
+- **api-ssl, and the panel's login may write:** the panel adds `hotspot` / `dhcp` to the service of its RADIUS entry,
+  then sets the profile (`use-radius`, accounting every 5 minutes) or the DHCP server (`use-radius=yes`), and reads them
+  back. An operator's own RADIUS entry for this server is never changed: the panel says what to add to it.
+- **Unencrypted api, or a read-only login:** nothing is written. The same ticks give commands to paste (v6 and v7), the
+  setup script's own sections. Without a RADIUS entry that serves them, a block stops before it switches anything.
+- The guided v6 commands have the same two steps for the profiles and DHCP servers named before generating them.
+- A connected DHCP server gives leases only to MACs registered as Static IP customers. Do not tick the DHCP server that
+  Hotspot or office devices use.
+- What the panel connected is kept (`radiusServices`), so a later one-line setup does not drop it.
+
+**Write access only over api-ssl.** The panel's user gets the write policy from a one-click setup over api-ssl, or from
+"Let the panel manage IP pools" with api-ssl on and the unencrypted api not allowed. Otherwise it is read-only, and the
+panel refuses to send any change over the unencrypted api (IP pools included: paste the commands). RouterOS merges a
+group's policies, so read-only is set as `api,read,test,!write`.
 
 ## One-click setup (API push)
 

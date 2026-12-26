@@ -401,8 +401,17 @@ export class RouterLiveService implements OnModuleDestroy {
     };
   }
 
-  /** One RouterOS API command on a router the caller was already authorised for (IP pools push). */
-  command(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
+  /**
+   * One RouterOS API command on a router the caller was already authorised for (IP pools, Hotspot and DHCP). The only
+   * path for changes with the panel's saved login: never over the unencrypted api.
+   */
+  async command(n: NasDeviceDoc, words: string[], timeoutMs?: number) {
+    if (!words[0]!.endsWith('/print') && !n.api?.tls)
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'The panel changes a router only over api-ssl; this one uses the unencrypted api.',
+      );
     return this.run(n, words, timeoutMs);
   }
 

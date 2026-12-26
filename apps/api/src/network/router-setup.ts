@@ -125,7 +125,7 @@ const autoGuard = (issuedAt: Date) => ({
 });
 
 /** RouterOS names as the script quotes them; no quotes or backslashes. */
-const rosName = z.string().regex(/^[^"\\$\r\n]{1,64}$/, 'not a RouterOS name');
+export const rosName = z.string().regex(/^[^"\\$\r\n]{1,64}$/, 'not a RouterOS name');
 
 const issueBody = z.object({
   hotspotProfiles: z.array(rosName).max(20).optional(),
@@ -180,6 +180,9 @@ const guidedBody = z.object({
   restrictApiService: z.boolean().optional(),
   /** The router's API service port, when it is not the standard one (8729 api-ssl, 8728 api). */
   apiPort: z.number().int().min(1).max(65535).optional(),
+  /** Hotspot profiles and DHCP servers to connect to RADIUS: a step each. Default: none (nothing is switched). */
+  hotspotProfiles: z.array(rosName).max(20).optional(),
+  dhcpServers: z.array(rosName).max(20).optional(),
 });
 /** One-click setup: the engineer's API login, used for this request only (never stored, logged or returned). */
 const pushBody = z.object({
@@ -557,8 +560,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     // An existing unencrypted login is the admin's earlier decision: keep it working (F4).
     const legacyPlain = n.api?.enabled === true && n.api.tls === false;
     return {
-      hotspotProfiles: b.hotspotProfiles ?? prev?.hotspotProfiles ?? [],
-      dhcpServers: b.dhcpServers ?? prev?.dhcpServers ?? [],
+      hotspotProfiles: b.hotspotProfiles ?? prev?.hotspotProfiles ?? n.radiusServices?.hotspotProfiles ?? [],
+      dhcpServers: b.dhcpServers ?? prev?.dhcpServers ?? n.radiusServices?.dhcpServers ?? [],
       strictExpired: b.strictExpired ?? prev?.strictExpired ?? false,
       createApiUser: b.createApiUser ?? prev?.createApiUser ?? true,
       apiTls: b.apiTls ?? prev?.apiTls ?? true,
@@ -692,6 +695,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       plainApi: plain,
       restrictApiService: restrict,
       certName: `isp-radius-api-${certMarker}`,
+      hotspotProfiles: b.hotspotProfiles ?? [],
+      dhcpServers: b.dhcpServers ?? [],
     });
     const now = new Date();
     // The managed login is already the saved one (e.g. adopted earlier): nothing is pending, and the adoption stays.
@@ -2137,8 +2142,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       options: {
-        hotspotProfiles: o?.hotspotProfiles ?? [],
-        dhcpServers: o?.dhcpServers ?? [],
+        hotspotProfiles: o?.hotspotProfiles ?? n.radiusServices?.hotspotProfiles ?? [],
+        dhcpServers: o?.dhcpServers ?? n.radiusServices?.dhcpServers ?? [],
         strictExpired: o?.strictExpired ?? false,
         createApiUser: o?.createApiUser ?? true,
         apiTls: o?.apiTls ?? true,
@@ -2619,7 +2624,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         fallbackIp: n.setup?.options?.fallback?.ip ?? '',
         apiIps: t.apiSourceIps,
         apiPassword,
-        writePolicy: n.setup?.options?.managePools ?? false,
+        // The panel's own user may write only when it logs in over api-ssl (it uses this same transport).
+        writePolicy: tls,
         attemptId: base.id,
       });
     } catch (e) {
@@ -3115,7 +3121,7 @@ export class RouterSetupController {
   @Post('nas/:id/setup/push')
   @Endpoint({
     summary:
-      'One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies',
+      'One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own user (write access only over api-ssl), then verifies',
     tags: ['nas'],
     audit: 'nas.setup_push',
     permission: 'nas.write',

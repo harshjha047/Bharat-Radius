@@ -10,7 +10,7 @@
  */
 import { RouterOsError, type RouterOsErrorKind, type RouterOsReply, type RouterOsTarget } from './client.js';
 import { GUIDED_GROUP } from './guided-v6.js';
-import { API_USER } from './setup-script.js';
+import { API_USER, READ_POLICY, WRITE_POLICY } from './setup-script.js';
 
 export interface PushConn {
   run(words: string[], timeoutMs?: number): Promise<RouterOsReply>;
@@ -197,7 +197,7 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
   const major = supportedMajor(routerOs);
   const identity = ((await rows(['/system/identity/print']))[0]?.name ?? '').slice(0, 64);
   if (p.username === API_USER)
-    throw new PushError('own-user', `${API_USER} is the panel's own read-only user`, { routerOs });
+    throw new PushError('own-user', `${API_USER} is the panel's own user`, { routerOs });
   // The rights must be readable: unknown rights stop here, before any write (never a half-applied setup).
   const unreadable = () => new PushError('rights-unreadable', 'rights not readable', { routerOs });
   // A refused read counts as unreadable; a lost connection stays a connection failure.
@@ -309,9 +309,9 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
     steps.push({ key: 'coa-firewall', changed: true });
   }
 
-  // 5-6. The panel's group and user: read-only (write only for IP pool management), only from the panel's IPs.
+  // 5-6. The panel's group and user: write only over api-ssl (the caller decides), only from the panel's IPs.
   step = 'api-group';
-  const policy = p.writePolicy ? 'api,read,write,test' : 'api,read,test';
+  const policy = p.writePolicy ? WRITE_POLICY : READ_POLICY;
   if (apiGroup) await run(['/user/group/set', `=.id=${apiGroup['.id']!}`, `=policy=${policy}`]);
   else await run(['/user/group/add', `=name=${GUIDED_GROUP}`, `=policy=${policy}`, `=comment=${MARK}`]);
   steps.push({ key: 'api-group', changed: true });
@@ -374,7 +374,7 @@ export function pushMessage(
     case 'rights-unreadable':
       return `The panel could not read your user’s rights on the router, so it changed nothing. Use a user in a group with api, read, write and policy rights.`;
     case 'own-user':
-      return `${API_USER} is the panel’s own read-only user. Log in with an admin API user.`;
+      return `${API_USER} is the panel’s own user. Log in with an admin API user.`;
     case 'foreign-user':
       return `A user named ${API_USER} already exists on the router and was not made by the panel (no isp-radius comment). Rename or remove it, then submit again. Nothing was changed.`;
     case 'foreign-group':

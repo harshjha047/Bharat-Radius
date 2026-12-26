@@ -37,7 +37,7 @@ export interface SetupParams {
   restrictApiService: boolean;
   /** Turn on a disabled plain (unencrypted) api service for apiIps. Explicit opt-in. */
   enablePlainApi: boolean;
-  /** The panel's API user may also write (it creates and updates the IP pools defined in the panel). */
+  /** The panel's API user may also write (IP pools defined in the panel); only with api-ssl and no plain api. */
   managePools: boolean;
   /** RouterOS user the panel logs in with ("" = do not create one). */
   apiUser: string;
@@ -59,6 +59,9 @@ export const PAY_GATEWAY_DOMAINS = [
 ];
 
 export const API_USER = 'isp-radius-api';
+/** Policies of the panel's group. RouterOS merges policies, so read-only must take an earlier write away. */
+export const READ_POLICY = 'api,read,test,!write';
+export const WRITE_POLICY = 'api,read,write,test';
 export const SETUP_FILE = 'isp-radius-setup.rsc';
 
 export const MANUAL_DEFAULTS: SetupParams = {
@@ -108,6 +111,28 @@ export function rosString(s: string): string {
 export function rosList(items: readonly string[]): string {
   return items.length ? `{${items.map(rosString).join(';')}}` : '[:toarray ""]';
 }
+
+/** Connects the Hotspot profiles in $hotspotProfiles to RADIUS (setup script and paste commands; sets $errors). */
+export const HOTSPOT_SECTION = `:foreach h in=$hotspotProfiles do={
+  :do {
+    :local hp [/ip hotspot profile find where name=$h]
+    :if ([:len $hp] = 0) do={ :put "hotspot profile $h not found - skipped" } else={
+      /ip hotspot profile set $hp use-radius=yes radius-accounting=yes radius-interim-update=5m
+      :put "hotspot profile $h -> RADIUS"
+    }
+  } on-error={ :set errors ($errors . "hotspot,") }
+}`;
+
+/** The same for the DHCP servers in $dhcpServers. v7 too: static IPs from RADIUS need yes, not accounting. */
+export const DHCP_SECTION = `:foreach d in=$dhcpServers do={
+  :do {
+    :local ds [/ip dhcp-server find where name=$d]
+    :if ([:len $ds] = 0) do={ :put "dhcp-server $d not found - skipped" } else={
+      /ip dhcp-server set $ds use-radius=yes
+      :put "dhcp-server $d -> RADIUS (by MAC)"
+    }
+  } on-error={ :set errors ($errors . "dhcp,") }
+}`;
 
 /** RouterOS "\\XX" escapes for the control characters JSON forbids (0x01-0x1F, 0x7F). */
 const CTRL =
@@ -175,6 +200,8 @@ const jsonNames = (v: string, path: string, prop: string, where = '') =>
     .join('\n');
 
 export function renderSetupScript(p: SetupParams): string {
+  // Write access only over api-ssl.
+  const apiPolicy = p.managePools && p.apiTls && !p.enablePlainApi ? WRITE_POLICY : READ_POLICY;
   return `${p.header.map((l) => `# ${l}`).join('\n')}
 {
 :local radiusIp ${rosString(p.radiusIp)}
@@ -344,31 +371,11 @@ ${SVC_ID_FN}
 } on-error={ :set errors ($errors . "ppp-aaa,"); :put "isp-radius: PPP AAA FAILED" }
 
 # ---- Hotspot: login page checks RADIUS; accounting every 5 minutes. Login method (http-chap/pap) is left as is.
-:foreach h in=$hotspotProfiles do={
-  :do {
-    :local hp [/ip hotspot profile find where name=$h]
-    :if ([:len $hp] = 0) do={ :put "hotspot profile $h not found - skipped" } else={
-      /ip hotspot profile set $hp use-radius=yes radius-accounting=yes radius-interim-update=5m
-      :put "hotspot profile $h -> RADIUS"
-    }
-  } on-error={ :set errors ($errors . "hotspot,") }
-}
+${HOTSPOT_SECTION}
 
 # ---- Static IP / IPoE: DHCP server authorises each client MAC; RADIUS gives the static IP, speed and lease time
-# (Session-Timeout, at most 1 h, so suspend / expiry apply at the next renewal). v7 also sends accounting.
-:foreach d in=$dhcpServers do={
-  :do {
-    :local ds [/ip dhcp-server find where name=$d]
-    :if ([:len $ds] = 0) do={ :put "dhcp-server $d not found - skipped" } else={
-      :if ($major >= 7) do={
-        :do { /ip dhcp-server set $ds use-radius=accounting } on-error={ /ip dhcp-server set $ds use-radius=yes }
-      } else={
-        /ip dhcp-server set $ds use-radius=yes
-      }
-      :put "dhcp-server $d -> RADIUS (by MAC)"
-    }
-  } on-error={ :set errors ($errors . "dhcp,") }
-}
+# (Session-Timeout, at most 1 h, so suspend / expiry apply at the next renewal).
+${DHCP_SECTION}
 
 # ---- CoA / Disconnect: listen on 3799
 :do {
@@ -605,9 +612,9 @@ ${inUseFn('    ')}
   :do {
     :local apiGroup "isp-radius-api"
     :if ([:len [/user group find where name=$apiGroup]] = 0) do={
-      /user group add name=$apiGroup policy=${p.managePools ? 'api,read,write,test' : 'api,read,test'} comment=$tag
+      /user group add name=$apiGroup policy=${apiPolicy} comment=$tag
     } else={
-      /user group set [find where name=$apiGroup] policy=${p.managePools ? 'api,read,write,test' : 'api,read,test'}
+      /user group set [find where name=$apiGroup] policy=${apiPolicy}
     }
     :if ([:len [/user find where name=$apiUser]] = 0) do={
       /user add name=$apiUser group=$apiGroup password=$apiPassword comment=$tag

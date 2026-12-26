@@ -7,9 +7,18 @@
  * and user, and the settings it names. An operator's own RADIUS entry for this server is left as it is (the
  * verification checks it). Read-only blocks (preflight, readback) change nothing.
  */
-import { API_USER, rosList, rosString } from './setup-script.js';
+import {
+  API_USER,
+  DHCP_SECTION,
+  HOTSPOT_SECTION,
+  READ_POLICY,
+  rosList,
+  rosString,
+  WRITE_POLICY,
+} from './setup-script.js';
+import type { ServicePick } from './services.js';
 
-export interface GuidedParams {
+export interface GuidedParams extends Partial<ServicePick> {
   radiusIp: string;
   radiusSecret: string;
   authPort: number;
@@ -29,7 +38,7 @@ export interface GuidedParams {
   /** Addresses the panel connects to the router API from. */
   apiIps: string[];
   apiPassword: string;
-  /** The panel's login may also write (admin chose to let the panel manage IP pools). */
+  /** The panel's login may also write (admin chose to let the panel manage IP pools). Never with plainApi. */
   writePolicy: boolean;
   /** Unencrypted api: only with the admin's explicit consent. Otherwise api-ssl. */
   plainApi: boolean;
@@ -46,6 +55,8 @@ export interface GuidedStep {
     | 'ppp-aaa'
     | 'coa-listener'
     | 'coa-firewall'
+    | 'hotspot'
+    | 'dhcp'
     | 'api-group'
     | 'api-user'
     | 'api-service'
@@ -75,12 +86,66 @@ const MOVE_TO_TOP = [
   ':if ($anchor != "") do={ :foreach r in=$new do={ /ip firewall filter move numbers=$r destination=$anchor } }',
 ];
 
+/**
+ * Paste commands that connect the picked Hotspot profiles / DHCP servers to RADIUS: v6 and v7, the setup script's own
+ * sections. Our RADIUS entry serves them first; without a usable entry the block stops before it switches anything.
+ */
+export function renderServiceSteps(radiusIp: string, pick: ServicePick): GuidedStep[] {
+  const steps = (key: 'hotspot' | 'dhcp', title: string, detail: string, names: string, section: string) => ({
+    key,
+    title,
+    detail,
+    readOnly: false,
+    command: block([
+      ':local errors ""',
+      names,
+      ':local served false',
+      `:foreach i in=[/radius find where address=[:toip ${rosString(radiusIp)}] !disabled] do={`,
+      `  :local all "${key}"`,
+      '  :local has false',
+      `  :foreach x in=[:toarray [/radius get $i service]] do={ :if ($x = "${key}") do={ :set has true }; :set all "$all,$x" }`,
+      '  :if (!$has && [:typeof [:find [:tostr [/radius get $i comment]] "isp-radius"]] != "nil") do={ /radius set $i service=$all; :set has true }',
+      '  :if ($has) do={ :set served true }',
+      '}',
+      `:if (!$served) do={ :error "isp-radius: no RADIUS entry for ${radiusIp} serves ${key}: do the RADIUS server step first, or add ${key} to the service of your own entry. Nothing was switched." }`,
+      section,
+      ':if ($errors != "") do={ :put "isp-radius: FAILED: $errors check the names and paste this again" }',
+    ]),
+  });
+  return [
+    ...(pick.hotspotProfiles.length
+      ? [
+          steps(
+            'hotspot',
+            'Hotspot logins through RADIUS',
+            `Hotspot profiles ${pick.hotspotProfiles.join(', ')}: customers log in through RADIUS, with accounting every 5 minutes. Every Hotspot on these profiles is connected; other profiles are not changed.`,
+            `:local hotspotProfiles ${rosList(pick.hotspotProfiles)}`,
+            HOTSPOT_SECTION,
+          ),
+        ]
+      : []),
+    ...(pick.dhcpServers.length
+      ? [
+          steps(
+            'dhcp',
+            'DHCP servers for Static IP customers',
+            `DHCP servers ${pick.dhcpServers.join(', ')} give leases only to MACs registered as Static IP customers from now on. Other DHCP servers are not changed.`,
+            `:local dhcpServers ${rosList(pick.dhcpServers)}`,
+            DHCP_SECTION,
+          ),
+        ]
+      : []),
+  ];
+}
+
 export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
   const ip = rosString(p.radiusIp);
   const svc = p.plainApi ? 'api' : 'api-ssl';
   const coaAllow = [...new Set([...p.coaIps, ...(p.fallbackIp ? [p.fallbackIp] : [])])];
   const panel = p.apiIps.map((x) => `${x}/32`);
-  const policy = p.writePolicy ? 'api,read,write,test' : 'api,read,test';
+  // Write access only over api-ssl.
+  const write = p.writePolicy && !p.plainApi;
+  const policy = write ? WRITE_POLICY : READ_POLICY;
 
   return [
     {
@@ -171,12 +236,16 @@ export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
         '}',
       ]),
     },
+    ...renderServiceSteps(p.radiusIp, {
+      hotspotProfiles: p.hotspotProfiles ?? [],
+      dhcpServers: p.dhcpServers ?? [],
+    }),
     {
       key: 'api-group',
-      title: p.writePolicy ? 'API group for the panel' : 'Read-only API group for the panel',
-      detail: p.writePolicy
+      title: write ? 'API group for the panel' : 'Read-only API group for the panel',
+      detail: write
         ? `Group ${GUIDED_GROUP} with policies ${policy}: write is included because the panel manages this router’s IP pools.`
-        : `Group ${GUIDED_GROUP} with policies ${policy} only (read-only).`,
+        : `Group ${GUIDED_GROUP} with policies api, read and test only (read-only).`,
       readOnly: false,
       command: block([
         V6_ONLY,
