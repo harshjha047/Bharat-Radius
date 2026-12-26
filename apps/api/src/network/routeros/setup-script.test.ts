@@ -574,6 +574,24 @@ describe('CHR-018: CoA only from the RADIUS server', () => {
   });
 });
 
+describe('pay-page NAT rule', () => {
+  it('is placed above the first rule that is not dynamic, by its ID, before the old one goes', () => {
+    const s = renderSetupScript(MANUAL_DEFAULTS);
+    const at = s.indexOf(':local oldNat');
+    const block = s.slice(at, s.indexOf('/ip firewall nat remove $oldNat', at));
+    // A console number (place-before=0) can point to a rule that is gone: the repeat setup then fails.
+    expect(code(s)).not.toMatch(/place-before|destination=\d/);
+    const steps = [
+      ':local first [/ip firewall nat find where dynamic=no]',
+      ':local newNat [/ip firewall nat add chain=dstnat src-address-list=expired',
+      ':if ([:len $first] > 0) do={ /ip firewall nat move numbers=$newNat destination=[:pick $first 0] }',
+    ].map((x) => block.indexOf(x));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(block.match(/nat add /g)).toHaveLength(1);
+  });
+});
+
 describe('CHR-019: firewall rule order', () => {
   type Rule = { id: string; comment: string; dynamic?: boolean };
   /**

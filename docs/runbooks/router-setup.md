@@ -125,7 +125,8 @@ Repeated `place-before=0` used console numbering that does not follow the adds: 
 CoA allow rule (lab: drop 3 packets, allow 0). New rules are now added in their final top-down order (CoA allow,
 fallback allow, CoA drop, panel API allows; strict expired: DNS, pay, established, reject) and, when the router has
 rules, moved one by one above the first non-dynamic rule by its ID. Operator rules keep their order below; old
-`isp-radius` rules are removed afterwards; on error the new ones are removed (rollback unchanged).
+`isp-radius` rules are removed afterwards; on error the new ones are removed (rollback unchanged). The pay-page NAT
+rule is placed the same way: with `place-before=0` a repeat setup could end with an error in `nat`.
 
 ## Re-runs and accounting continuity (CHR-020)
 
