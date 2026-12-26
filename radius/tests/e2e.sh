@@ -280,9 +280,10 @@ SELECT $TA, 'e2e-pc' || g, radius_encrypt_password('Pa55-x', :'key'), p.id, now(
 SQL
 pc() { # auth|acct, "attributes" (%d = customer number, %02x = its MAC byte): 100 customers in flight together
   local port="$ACCT_PORT" i; [[ "$1" == auth ]] && port="$AUTH_PORT"
+  # -r 2: with -r 1 radclient -p can quit (exit 0) before it has read every reply.
   # shellcheck disable=SC2059 # the attributes are the format
   for i in $(seq 1 100); do printf "User-Name=e2e-pc%d,NAS-IP-Address=127.0.0.1,$2\n\n" "$i" "$i" "$i"; done \
-    | radclient -x -p 100 -r 1 -t 10 "$NAS_A:$port" "$1" "$SECRET_A" 2>&1 || true
+    | radclient -x -p 100 -r 2 -t 10 "$NAS_A:$port" "$1" "$SECRET_A" 2>&1 || true
 }
 pc acct 'Acct-Status-Type=Start,Acct-Session-Id=pc-old-%d,Calling-Station-Id=AA:BB:CC:00:01:%02X' >/dev/null
 check "100 customers online before the power cut" \
@@ -293,7 +294,7 @@ r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-pc1,User-Password=Pa55-x')"
 check "a login without a MAC is still rejected while the account is online" has "$r" "Received Access-Reject"
 r="$(pc auth 'User-Password=Pa55-x,NAS-Port=%d,Calling-Station-Id=aa-bb-cc-00-01-%02x')"
 check "all 100 log in at once from the same devices (MAC case and separators ignored)" \
-  eq "$(grep -c 'Received Access-Accept' <<<"$r")" "100"
+  eq "$(grep -c 'Sent Access-Request' <<<"$r")/$(grep -c 'Received Access-Accept' <<<"$r")" "100/100"
 r="$(pc acct 'Acct-Status-Type=Start,Acct-Session-Id=pc-new-%d,Calling-Station-Id=aa-bb-cc-00-01-%02x')"
 check "  all 100 new sessions answered" eq "$(grep -c 'Received Accounting-Response' <<<"$r")" "100"
 check "  each account has one open session, the new one; the old one closed as Session-Replaced" \
