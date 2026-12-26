@@ -404,6 +404,14 @@ first="$(q -c "SELECT sum(packets) FROM radius_events WHERE kind = 'bad_secret' 
 check "  re-running the ingester does not count lines twice" \
   eq "$(q -c "SELECT sum(packets) FROM radius_events WHERE kind = 'bad_secret' AND src_ip = '$NAS_A'")" "$first"
 
+echo "[renaming a router]"
+q -c "UPDATE nas SET shortname = 'e2e renamed router' WHERE nasname = '$NAS_A'" >/dev/null
+check "a rename does not restart FreeRADIUS" eq "$("$MAINT" "$INSTANCE" nas-watch)" ""
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-user,User-Password=Pa55-user')"
+check "  customers still log in" has "$r" "Received Access-Accept"
+q -c "UPDATE nas SET secret = 'e2e-another-secret-1' WHERE nasname = '192.0.2.250'" >/dev/null
+check "a new secret still restarts it" has "$("$MAINT" "$INSTANCE" nas-watch)" "restarted"
+
 echo "[password learning] (docs/design/password-learning.md)"
 # Generated config: FreeRADIUS never logs passwords, and the site hands PAP passwords to SQL only as hex.
 check "radiusd.conf: auth_badpass = no" grep -Eq '^[[:space:]]*auth_badpass[[:space:]]*=[[:space:]]*no' "$RADDB/radiusd.conf"
