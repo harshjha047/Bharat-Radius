@@ -267,6 +267,8 @@ read-only). Each needs its own tick; nothing is switched without one (`POST /nas
 - A connected DHCP server gives leases only to MACs registered as Static IP customers. Do not tick the DHCP server that
   Hotspot or office devices use.
 - What the panel connected is kept (`radiusServices`), so a later one-line setup does not drop it.
+- The setup script also keeps `hotspot` / `dhcp` that its RADIUS entry for this server already serves (pasted commands,
+  or a run that stopped half-way). It switches only the profiles and DHCP servers named in it.
 
 **Write access only over api-ssl.** The panel's user gets the write policy from a one-click setup over api-ssl, or from
 "Let the panel manage IP pools" with api-ssl on and the unencrypted api not allowed. Otherwise it is read-only, and the

@@ -100,9 +100,12 @@
 # touch working RADIUS entries (CHR-020). Otherwise new entries are added before the previous ones are removed; on any
 # error the new ones go and the old ones stay. This attempt's mark is also on the CoA firewall rule (kept entries keep
 # their earlier mark).
+# hotspot / dhcp that our entry for this server already serves (pasted commands, an unfinished run) stay.
+:local served ""
+:foreach r in=[/radius find where comment~$tag address=[:toip $radiusIp]] do={ :set served ($served . [:tostr [/radius get $r service]]) }
 :local services "ppp"
-:if ([:len $hotspotProfiles] > 0) do={ :set services "$services,hotspot" }
-:if ([:len $dhcpServers] > 0) do={ :set services "$services,dhcp" }
+:if ([:len $hotspotProfiles] > 0 || [:typeof [:find $served "hotspot"]] != "nil") do={ :set services "$services,hotspot" }
+:if ([:len $dhcpServers] > 0 || [:typeof [:find $served "dhcp"]] != "nil") do={ :set services "$services,dhcp" }
 :local oldRadius [/radius find where comment~$tag]
 :local mark ""
 :if ($attempt != "") do={ :set mark " a=$attempt" }
