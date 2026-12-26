@@ -763,7 +763,17 @@ export interface TicketEventDoc {
 }
 
 export type CoaReason =
-  'plan_change' | 'renewal' | 'fup' | 'kick' | 'suspend' | 'network' | 'password' | 'delete' | 'expired';
+  | 'plan_change'
+  | 'renewal'
+  | 'fup'
+  | 'kick'
+  | 'suspend'
+  | 'network'
+  | 'password'
+  | 'delete'
+  | 'expired'
+  /** The same device started a new session: its old one is dropped if the router still has it. */
+  | 'replaced';
 
 export interface CoaLogDoc {
   _id: ObjectId;

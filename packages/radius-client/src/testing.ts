@@ -12,7 +12,7 @@ export interface Received {
 }
 
 /** Minimal RFC 5176 Dynamic Authorization Server, like a MikroTik on UDP 3799. */
-export async function startFakeNas(secret: string, behaviour: Behaviour, host = '127.0.0.1') {
+export async function startFakeNas(secret: string, behaviour: Behaviour, host = '127.0.0.1', nakCause = 503) {
   const sock = dgram.createSocket('udp4');
   const received: Received[] = [];
   let dropped = 0;
@@ -50,7 +50,7 @@ export async function startFakeNas(secret: string, behaviour: Behaviour, host = 
     const nak = behaviour === 'nak';
     const code = isCoa ? (nak ? Code.CoaNak : Code.CoaAck) : nak ? Code.DisconnectNak : Code.DisconnectAck;
     const attrs: Buffer[] = [];
-    if (nak) attrs.push(Buffer.from([Attr.ErrorCause, 6, 0, 0, 0x01, 0xf7]));
+    if (nak) attrs.push(Buffer.from([Attr.ErrorCause, 6, 0, 0, nakCause >> 8, nakCause & 0xff]));
     const maPos = 20 + attrs.reduce((n, a) => n + a.length, 0);
     attrs.push(Buffer.from([Attr.MessageAuthenticator, 18, ...new Array<number>(16).fill(0)]));
     const body = Buffer.concat(attrs);

@@ -38,6 +38,24 @@ BEGIN
   RETURN v_user;
 END $$;
 
+-- Device identity for comparing sessions: a MAC in any usual notation as 12 lower-case hex digits; NULL for anything
+-- else (L2TP / PPTP send the caller's IP address), so only a real MAC can ever match.
+CREATE OR REPLACE FUNCTION radius_mac(p_id text)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT CASE WHEN btrim(p_id) ~* '^(([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}|([0-9a-f]{4}[.]){2}[0-9a-f]{4})$'
+              THEN lower(regexp_replace(p_id, '[^0-9A-Fa-f]', '', 'g')) END;
+$$;
+
+-- A device may replace its own old session 3 times in any 24 hours. After that the old session counts like any other,
+-- so a router that dials the same account twice keeps one connection instead of cutting its own again and again.
+CREATE OR REPLACE FUNCTION radius_may_replace(p_tenant integer, p_user text, p_mac text)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  RETURN (SELECT count(*) < 3 FROM session_replacements r
+           WHERE r.tenant_id = p_tenant AND r.username = p_user AND r.device = radius_mac(p_mac)
+             AND r.replaced_at > now() - interval '24 hours');
+END $$;
+
 -- p_service / p_proto: Service-Type and Framed-Protocol of the request (MikroTik: Hotspot = Login-User; PPPoE =
 -- Framed-User + PPP). Defaults keep the old 3-argument call working while FreeRADIUS reloads its queries.
 BEGIN;
@@ -53,6 +71,8 @@ DECLARE
   s record;
   v_reason text;
   v_mac text := upper(replace(nullif(btrim(p_mac), ''), '-', ':'));
+  v_live integer; -- open sessions of the account
+  v_own integer;  -- of those, from this same device
   v_static text := radius_static_user(p_nas, p_user);
 BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.status AS sstatus, sub.mac_lock, sub.password_enc, sub.conn_type,
@@ -99,14 +119,22 @@ BEGIN
 
   -- Simultaneous-use: only sessions heard from within 3 interim periods count, so a crashed router cannot lock users out.
   -- Not for static IP: one MAC is one device, and a DHCP lease renewal re-asks while its session is still open.
+  -- Nor this device's own old session (power cut, no Stop): radius_acct replaces it when the new one starts.
   -- Not on a standby: its radacct stops at the primary's failure, so a user re-dialling would match their own old session.
-  IF v_reason IS NULL AND s.conn_type <> 'static' AND NOT pg_is_in_recovery() AND (
-       SELECT count(*)
-         FROM radacct a
-        WHERE a.tenant_id = s.tid AND a.username = s.uname AND a.acctstoptime IS NULL
-          AND a.acctupdatetime > now() - make_interval(secs => 3 * s.interim)
-     ) >= s.sim THEN
-    v_reason := 'You are already logged in - access denied';
+  IF v_reason IS NULL AND s.conn_type <> 'static' AND NOT pg_is_in_recovery() THEN
+    SELECT count(*), count(*) FILTER (WHERE radius_mac(a.callingstationid) = radius_mac(p_mac))
+      INTO v_live, v_own
+      FROM radacct a
+     WHERE a.tenant_id = s.tid AND a.username = s.uname AND a.acctstoptime IS NULL
+       AND a.acctupdatetime > now() - make_interval(secs => 3 * s.interim);
+    IF v_live >= s.sim AND v_own > 0 THEN
+      IF radius_may_replace(s.tid, s.uname, p_mac) THEN
+        v_live := v_live - v_own;
+      END IF;
+    END IF;
+    IF v_live >= s.sim THEN
+      v_reason := 'You are already logged in - access denied';
+    END IF;
   END IF;
 
   id := s.sid; username := s.uname; op := ':=';
@@ -304,6 +332,21 @@ BEGIN
   RETURN 1;
 END $$;
 
+-- True when a newer open session of the same account and device took this one's place (never for static IP). A session
+-- not counted as replaced yet (closed as stale or by a restart message) needs the device's limit to allow it.
+CREATE OR REPLACE FUNCTION radius_replaced(p_old radacct)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  RETURN (p_old.acctterminatecause = 'Session-Replaced'
+          OR radius_may_replace(p_old.tenant_id, p_old.username, p_old.callingstationid)) AND EXISTS (
+    SELECT 1
+      FROM radacct b
+      JOIN subscribers s ON s.tenant_id = b.tenant_id AND s.username = b.username AND s.conn_type <> 'static'
+     WHERE b.tenant_id = p_old.tenant_id AND b.username = p_old.username AND b.acctstoptime IS NULL
+       AND b.radacctid > p_old.radacctid
+       AND radius_mac(b.callingstationid) = radius_mac(p_old.callingstationid));
+END $$;
+
 -- p_type: start | interim-update | stop | accounting-on | accounting-off. All numeric args arrive as text from FreeRADIUS.
 CREATE OR REPLACE FUNCTION radius_acct(
   p_type text, p_nas inet, p_uid text, p_sid text, p_user text,
@@ -323,6 +366,7 @@ DECLARE
   v_ip inet := nullif(p_framedip, '')::inet;
   v_rows integer;
   v_user text;
+  v_conn text;
 BEGIN
   SELECT tenant_id INTO v_tenant FROM nas WHERE nasname = p_nas;
   IF v_tenant IS NULL THEN
@@ -363,7 +407,8 @@ BEGIN
            acctstoptime = NULL,
            acctterminatecause = NULL
      WHERE acctuniqueid = p_uid
-       AND (acctstoptime IS NULL OR acctterminatecause = 'Stale-Session'
+       AND (acctstoptime IS NULL
+            OR (acctterminatecause IN ('Stale-Session', 'Session-Replaced') AND NOT radius_replaced(radacct))
             -- Closed by Accounting-On/Off while the router kept the session (CHR-020): reopened only when this
             -- Interim proves it is the same, continuous session and nothing newer replaced it.
             OR (acctterminatecause = 'NAS-Reboot'
@@ -373,12 +418,33 @@ BEGIN
                 AND abs(extract(epoch FROM v_ts - make_interval(secs => v_sess) - acctstarttime)) <= 60  -- session
                 AND v_sess + 60 >= acctsessiontime                    -- reusing the ID after a real reboot)
                 AND v_in >= acctinputoctets AND v_out >= acctoutputoctets  -- counters only grow in a session
+                AND NOT radius_replaced(radacct)
                 AND NOT EXISTS (                                      -- no newer session took its place
                   SELECT 1 FROM radacct b
                    WHERE b.tenant_id = radacct.tenant_id AND b.nasipaddress = radacct.nasipaddress
                      AND b.username = radacct.username AND b.acctuniqueid <> radacct.acctuniqueid
                      AND b.acctstarttime >= radacct.acctstoptime)));
     GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows = 0 THEN
+      -- Replaced, yet still alive on its router: ask again. Same start time only: after a reboot the router can give
+      -- the same session ID to the customer's new session, which must not be cut.
+      WITH old AS (
+        SELECT a.radacctid, a.tenant_id, a.username, radius_mac(a.callingstationid) AS device,
+               a.acctterminatecause <> 'Session-Replaced' AS uncounted
+          FROM radacct a
+         WHERE a.acctuniqueid = p_uid
+           AND a.acctterminatecause IN ('Stale-Session', 'Session-Replaced', 'NAS-Reboot')
+           AND abs(extract(epoch FROM v_ts - make_interval(secs => v_sess) - a.acctstarttime)) <= 60
+           AND radius_replaced(a)
+      ), counted AS (
+        INSERT INTO session_replacements (tenant_id, username, device)
+        SELECT tenant_id, username, device FROM old WHERE uncounted
+      ), marked AS (
+        UPDATE radacct a SET acctterminatecause = 'Session-Replaced'
+          FROM old WHERE a.acctuniqueid = p_uid AND a.radacctid = old.radacctid AND old.uncounted
+      )
+      INSERT INTO sessions_to_disconnect SELECT radacctid FROM old ON CONFLICT DO NOTHING;
+    END IF;
     IF v_rows > 0 OR EXISTS (SELECT 1 FROM radacct WHERE acctuniqueid = p_uid) THEN
       RETURN 1;
     END IF;
@@ -392,7 +458,7 @@ BEGIN
            acctterminatecause = nullif(p_cause, ''),
            connectinfo_stop = nullif(p_connectinfo, '')
      WHERE acctuniqueid = p_uid
-       AND (acctstoptime IS NULL OR acctterminatecause IN ('Stale-Session', 'NAS-Reboot'));
+       AND (acctstoptime IS NULL OR acctterminatecause IN ('Stale-Session', 'NAS-Reboot', 'Session-Replaced'));
     GET DIAGNOSTICS v_rows = ROW_COUNT;
     IF v_rows > 0 OR EXISTS (SELECT 1 FROM radacct WHERE acctuniqueid = p_uid) THEN
       RETURN 1;
@@ -405,7 +471,7 @@ BEGIN
   -- Static IP / IPoE (DHCP accounting) reports the MAC: store the subscriber's username so usage and sessions match.
   v_user := radius_static_user(p_nas, p_user);
   IF v_user IS NULL THEN
-    SELECT sub.username INTO v_user FROM subscribers sub WHERE sub.tenant_id = v_tenant AND lower(sub.username) = lower(p_user);
+    SELECT sub.username, sub.conn_type INTO v_user, v_conn FROM subscribers sub WHERE sub.tenant_id = v_tenant AND lower(sub.username) = lower(p_user);
   END IF;
   INSERT INTO radacct (
     tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, nasportid, nasporttype,
@@ -426,6 +492,25 @@ BEGIN
     v_ip, nullif(p_framedipv6, '')::inet, nullif(p_framedipv6prefix, '')::inet,
     nullif(p_ifaceid, ''), nullif(p_delegated, '')::inet)
   ON CONFLICT (acctuniqueid, acctstarttime) DO NOTHING;
+
+  -- A device has one session: the new one replaces its old one, which the worker disconnects if it is still alive.
+  -- A Start sent now is the newest whatever the router's clock says (it can be wrong after a power cut); a delayed
+  -- Start or a first Interim replaces only sessions that began before it.
+  IF p_type <> 'stop' AND v_conn <> 'static' THEN
+    WITH old AS (
+      UPDATE radacct a
+         SET acctstoptime = a.acctupdatetime, acctterminatecause = 'Session-Replaced'
+       WHERE a.tenant_id = v_tenant AND a.username = v_user AND a.acctstoptime IS NULL AND a.acctuniqueid <> p_uid
+         AND radius_mac(a.callingstationid) = radius_mac(p_calling)
+         AND (a.acctstarttime <= v_ts - make_interval(secs => v_sess)
+              OR (p_type = 'start' AND coalesce(nullif(p_delay, '')::integer, 0) = 0))
+         AND radius_may_replace(a.tenant_id, a.username, a.callingstationid)
+      RETURNING a.radacctid, a.tenant_id, a.username, radius_mac(a.callingstationid) AS device
+    ), counted AS (
+      INSERT INTO session_replacements (tenant_id, username, device) SELECT tenant_id, username, device FROM old
+    )
+    INSERT INTO sessions_to_disconnect SELECT radacctid FROM old ON CONFLICT DO NOTHING;
+  END IF;
   RETURN 1;
 END $$;
 

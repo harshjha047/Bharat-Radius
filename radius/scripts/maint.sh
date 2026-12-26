@@ -16,6 +16,7 @@ case "$TASK" in
   partitions)
     echo "created $(q "SELECT radius_ensure_partitions(1)") partitions; dropped $(q "SELECT radius_drop_old_postauth(${POSTAUTH_KEEP_DAYS:-1100})") radpostauth partitions"
     q "DELETE FROM radius_events WHERE minute < now() - interval '30 days'" >/dev/null
+    q "DELETE FROM session_replacements WHERE replaced_at < now() - interval '1 day'" >/dev/null
     ;;
   nas-watch)
     new="$(q "SELECT radius_nas_hash()")"
