@@ -424,6 +424,9 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
   );
 }
 
+const HOTSPOT_HINT = 'Hotspot customers log in through Radius on these.';
+const DHCP_HINT = 'These hand out leases only to MACs registered as Static IP customers.';
+
 function NameChoice({
   label,
   hint,
@@ -499,10 +502,14 @@ function useCountdown(until: string | undefined) {
 function GuidedV6Setup({
   id,
   saved,
+  found,
 }: {
   id: string;
   saved: { allowPlainApi: boolean; restrictApiService: boolean } | undefined;
+  found: { hotspotProfiles: string[]; dhcpServers: string[] } | null;
 }) {
+  const [hotspots, setHotspots] = useState<string[]>([]);
+  const [dhcp, setDhcp] = useState<string[]>([]);
   const [plain, setPlain] = useState<boolean | null>(null);
   const [restrict, setRestrict] = useState<boolean | null>(null);
   const [port, setPort] = useState('');
@@ -519,6 +526,8 @@ function GuidedV6Setup({
             allowPlainApi: allowPlain,
             restrictApiService: limit,
             ...(apiPort ? { apiPort } : {}),
+            hotspotProfiles: hotspots,
+            dhcpServers: dhcp,
           },
         }),
       ),
@@ -602,6 +611,20 @@ function GuidedV6Setup({
           onChange={(e) => setPort(e.target.value.trim())}
         />
       </Field>
+      <NameChoice
+        label="Hotspot profiles"
+        hint={HOTSPOT_HINT}
+        found={found?.hotspotProfiles ?? []}
+        value={hotspots}
+        onChange={setHotspots}
+      />
+      <NameChoice
+        label="DHCP servers for Static IP customers"
+        hint={DHCP_HINT}
+        found={found?.dhcpServers ?? []}
+        value={dhcp}
+        onChange={setDhcp}
+      />
       {gen.error ? <p className="text-danger-text">{errorText(gen.error)}</p> : null}
       <Button
         className="w-full"
@@ -651,7 +674,7 @@ export function SetupInstall({ id, reason }: { id: string; reason?: 'new' | 'rot
         </div>
       ) : null}
       {current === 'guided' ? (
-        <GuidedV6Setup id={id} saved={status.data.options} />
+        <GuidedV6Setup id={id} saved={status.data.options} found={status.data.discovered} />
       ) : (
         <OneLineInstall id={id} reason={reason} />
       )}
@@ -819,14 +842,14 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
         <div className="mt-3 space-y-3">
           <NameChoice
             label="Hotspot profiles"
-            hint="Hotspot customers log in through Radius on these."
+            hint={HOTSPOT_HINT}
             found={found?.hotspotProfiles ?? []}
             value={o.hotspotProfiles}
             onChange={(v) => set({ hotspotProfiles: v })}
           />
           <NameChoice
             label="DHCP servers for Static IP customers"
-            hint="These hand out leases only to MACs registered as Static IP customers."
+            hint={DHCP_HINT}
             found={found?.dhcpServers ?? []}
             value={o.dhcpServers}
             onChange={(v) => set({ dhcpServers: v })}
@@ -888,7 +911,8 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
               {o.managePools ? (
                 <p className="text-xs text-muted-foreground">
                   IP pools saved under this router’s IP pools tab are then created and updated on the router
-                  automatically. Off: you paste the pool commands yourself.
+                  automatically. Off: you paste the pool commands yourself. Needs api-ssl: with the
+                  unencrypted api the login stays read-only.
                 </p>
               ) : null}
             </div>

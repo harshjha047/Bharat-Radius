@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderGuidedV6, type GuidedParams } from './guided-v6.js';
+import { DHCP_SECTION, HOTSPOT_SECTION } from './setup-script.js';
 
 const base: GuidedParams = {
   radiusIp: '198.51.100.7',
@@ -91,6 +92,33 @@ describe('RouterOS v6 guided setup commands', () => {
     expect(c).toContain(':if ($onRouter) do={ /radius set $mine src-address=$src }');
   });
 
+  it('Hotspot and DHCP steps only for what was picked; RADIUS first, then the setup script’s own section', () => {
+    expect(steps().some((s) => s.key === 'hotspot' || s.key === 'dhcp')).toBe(false);
+    const p = { hotspotProfiles: ['hs"1'], dhcpServers: ['dhcp-static'] };
+    expect(steps(p).map((s) => s.key)).toEqual([
+      'preflight',
+      'radius',
+      'ppp-aaa',
+      'coa-listener',
+      'coa-firewall',
+      'hotspot',
+      'dhcp',
+      'api-group',
+      'api-user',
+      'api-service',
+      'readback',
+    ]);
+    const hs = cmd('hotspot', p);
+    expect(hs).toContain(':local hotspotProfiles {"hs\\"1"}');
+    expect(hs).toContain(HOTSPOT_SECTION);
+    // the RADIUS entry serves Hotspot before any profile is switched
+    expect(hs.indexOf('/radius set')).toBeGreaterThan(0);
+    expect(hs.indexOf('/radius set')).toBeLessThan(hs.indexOf('/ip hotspot profile set'));
+    expect(cmd('dhcp', p)).toContain(':local dhcpServers {"dhcp-static"}');
+    expect(cmd('dhcp', p)).toContain(DHCP_SECTION);
+    expect(cmd('dhcp', p)).not.toContain('/ip hotspot');
+  });
+
   it('CoA firewall: accept from the RADIUS server then drop, above the operator’s rules; unchanged rules stay', () => {
     const c = cmd('coa-firewall');
     expect(c).toContain(':local allow {"198.51.100.7"}');
@@ -106,9 +134,11 @@ describe('RouterOS v6 guided setup commands', () => {
   });
 
   it('API group is read-only unless the admin let the panel manage pools; user and group only created when missing', () => {
-    expect(cmd('api-group')).toContain('policy=api,read,test ');
-    expect(cmd('api-group')).not.toContain('write');
+    expect(cmd('api-group')).toContain('policy=api,read,test,!write ');
+    expect(cmd('api-group')).not.toContain('read,write');
     expect(cmd('api-group', { writePolicy: true })).toContain('policy=api,read,write,test');
+    // write only over api-ssl
+    expect(cmd('api-group', { writePolicy: true, plainApi: true })).toContain('policy=api,read,test,!write ');
     expect(cmd('api-group')).toMatch(
       /:if \(\[:len \[\/user group find where name=\$g\]\] = 0\) do=\{ \/user group add/,
     );

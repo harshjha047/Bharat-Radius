@@ -181,7 +181,7 @@ note); payments (list, one, cash entry, link); recharges (list, quote, one, crea
 one, ledger, report, settings, transfer, rates); top-up requests (list, ask, approve, reject, cancel); plans (one,
 create, edit, Excel import and template: level 1 only); resellers (activity, suspend, activate, move, delete, logo);
 panel users of the branch (list, one, add, edit) and roles; GSTR-1 and insights reports; routers (delete, history,
-RADIUS target, API login, live info, interfaces, online, ping, traffic, live speed, IP pools, setup, remove script,
+RADIUS target, API login, live info, interfaces, online, ping, traffic, live speed, IP pools, Hotspots and DHCP servers, setup, remove script,
 status, verify, auto-add); RADIUS log, summary, why, tail, router problems and address check.
 
 Left out on purpose: tickets (Samadhan owns them); panel users' sign-in password, two-factor reset and unlock
@@ -200,7 +200,7 @@ Money and high-impact controls (every app key, reseller routes and the rest):
   can take the total past the cap by its own amount (the amount is known only after it ran).
 - **High-impact alert**: every call of these counts per key in 10 minutes: money POSTs (above, plus payment links
   and top-up requests and decisions), users add and edit, reseller suspend, activate, move and delete, wallet
-  settings (unfreeze), router delete, router setup push, KYC file view, router secret, auto-add command. Past
+  settings (unfreeze), router delete, router setup push, connecting Hotspots and DHCP servers, KYC file view, router secret, auto-add command. Past
   `INTEGRATION_HIGH_IMPACT_MAX` (30): `IntegrationKeyHighImpact` (critical, at most hourly per key) with the key
   name, its scopes, the count and the window; never a customer.
 - **Top-ups**: an app user who asked for a top-up (as the child reseller) cannot approve or reject it (as the

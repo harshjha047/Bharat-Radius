@@ -162,6 +162,15 @@ describe('API push: the setup commands', () => {
     expect(r.t('/radius')).toEqual([expect.objectContaining({ secret: 'theirs', comment: 'noc' })]);
   });
 
+  it('read-only takes an earlier write right away (RouterOS merges policies)', async () => {
+    const r = router();
+    const policy = () => r.t('/user/group').find((g) => g.name === 'isp-radius-api')!.policy;
+    await pushSetup(r.as(ENGINEER), params({ writePolicy: true }));
+    expect(policy()).toBe('api,read,write,test');
+    await pushSetup(r.as(ENGINEER), params());
+    expect(policy()).toBe('api,read,test');
+  });
+
   it('src-address only when the router owns the registered IP', async () => {
     const r = router();
     await pushSetup(r.as(ENGINEER), params({ srcAddress: '203.0.113.99' }));
@@ -359,7 +368,7 @@ describe('API push: messages for the engineer', () => {
     expect(m(new PushError('rights', 'x', { missing: ['write', 'policy'] }))).toMatch(
       /lacks the write, policy rights/,
     );
-    expect(m(new PushError('own-user', 'x'))).toMatch(/panel’s own read-only user/);
+    expect(m(new PushError('own-user', 'x'))).toMatch(/panel’s own user/);
     expect(m(new PushError('foreign-user', 'x'))).toMatch(/not made by the panel.*Nothing was changed/);
     expect(m(new PushError('budget', 'x'))).toMatch(/not duplicated/);
   });

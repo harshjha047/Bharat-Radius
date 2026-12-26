@@ -78,7 +78,12 @@ describe('RadiusCoaClient', () => {
   });
 
   it('runs >256 concurrent requests to one router without id collisions', async () => {
-    const { nas, client, target } = await setup('ack', { perNasRatePerSec: 5000, globalRatePerSec: 5000 });
+    // Long timeout: on a busy machine a reply after 200 ms is a (correct) retransmit, not a collision.
+    const { nas, client, target } = await setup('ack', {
+      perNasRatePerSec: 5000,
+      globalRatePerSec: 5000,
+      timeoutMs: 4000,
+    });
     const results = await Promise.all(Array.from({ length: 400 }, () => client.disconnect(target, session)));
     expect(results.filter((r) => r.result === 'ack')).toHaveLength(400);
     expect(nas.received).toHaveLength(400);

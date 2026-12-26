@@ -238,14 +238,32 @@ describe('CHR round 2', () => {
     expect(LEFTOVER_CLEANUP).toBe('/file remove [find where name~"isp-radius-setup"]');
   });
 
-  it('managed API user keeps exactly api,read,test', () => {
+  it('managed API user keeps exactly api,read,test; an earlier write right is taken away', () => {
     const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x' });
-    expect(s.match(/policy=[\w,]+/g)).toEqual(['policy=api,read,test', 'policy=api,read,test']);
+    expect(s.match(/policy=[\w,!]+/g)).toEqual([
+      'policy=api,read,test,!write',
+      'policy=api,read,test,!write',
+    ]);
   });
 
   it('adds write only when the admin let the panel manage IP pools', () => {
     const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', managePools: true });
-    expect(s.match(/policy=[\w,]+/g)).toEqual(['policy=api,read,write,test', 'policy=api,read,write,test']);
+    expect(s.match(/policy=[\w,!]+/g)).toEqual(['policy=api,read,write,test', 'policy=api,read,write,test']);
+  });
+
+  it('DHCP servers ask RADIUS on v7 too: "accounting" there never authorises a lease (lab, 7.24.7)', () => {
+    expect(tls({ dhcpServers: ['d'] })).toContain('/ip dhcp-server set $ds use-radius=yes');
+    expect(tls({ dhcpServers: ['d'] })).not.toContain('use-radius=accounting');
+  });
+
+  it('write only over api-ssl: a router that may use the unencrypted api keeps a read-only login', () => {
+    for (const plain of [{ enablePlainApi: true }, { apiTls: false }]) {
+      const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', managePools: true, ...plain });
+      expect(s.match(/policy=[\w,!]+/g)).toEqual([
+        'policy=api,read,test,!write',
+        'policy=api,read,test,!write',
+      ]);
+    }
   });
 
   it('link warnings: loopback is the router itself; private needs a route; public none', () => {
@@ -719,6 +737,32 @@ describe('CHR-020: re-runs keep working RADIUS settings', () => {
     expect(s).toContain(
       ':foreach i in=[/radius find where comment~$tag] do={ :if ([:typeof [:find $oldRadius $i]] = "nil") do={ /radius remove $i } }',
     );
+  });
+
+  it('hotspot / dhcp that our entry for this server already serves are kept without a tick', () => {
+    const s = x();
+    const i = (t: string) => {
+      expect(s).toContain(t);
+      return s.indexOf(t);
+    };
+    const read = i(
+      ':foreach r in=[/radius find where comment~$tag address=[:toip $radiusIp]] do={ :set served ($served . [:tostr [/radius get $r service]]) }',
+    );
+    const hotspot = i(
+      ':if ([:len $hotspotProfiles] > 0 || [:typeof [:find $served "hotspot"]] != "nil") do={ :set services "$services,hotspot" }',
+    );
+    const dhcp = i(
+      ':if ([:len $dhcpServers] > 0 || [:typeof [:find $served "dhcp"]] != "nil") do={ :set services "$services,dhcp" }',
+    );
+    // RouterOS lists them as ppp, hotspot, dhcp: another order would never match, and every run would replace the entry
+    expect(read).toBeLessThan(hotspot);
+    expect(hotspot).toBeLessThan(dhcp);
+    expect(dhcp).toBeLessThan(i(':local keepP'));
+    // only the ticked names are ever switched
+    expect(s).toContain(':local hotspotProfiles [:toarray ""]');
+    expect(s).toContain(':local dhcpServers [:toarray ""]');
+    expect(s.match(/hotspot profile set/g)).toHaveLength(1);
+    expect(s.match(/dhcp-server set/g)).toHaveLength(1);
   });
 
   it('PPP AAA and RADIUS incoming are written only when they differ; the readback still runs', () => {

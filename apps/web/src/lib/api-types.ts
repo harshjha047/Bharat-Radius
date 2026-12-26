@@ -15951,6 +15951,8 @@ export interface paths {
             allowPlainApi?: boolean;
             restrictApiService?: boolean;
             apiPort?: number;
+            hotspotProfiles?: string[];
+            dhcpServers?: string[];
           };
         };
       };
@@ -16011,7 +16013,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies */
+    /** One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own user (write access only over api-ssl), then verifies */
     post: {
       parameters: {
         query?: never;
@@ -16493,6 +16495,145 @@ export interface paths {
             'application/json': {
               /** @constant */
               ok: true;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/nas/{id}/services': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Hotspots and DHCP servers found on the router, and which ones use our RADIUS (read live, read-only) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              hotspots: {
+                profile: string;
+                servers: {
+                  name: string;
+                  interface: string;
+                }[];
+                radius: boolean;
+              }[];
+              dhcpServers: {
+                name: string;
+                interface: string;
+                radius: boolean;
+              }[];
+              canWrite: boolean;
+              note: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** Connect the given Hotspot profiles and DHCP servers to RADIUS over api-ssl and read them back; a router the panel may only read gets commands to paste */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @default [] */
+            hotspotProfiles?: string[];
+            /** @default [] */
+            dhcpServers?: string[];
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              hotspots: {
+                profile: string;
+                servers: {
+                  name: string;
+                  interface: string;
+                }[];
+                radius: boolean;
+              }[];
+              dhcpServers: {
+                name: string;
+                interface: string;
+                radius: boolean;
+              }[];
+              canWrite: boolean;
+              note: string | null;
+              commands: {
+                key: string;
+                title: string;
+                detail: string;
+                command: string;
+              }[];
             };
           };
         };
@@ -25083,6 +25224,145 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/integrations/reseller/nas/{id}/services': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Hotspots and DHCP servers found on the router, and which ones use our RADIUS (read live, read-only) (panel GET /nas/:id/services) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              hotspots: {
+                profile: string;
+                servers: {
+                  name: string;
+                  interface: string;
+                }[];
+                radius: boolean;
+              }[];
+              dhcpServers: {
+                name: string;
+                interface: string;
+                radius: boolean;
+              }[];
+              canWrite: boolean;
+              note: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** Connect the given Hotspot profiles and DHCP servers to RADIUS over api-ssl and read them back; a router the panel may only read gets commands to paste (panel POST /nas/:id/services) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @default [] */
+            hotspotProfiles?: string[];
+            /** @default [] */
+            dhcpServers?: string[];
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              hotspots: {
+                profile: string;
+                servers: {
+                  name: string;
+                  interface: string;
+                }[];
+                radius: boolean;
+              }[];
+              dhcpServers: {
+                name: string;
+                interface: string;
+                radius: boolean;
+              }[];
+              canWrite: boolean;
+              note: string | null;
+              commands: {
+                key: string;
+                title: string;
+                detail: string;
+                command: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/integrations/reseller/nas/{id}/pools': {
     parameters: {
       query?: never;
@@ -26218,6 +26498,8 @@ export interface paths {
             allowPlainApi?: boolean;
             restrictApiService?: boolean;
             apiPort?: number;
+            hotspotProfiles?: string[];
+            dhcpServers?: string[];
           };
         };
       };
@@ -26356,7 +26638,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies (panel POST /nas/:id/setup/push) */
+    /** One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own user (write access only over api-ssl), then verifies (panel POST /nas/:id/setup/push) */
     post: {
       parameters: {
         query?: never;

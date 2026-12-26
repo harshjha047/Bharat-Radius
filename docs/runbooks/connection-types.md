@@ -37,8 +37,8 @@ Set before `/import`:
 ```
 
 The script adds `hotspot` / `dhcp` to the RADIUS entry's services, sets the Hotspot profile to RADIUS with accounting
-every 5 minutes, and sets the DHCP server to `use-radius=accounting` (v7) or `yes` (v6, no accounting → no sessions
-shown for Static IP on v6). For Static IP also make sure a `/ip dhcp-server network` covers the static IPs you give.
+every 5 minutes, and sets the DHCP server to `use-radius=yes` (v6 and v7; both also send accounting). Static IPs from RADIUS need `yes`: a v7 router
+set to `accounting` needs the setup once more. For Static IP also make sure a `/ip dhcp-server network` covers the static IPs you give.
 Unknown MACs get no lease from a RADIUS-enabled DHCP server: run Static IP customers on their own DHCP server / VLAN.
 
 ## Deploy

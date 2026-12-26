@@ -213,6 +213,8 @@ export interface NasDeviceDoc extends Standard {
   apiPush?: NasApiPush;
   /** One push at a time per router. */
   apiPushLockUntil?: Date;
+  /** Hotspot profiles and DHCP servers the panel connected to RADIUS (ticked after "Add router", read back). */
+  radiusServices?: { hotspotProfiles: string[]; dhcpServers: string[] };
   version: number;
 }
 

@@ -36747,6 +36747,22 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535
+                  },
+                  "hotspotProfiles": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "dhcpServers": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
                   }
                 }
               }
@@ -36851,7 +36867,7 @@
     },
     "/api/v1/nas/{id}/setup/push": {
       "post": {
-        "summary": "One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies",
+        "summary": "One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own user (write access only over api-ssl), then verifies",
         "tags": ["nas"],
         "security": [
           {
@@ -37697,6 +37713,311 @@
                     }
                   },
                   "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nas/{id}/services": {
+      "get": {
+        "summary": "Hotspots and DHCP servers found on the router, and which ones use our RADIUS (read live, read-only)",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "hotspots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "profile": {
+                            "type": "string"
+                          },
+                          "servers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "interface": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "interface"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["profile", "servers", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "dhcpServers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "interface": {
+                            "type": "string"
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "interface", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["hotspots", "dhcpServers", "canWrite", "note"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Connect the given Hotspot profiles and DHCP servers to RADIUS over api-ssl and read them back; a router the panel may only read gets commands to paste",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "hotspotProfiles": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "dhcpServers": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "hotspots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "profile": {
+                            "type": "string"
+                          },
+                          "servers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "interface": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "interface"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["profile", "servers", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "dhcpServers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "interface": {
+                            "type": "string"
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "interface", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "detail", "command"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["hotspots", "dhcpServers", "canWrite", "note", "commands"],
                   "additionalProperties": false
                 }
               }
@@ -56095,6 +56416,322 @@
         }
       }
     },
+    "/api/v1/integrations/reseller/nas/{id}/services": {
+      "get": {
+        "summary": "Hotspots and DHCP servers found on the router, and which ones use our RADIUS (read live, read-only) (panel GET /nas/:id/services)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.read",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "read"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "hotspots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "profile": {
+                            "type": "string"
+                          },
+                          "servers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "interface": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "interface"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["profile", "servers", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "dhcpServers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "interface": {
+                            "type": "string"
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "interface", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["hotspots", "dhcpServers", "canWrite", "note"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Connect the given Hotspot profiles and DHCP servers to RADIUS over api-ssl and read them back; a router the panel may only read gets commands to paste (panel POST /nas/:id/services)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "highImpact": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "hotspotProfiles": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "dhcpServers": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "hotspots": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "profile": {
+                            "type": "string"
+                          },
+                          "servers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "interface": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["name", "interface"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["profile", "servers", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "dhcpServers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "interface": {
+                            "type": "string"
+                          },
+                          "radius": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "interface", "radius"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "canWrite": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "detail", "command"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["hotspots", "dhcpServers", "canWrite", "note", "commands"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/integrations/reseller/nas/{id}/pools": {
       "get": {
         "summary": "IP pools of a router, with live usage and whether the panel can push them (panel GET /nas/:id/pools)",
@@ -58455,6 +59092,22 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535
+                  },
+                  "hotspotProfiles": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
+                  },
+                  "dhcpServers": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                    }
                   }
                 }
               }
@@ -58718,7 +59371,7 @@
     },
     "/api/v1/integrations/reseller/nas/{id}/setup/push": {
       "post": {
-        "summary": "One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own read-only user, then verifies (panel POST /nas/:id/setup/push)",
+        "summary": "One-click setup: the panel logs in once with the engineer’s RouterOS API user (encrypted first; never stored, logged or returned), configures RADIUS, PPP AAA and CoA and its own user (write access only over api-ssl), then verifies (panel POST /nas/:id/setup/push)",
         "tags": ["integrations-reseller"],
         "security": [
           {

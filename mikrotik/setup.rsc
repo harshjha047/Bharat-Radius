@@ -100,9 +100,12 @@
 # touch working RADIUS entries (CHR-020). Otherwise new entries are added before the previous ones are removed; on any
 # error the new ones go and the old ones stay. This attempt's mark is also on the CoA firewall rule (kept entries keep
 # their earlier mark).
+# hotspot / dhcp that our entry for this server already serves (pasted commands, an unfinished run) stay.
+:local served ""
+:foreach r in=[/radius find where comment~$tag address=[:toip $radiusIp]] do={ :set served ($served . [:tostr [/radius get $r service]]) }
 :local services "ppp"
-:if ([:len $hotspotProfiles] > 0) do={ :set services "$services,hotspot" }
-:if ([:len $dhcpServers] > 0) do={ :set services "$services,dhcp" }
+:if ([:len $hotspotProfiles] > 0 || [:typeof [:find $served "hotspot"]] != "nil") do={ :set services "$services,hotspot" }
+:if ([:len $dhcpServers] > 0 || [:typeof [:find $served "dhcp"]] != "nil") do={ :set services "$services,dhcp" }
 :local oldRadius [/radius find where comment~$tag]
 :local mark ""
 :if ($attempt != "") do={ :set mark " a=$attempt" }
@@ -187,16 +190,12 @@
 }
 
 # ---- Static IP / IPoE: DHCP server authorises each client MAC; RADIUS gives the static IP, speed and lease time
-# (Session-Timeout, at most 1 h, so suspend / expiry apply at the next renewal). v7 also sends accounting.
+# (Session-Timeout, at most 1 h, so suspend / expiry apply at the next renewal).
 :foreach d in=$dhcpServers do={
   :do {
     :local ds [/ip dhcp-server find where name=$d]
     :if ([:len $ds] = 0) do={ :put "dhcp-server $d not found - skipped" } else={
-      :if ($major >= 7) do={
-        :do { /ip dhcp-server set $ds use-radius=accounting } on-error={ /ip dhcp-server set $ds use-radius=yes }
-      } else={
-        /ip dhcp-server set $ds use-radius=yes
-      }
+      /ip dhcp-server set $ds use-radius=yes
       :put "dhcp-server $d -> RADIUS (by MAC)"
     }
   } on-error={ :set errors ($errors . "dhcp,") }
@@ -457,9 +456,9 @@
   :do {
     :local apiGroup "isp-radius-api"
     :if ([:len [/user group find where name=$apiGroup]] = 0) do={
-      /user group add name=$apiGroup policy=api,read,test comment=$tag
+      /user group add name=$apiGroup policy=api,read,test,!write comment=$tag
     } else={
-      /user group set [find where name=$apiGroup] policy=api,read,test
+      /user group set [find where name=$apiGroup] policy=api,read,test,!write
     }
     :if ([:len [/user find where name=$apiUser]] = 0) do={
       /user add name=$apiUser group=$apiGroup password=$apiPassword comment=$tag
