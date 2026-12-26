@@ -16,7 +16,7 @@ const POLICY = new Set(['/user', '/user/group']);
 
 /**
  * Stateful RouterOS stand-in for the API-push tests: menus as tables with .id, ?k=v queries, .proplist, add/set/
- * remove/move, per-user group policies ("not enough permissions" like RouterOS). Only what the push uses.
+ * remove/move, per-user group policies ("not enough permissions" like RouterOS). Only what the panel uses.
  */
 export class MemRouter {
   readonly tables = new Map<string, Row[]>();
@@ -38,6 +38,9 @@ export class MemRouter {
     this.tables.set('/radius', []);
     this.tables.set('/ip/firewall/filter', []);
     this.tables.set('/ip/address', []);
+    this.tables.set('/ip/hotspot', []);
+    this.tables.set('/ip/hotspot/profile', []);
+    this.tables.set('/ip/dhcp-server', []);
     this.add('/user/group', {
       name: 'full',
       policy: 'local,telnet,ssh,read,write,policy,test,api,sensitive',
@@ -123,6 +126,16 @@ export class MemRouter {
     const fields = Object.fromEntries(
       Object.entries(given).map(([k, v]) => [k, v === 'yes' ? 'true' : v === 'no' ? 'false' : v]),
     );
+    // RouterOS merges a group's policy: a right goes away only with "!right" (lab, 6.49 and 7).
+    if (menu === '/user/group' && fields.policy !== undefined) {
+      const had = verb === 'set' ? (byId(id).policy ?? '') : '';
+      const set = new Set(had.split(',').filter((x) => x && !x.startsWith('!')));
+      for (const x of fields.policy.split(',')) {
+        if (x.startsWith('!')) set.delete(x.slice(1));
+        else set.add(x);
+      }
+      fields.policy = [...set].join(',');
+    }
     switch (verb) {
       case 'print': {
         const keep = proplist?.split(',');

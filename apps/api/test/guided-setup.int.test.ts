@@ -75,6 +75,23 @@ beforeAll(async () => {
 afterAll(() => h?.close());
 
 describe('RouterOS v6 guided setup', () => {
+  it('picked Hotspot profiles and DHCP servers become two more steps; none by default', async () => {
+    const n = await admin.req('POST', '/api/v1/nas', {
+      name: 'CCR-v6-hs',
+      ip: '127.0.0.29',
+      routerOsVersion: '6',
+    });
+    const g = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup/guided`, {
+      hotspotProfiles: ['hsprof1'],
+      dhcpServers: ['dhcp-static'],
+    });
+    expect(g.status, JSON.stringify(g.body)).toBe(201);
+    expect(step(g.body, 'hotspot').command).toContain('{"hsprof1"}');
+    expect(step(g.body, 'dhcp').command).toContain('{"dhcp-static"}');
+    const none = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup/guided`, {});
+    expect(none.body.steps).toHaveLength(9);
+  });
+
   it('v6: nine steps from this tenant’s settings; login kept encrypted; read-only for the router; not configured yet', async () => {
     const n = await admin.req('POST', '/api/v1/nas', {
       name: 'CCR-v6',

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useRadiusTarget } from '@/components/radius-target';
+import { RouterServices } from '@/components/router-services';
 import { OneClickResult, StepIcon, useManualVerify, useStatus } from '@/components/router-setup';
 import { Button } from '@/components/ui/button';
 import { dialogActions } from '@/components/ui/dialog';
@@ -201,8 +202,9 @@ export function RouterOnboard({
           <li>Make an API user in a group with the api, read, write and policy rights.</li>
         </ol>
         <p className="mt-1 text-xs text-muted-foreground">
-          The panel uses this login once to set the router up and does not keep it. It makes its own read-only
-          user, limited to its own addresses.
+          The panel uses this login once to set the router up and does not keep it. It makes its own user,
+          limited to its own addresses: read-only, or allowed to change settings when the router answers
+          encrypted (api-ssl).
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -271,6 +273,7 @@ export function RouterOnboard({
           }}
         />
       ) : null}
+      {routerId && configured && !busy ? <RouterServices id={routerId} /> : null}
       <div className={dialogActions}>
         <Button type="button" variant="ghost" onClick={onClassic} disabled={!!routerId || !!busy}>
           Other vendor, or add without connecting

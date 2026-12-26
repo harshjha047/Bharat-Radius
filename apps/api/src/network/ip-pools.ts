@@ -205,8 +205,10 @@ export class IpPoolsService {
       return 'Not a MikroTik router: create the pools on it yourself.';
     if (!n.api?.enabled)
       return 'No API login on this router yet: run the one-line setup, then save the pools again.';
-    if (!n.setup?.options.managePools)
-      return 'The panel’s API login is read-only. Re-run the setup with “Let the panel manage IP pools”, or paste the commands.';
+    if (!n.api.tls)
+      return 'The panel changes a router only over api-ssl, and this one uses the unencrypted api: paste the commands, or turn on api-ssl.';
+    if (!n.setup?.options?.managePools)
+      return 'The panel does not manage this router’s IP pools. Re-run the setup with “Let the panel manage IP pools”, or paste the commands.';
     return null;
   }
 
