@@ -18,6 +18,7 @@ import { PlanExcelController } from '../network/plans-excel.js';
 import { PlansController } from '../network/plans.js';
 import { RadiusLogController } from '../sessions/radius-log.js';
 import { RouterLiveController } from '../network/router-live.js';
+import { RouterReadyController } from '../network/router-ready.js';
 import { RouterServicesController } from '../network/router-services.js';
 import { RouterSetupController } from '../network/router-setup.js';
 import { PortalAdminController } from '../portal/portal.js';
@@ -150,6 +151,7 @@ export const MIRRORS: readonly Mirror[] = [
   { c: RouterLiveController, m: 'detectUplinks' },
   { c: RouterServicesController, m: 'list' },
   { c: RouterServicesController, m: 'connect', highImpact: true },
+  { c: RouterReadyController, m: 'putFirst', highImpact: true },
   { c: IpPoolsController, m: 'list' },
   { c: IpPoolsController, m: 'create' },
   { c: IpPoolsController, m: 'script' },

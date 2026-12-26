@@ -215,7 +215,25 @@ export interface NasDeviceDoc extends Standard {
   apiPushLockUntil?: Date;
   /** Hotspot profiles and DHCP servers the panel connected to RADIUS (ticked after "Add router", read back). */
   radiusServices?: { hotspotProfiles: string[]; dhcpServers: string[] };
+  /** Is the router ready for customers, from the last look at it (hourly, and at every verification). */
+  ready?: NasReady;
   version: number;
+}
+
+export interface NasReady {
+  /** Last look; absent until the first one finished (then ok and reason are too). */
+  at?: Date;
+  ok?: boolean;
+  /** Why not, for the admin ('' when ok). */
+  reason?: string;
+  /** Another RADIUS server is before ours for a connected service. */
+  otherFirst?: boolean;
+  /** What is expected to be connected to our RADIUS at the next look. */
+  services?: { ppp: boolean; hotspotProfiles: string[]; dhcpServers: string[] };
+  nextAt: Date;
+  /** Looks in a row the router did not answer. */
+  tries?: number;
+  claimId?: string;
 }
 
 /**

@@ -45,6 +45,7 @@ const FIXTURES: Record<string, keyof typeof ids> = {
   '/api/v1/nas/:id/setup/cancel': 'nasA',
   '/api/v1/nas/:id/setup/remove-script': 'nasA',
   '/api/v1/nas/:id/services': 'nasA',
+  '/api/v1/nas/:id/radius-first': 'nasA',
   '/api/v1/nas/:id/live/info': 'nasA',
   '/api/v1/nas/:id/live/interfaces': 'nasA',
   '/api/v1/nas/:id/live/traffic': 'nasA',

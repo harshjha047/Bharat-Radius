@@ -216,7 +216,8 @@ trusted CA certificates and cannot verify the panel's HTTPS certificate).
   `interim-update` no longer than the ISP's interim interval; RADIUS incoming accepted on the router's CoA port; and
   an authenticated reply (ACK or NAK) to a test CoA for a session that does not exist (no customer is affected).
 - Shown separately: configuration method (automatic / manual / none), manual verification status, the automatic
-  attempt status, and operational health. "Manually configured — Operational" appears only when every check passed.
+  attempt status, and operational health. "Manually configured — Operational" appears only when every check passed and
+  the router is ready for customers ([Operational means ready](#operational-means-ready)).
   A manually configured router is never shown as having passed automatic onboarding.
 - Starting a manual verification supersedes any older automatic attempt: its automatic verification stops and can no
   longer write a result (a delayed job is ignored). **Cancel setup attempt** stops an obsolete attempt's link and checks;
@@ -276,6 +277,27 @@ read-only). Each needs its own tick; nothing is switched without one (`POST /nas
 panel refuses to send any change over the unencrypted api (IP pools included: paste the commands). RouterOS merges a
 group's policies, so read-only is set as `api,read,test,!write`.
 
+## Operational means ready
+
+A router that is set up shows **Not ready** with the reason, instead of Operational or Active, unless the last look at
+it (`ready`) found all of this:
+
+- our RADIUS entry is the first enabled one for every connected service (PPPoE, Hotspot, DHCP);
+- every connected service reads back: the RADIUS entry, PPP AAA and CoA as in Verify, each connected Hotspot profile
+  (`use-radius`, accounting, a Hotspot that is on) and each connected DHCP server (`use-radius=yes`);
+- there is a PPPoE server that is on, and the profile of every such server has a local address. Only a router whose
+  RADIUS entry does not serve `ppp` (Hotspot only) needs none.
+
+The panel looks at every verification and then every hour, read-only, over the saved API login. A service that was
+connected and is gone stays reported until it is back, or until an admin verifies the router again as it now is (one
+that was ticked and is still on the router stays expected). A router that does not answer is tried again after 5
+minutes and leaves Operational at the third time in a row; with its API login turned off it is not ready. Changes are
+audited as `nas.ready_check`.
+
+**Another server first.** The panel never moves it on its own. **Put our server first** (with a confirmation,
+`POST /nas/:id/radius-first`, `nas.write`, audited `nas.radius_first`) moves our entry above the others over api-ssl
+and reads it back; a router the panel may only read gets the command to paste. Nothing else on the router changes.
+
 ## One-click setup (API push)
 
 `POST /nas/:id/setup/push` (nas.write, audited `nas.setup_push`). The engineer allows the panel on the router and makes
@@ -304,7 +326,8 @@ panel logs in once with that login, which lives in the request only: it is never
   the `isp-radius` comment.
 - **Then.** The panel's own user must log in from this server before it replaces the saved login; Verify runs at once
   (readback and test CoA) and a second readback ~60 s later over the panel's user (mark: the RADIUS entry's
-  `a=<push id>`). Operational = configured, verified and confirmed.
+  `a=<push id>`). Operational = configured, verified, confirmed and
+  [ready for customers](#operational-means-ready).
 - **Limits** (`ROUTER_PUSH_PER_HOUR`, default 20 per ISP per hour; `ROUTER_PUSH_LOGIN_FAILS`, default 5 failed logins
   per ISP and router IP per 15 minutes); one push per router at a time; 45 s for the whole push.
   `ROUTER_API_SOURCE_IPS` must be set (the push refuses otherwise).

@@ -138,6 +138,17 @@ export function renderServiceSteps(radiusIp: string, pick: ServicePick): GuidedS
   ];
 }
 
+/** Moves our RADIUS entry before the first other one, by ID (never by list number). Nothing else changes. */
+export const renderPutFirst = (radiusIp: string) =>
+  block([
+    `:local ours [/radius find where address=[:toip ${rosString(radiusIp)}] !disabled]`,
+    `:if ([:len $ours] = 0) do={ :error "isp-radius: no RADIUS entry for ${radiusIp} on this router" }`,
+    ':local first ""',
+    ':foreach i in=[/radius find] do={ :if ([:len $first] = 0 && [:typeof [:find $ours $i]] = "nil") do={ :set first $i } }',
+    ':if ([:len $first] > 0) do={ :foreach i in=$ours do={ /radius move numbers=$i destination=$first } }',
+    ':put "isp-radius: our RADIUS server is first"',
+  ]);
+
 export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
   const ip = rosString(p.radiusIp);
   const svc = p.plainApi ? 'api' : 'api-ssl';

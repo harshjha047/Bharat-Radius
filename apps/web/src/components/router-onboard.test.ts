@@ -8,6 +8,7 @@ vi.mock('@/lib/auth', () => ({ useCan: () => () => true }));
 const { onboardSteps, RouterOnboard } = await import('./router-onboard');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { OneClickResult, SetupBadge, tlsTriedText } = await import('./router-setup');
+const { RouterNotReady } = await import('./router-ready');
 
 const AT = '2026-12-01T10:00:00.000Z';
 const push = (o: Record<string, unknown> = {}) => ({
@@ -143,6 +144,7 @@ describe('one-click setup result', () => {
       configMethod: 'manual' as const,
       manualVerification: 'verified' as const,
       oneClick: 'operational' as const,
+      ready: null,
       apiUnencrypted: true,
       lastSeenAt: null,
       apiHealth: { ok: true },
@@ -151,6 +153,51 @@ describe('one-click setup result', () => {
     expect(html).toContain('Set up by the panel — Operational');
     expect(html).toContain('Unencrypted API');
     expect(html).not.toContain('Manually configured');
+  });
+
+  it('router list badge: not ready replaces every green one and gives the reason', () => {
+    const reason = 'Hotspot profile hsp no longer uses our RADIUS.';
+    const html = renderToStaticMarkup(
+      createElement(SetupBadge, {
+        n: {
+          status: 'active',
+          radiusId: 1,
+          setupCompletedAt: null,
+          setupAttempt: 'none',
+          setupAttemptSuperseded: false,
+          configMethod: 'manual',
+          manualVerification: 'verified',
+          oneClick: 'not_ready',
+          ready: { ok: false, reason },
+          apiUnencrypted: false,
+          lastSeenAt: '2026-12-01T10:00:00.000Z',
+          apiHealth: { ok: true },
+        },
+      }),
+    );
+    expect(html).toContain('Not ready');
+    expect(html).toContain(reason);
+    expect(html).not.toMatch(/Operational|Active/);
+  });
+
+  it('"Put our server first" shows only when another server is first and the user may change routers', () => {
+    const show = (otherFirst: boolean, canWrite: boolean, ok = false) =>
+      renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(RouterNotReady, {
+            id: 'x',
+            canWrite,
+            ready: { ok, at: null, reason: 'Another RADIUS server is before ours.', otherFirst },
+          }),
+        ),
+      );
+    expect(show(true, true)).toContain('Put our server first');
+    expect(show(true, true)).toContain('Another RADIUS server is before ours.');
+    expect(show(false, true)).not.toContain('Put our server first');
+    expect(show(true, false)).not.toContain('Put our server first');
+    expect(show(false, true, true)).toBe('');
   });
 });
 
@@ -191,6 +238,7 @@ describe('C-1: not confirmed within 5 minutes', () => {
           configMethod: 'none' as const,
           manualVerification: 'none' as const,
           oneClick: 'unconfirmed' as const,
+          ready: null,
           apiUnencrypted: false,
           lastSeenAt: null,
           apiHealth: { ok: true },

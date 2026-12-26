@@ -177,12 +177,25 @@ export function linkWarnings(base: string): string[] {
 /** Test CoA id of a manual verification run (kept apart from setup attempt ids). */
 export const manualProbeId = (m: Pick<NasManualConfig, 'id'>) => `manual:${m.id}`;
 
-const yes = (v: string | undefined) => v === 'true' || v === 'yes';
-const services = (v: string | undefined) =>
+export const yes = (v: string | undefined) => v === 'true' || v === 'yes';
+export const services = (v: string | undefined) =>
   (v ?? '')
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
+
+export interface ManualWant {
+  radiusIp: string;
+  authPort: number;
+  acctPort: number;
+  coaPort: number;
+  interimMax: number;
+}
+/** A /radius entry for this server, on its ports. */
+export const isOurs = (x: Record<string, string>, want: ManualWant) =>
+  x.address === want.radiusIp &&
+  (!x['authentication-port'] || Number(x['authentication-port']) === want.authPort) &&
+  (!x['accounting-port'] || Number(x['accounting-port']) === want.acctPort);
 
 export type ManualCheck = { key: string; state: 'ok' | 'fail' | 'skip'; detail: string };
 
@@ -193,20 +206,14 @@ export type ManualCheck = { key: string; state: 'ok' | 'fail' | 'skip'; detail: 
  * CoA port. Unreadable menus fail (never counted as matching). Secrets are not read or compared: the test CoA proves
  * the secret.
  */
-export function manualConfigCheck(
-  r: ConfigReads,
-  want: { radiusIp: string; authPort: number; acctPort: number; coaPort: number; interimMax: number },
-): { ok: boolean; checks: ManualCheck[] } {
+export function manualConfigCheck(r: ConfigReads, want: ManualWant): { ok: boolean; checks: ManualCheck[] } {
   const checks: ManualCheck[] = [];
   let svc: string[] = [];
   if (!r.radius) checks.push({ key: 'radius', state: 'fail', detail: 'Could not read /radius.' });
   else {
     const forUs = r.radius.filter((x) => x.address === want.radiusIp);
     const on = forUs.filter((x) => !yes(x.disabled));
-    const portOk = (x: Record<string, string>) =>
-      (!x['authentication-port'] || Number(x['authentication-port']) === want.authPort) &&
-      (!x['accounting-port'] || Number(x['accounting-port']) === want.acctPort);
-    const good = on.filter(portOk);
+    const good = on.filter((x) => isOurs(x, want));
     if (good.length) {
       svc = [...new Set(good.flatMap((x) => services(x.service)))];
       checks.push({
@@ -352,21 +359,25 @@ export const PUSH_CONFIRM_CAP_MS = 5 * 60_000;
 /**
  * One-click setup, end to end: operational once the push configured the router, a Verify run after the push
  * (readback and test CoA) passed, and the second readback ~60 s later confirmed it. A failure at any of them fails
- * it. Still open 5 minutes after the push or the last Verify: unconfirmed (never "confirming" for ever).
+ * it. After that, not_ready while the last look at the router says it is not ready for customers. Still open 5 minutes
+ * after the push or the last Verify: unconfirmed (never "confirming" for ever).
  */
 export function pushOutcome(
   p: NasApiPush | undefined,
   m: NasManualConfig | undefined,
   probe: NasCoaProbe | undefined,
+  /** The last look at the router (ready.ts); null before the first one. */
+  ready: { ok: boolean } | null = null,
   now = Date.now(),
-): 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed' {
+): 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed' {
   if (!p) return 'none';
   if (p.state === 'failed' || p.confirm?.state === 'failed') return 'failed';
   // The push's own Verify, or a Retry verify by an admin after it.
   const after = m && m.requestedAt >= p.requestedAt ? m : undefined;
   const own = after ? manualOutcome(after, probe, now).state : null;
   if (own === 'failed') return 'failed';
-  if (own === 'verified' && p.confirm?.state === 'ok') return 'operational';
+  if (own === 'verified' && p.confirm?.state === 'ok')
+    return ready?.ok === false ? 'not_ready' : 'operational';
   const since = Math.max(p.requestedAt.getTime(), after?.requestedAt.getTime() ?? 0);
   return now - since > PUSH_CONFIRM_CAP_MS ? 'unconfirmed' : 'confirming';
 }

@@ -3,6 +3,7 @@
  * The same settings as the setup script's sections (HOTSPOT_SECTION, DHCP_SECTION). Nothing else is ever changed.
  */
 import { AppError } from '../../errors.js';
+import { isOurs, type ManualWant } from '../setup-state.js';
 import type { RouterOsReply } from './client.js';
 
 type Run = (words: string[]) => Promise<RouterOsReply>;
@@ -111,4 +112,22 @@ export async function connectServices(run: Run, radiusIp: string, pick: ServiceP
       'ROUTER_UNAVAILABLE',
       `The router did not keep the RADIUS setting of ${lost.join(', ')}`,
     );
+}
+
+/** Moves our enabled RADIUS entries just before the first other entry. Nothing else changes. */
+export async function putServerFirst(run: Run, want: ManualWant): Promise<void> {
+  const rows = (
+    await run(['/radius/print', '=.proplist=.id,address,authentication-port,accounting-port,disabled'])
+  ).re;
+  const mine = rows.filter((r) => isOurs(r, want) && !on(r.disabled));
+  if (!mine.length)
+    throw new AppError(
+      409,
+      'CONFLICT',
+      `The router has no RADIUS entry for ${want.radiusIp}. Set it up first.`,
+    );
+  const at = rows.findIndex((r) => !mine.includes(r));
+  if (at < 0) return;
+  for (const r of mine.filter((x) => rows.indexOf(x) > at))
+    await run(['/radius/move', `=numbers=${r['.id']!}`, `=destination=${rows[at]!['.id']!}`]);
 }

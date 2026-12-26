@@ -2525,7 +2525,13 @@ export interface paths {
                 /** @enum {string} */
                 manualVerification: 'none' | 'checking' | 'verified' | 'failed';
                 /** @enum {string} */
-                oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+                ready: {
+                  ok: boolean;
+                  at: string | null;
+                  reason: string;
+                  otherFirst: boolean;
+                } | null;
                 apiUnencrypted: boolean;
                 routerOsBuild: string | null;
                 monitorPorts: {
@@ -2661,7 +2667,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -2783,7 +2795,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -2964,7 +2982,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -9772,7 +9796,13 @@ export interface paths {
                 /** @enum {string} */
                 manualVerification: 'none' | 'checking' | 'verified' | 'failed';
                 /** @enum {string} */
-                oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+                ready: {
+                  ok: boolean;
+                  at: string | null;
+                  reason: string;
+                  otherFirst: boolean;
+                } | null;
                 apiUnencrypted: boolean;
                 routerOsBuild: string | null;
                 monitorPorts: {
@@ -9908,7 +9938,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -10030,7 +10066,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -10211,7 +10253,13 @@ export interface paths {
               /** @enum {string} */
               manualVerification: 'none' | 'checking' | 'verified' | 'failed';
               /** @enum {string} */
-              oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
               apiUnencrypted: boolean;
               routerOsBuild: string | null;
               monitorPorts: {
@@ -15480,6 +15528,68 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/nas/{id}/radius-first': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Put our RADIUS server before the others on the router, over api-ssl, and read it back; a router the panel may only read gets a command to paste */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
+              command: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/nas/{id}/setup': {
     parameters: {
       query?: never;
@@ -15708,8 +15818,14 @@ export interface paths {
                   message: string | null;
                 } | null;
                 /** @enum {string} */
-                outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                outcome: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
                 operational: boolean;
+              } | null;
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
               } | null;
               coa: {
                 /** @enum {string} */
@@ -16076,7 +16192,7 @@ export interface paths {
                 message: string | null;
               } | null;
               /** @enum {string} */
-              outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              outcome: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
               operational: boolean;
             };
           };
@@ -25363,6 +25479,68 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/integrations/reseller/nas/{id}/radius-first': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Put our RADIUS server before the others on the router, over api-ssl, and read it back; a router the panel may only read gets a command to paste (panel POST /nas/:id/radius-first) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
+              } | null;
+              command: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/integrations/reseller/nas/{id}/pools': {
     parameters: {
       query?: never;
@@ -26701,7 +26879,7 @@ export interface paths {
                 message: string | null;
               } | null;
               /** @enum {string} */
-              outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+              outcome: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
               operational: boolean;
             };
           };
@@ -26929,8 +27107,14 @@ export interface paths {
                   message: string | null;
                 } | null;
                 /** @enum {string} */
-                outcome: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+                outcome: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
                 operational: boolean;
+              } | null;
+              ready: {
+                ok: boolean;
+                at: string | null;
+                reason: string;
+                otherFirst: boolean;
               } | null;
               coa: {
                 /** @enum {string} */

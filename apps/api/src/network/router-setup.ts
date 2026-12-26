@@ -27,6 +27,7 @@ import {
   type NasHealthDoc,
   type NasApiPush,
   type NasManualConfig,
+  type NasReady,
   type NasSetupOptions,
   type PlanDoc,
   type ResellerDoc,
@@ -72,6 +73,8 @@ import {
   type PushConn,
   type PushResult,
 } from './routeros/push.js';
+import { READY_READS, readyOf, readyView } from './ready.js';
+import { RouterReadyService } from './router-ready.js';
 import {
   ATTEMPT_MS,
   COA_PROBE_STALE_MS,
@@ -223,20 +226,14 @@ const pushView = z.object({
     .nullable(),
   /**
    * confirming: Verify or the second readback still to come · failed: the push, Verify or the readback failed ·
+   * not_ready: set up, but not ready for customers at the last look (`ready` says why) ·
    * unconfirmed: still not confirmed 5 minutes after the push or the last Verify (Retry verify).
    */
-  outcome: z.enum(['none', 'confirming', 'operational', 'failed', 'unconfirmed']),
-  /** Configured, verified (readback and test CoA) and confirmed by the second readback. */
+  outcome: z.enum(['none', 'confirming', 'operational', 'not_ready', 'failed', 'unconfirmed']),
+  /** Configured, verified (readback and test CoA), confirmed by the second readback, and ready at the last look. */
   operational: z.boolean(),
 });
-/** What Verify reads (never the RADIUS secret): also read by the push over the panel user's check connection. */
-const MANUAL_READS = [
-  ['/radius/print', '=.proplist=address,service,authentication-port,accounting-port,disabled'],
-  ['/ppp/aaa/print'],
-  ['/radius/incoming/print'],
-  ['/system/resource/print', '=.proplist=version'],
-];
-/** Verify's readback when the caller already logged in as the saved user and read MANUAL_READS (one login less). */
+/** Verify's readback when the caller already logged in as the saved user and read READY_READS (one login less). */
 type VerifyReads = {
   port: number;
   tls: boolean;
@@ -367,6 +364,8 @@ const statusView = z.object({
   manual: manualView.nullable(),
   /** The last one-click setup (API push) and its confirmation (null: never run). */
   push: pushView.nullable(),
+  /** Ready for customers at the last (hourly) look; null = not looked yet. */
+  ready: readyView.nullable(),
   /** Connectivity (an authenticated reply) is not the same as a disconnect that worked. */
   coa: z.object({
     connectivity: z.enum(['verified', 'failed', 'unknown']),
@@ -500,6 +499,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(EgressService) private readonly egress: EgressService,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(RouterReadyService) private readonly ready: RouterReadyService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
@@ -1408,12 +1408,11 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       };
     };
     const confirm = async (how: string) => {
-      const u = await this.nas
-        .raw()
-        .updateOne(
-          { _id: n._id, 'setup.attemptId': attemptId, ...guard },
-          { $set: { 'setup.completedAt': now, updatedAt: now } },
-        );
+      const u = await this.nas.raw().updateOne(
+        { _id: n._id, 'setup.attemptId': attemptId, ...guard },
+        // Looked at again right away (ready.ts).
+        { $set: { 'setup.completedAt': now, updatedAt: now, 'ready.nextAt': now } },
+      );
       if (u.modifiedCount === 1) await note(null, { confirmed: how });
     };
     if (cfg && evidence) {
@@ -2108,7 +2107,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         (!superseded && (av?.state === 'scheduled' || av?.state === 'running')) ||
         manual?.state === 'checking' ||
         coa.coa.probe === 'queued' ||
-        pushOutcome(n.apiPush, m, n.coaProbe) === 'confirming' ||
+        pushOutcome(n.apiPush, m, n.coaProbe, readyOf(n)) === 'confirming' ||
         n.radiusId == null,
       completedAt: done0?.toISOString() ?? null,
       attempt,
@@ -2123,6 +2122,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         : null,
       manual,
       push: n.apiPush ? this.pushViewOf(n, n.apiPush) : null,
+      ready: readyOf(n),
       coa: coa.coa,
       discovered: d
         ? {
@@ -2302,7 +2302,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           message: '',
           reads: pre.reads,
         }
-      : await this.live.checkAndRead(n, login.username, pw, login.transport, MANUAL_READS);
+      : await this.live.checkAndRead(n, login.username, pw, login.transport, READY_READS);
     await this.live.noteHealth(
       n._id,
       c.ok
@@ -2418,7 +2418,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             },
           }
         : {};
-    const write = { manualConfig: m, ...stop, ...reconfirm };
+    const ready = conn ? { ready: await this.ready.judge(n, c.reads, true) } : {};
+    const write = { manualConfig: m, ...ready, ...stop, ...reconfirm };
     if (state === 'checking') await this.sendProbe(n, manualProbeId(m), {}, write, probeAt);
     else await this.nas.raw().updateOne({ _id: n._id, tenantId: n.tenantId }, { $set: write });
     noteChange({
@@ -2656,7 +2657,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         ...(pinned ? { pin: pin!.fingerprint } : {}),
       });
       const reads: VerifyReads['reads'] = [];
-      for (const words of MANUAL_READS)
+      for (const words of READY_READS)
         reads.push(
           await c.run(words, 10_000).then(
             (x) => x.re,
@@ -2874,8 +2875,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
             message: r.confirm.message ?? null,
           }
         : null,
-      outcome: pushOutcome(r, n?.manualConfig, n?.coaProbe),
-      operational: pushOutcome(r, n?.manualConfig, n?.coaProbe) === 'operational',
+      outcome: pushOutcome(r, n?.manualConfig, n?.coaProbe, n && readyOf(n)),
+      operational: pushOutcome(r, n?.manualConfig, n?.coaProbe, n && readyOf(n)) === 'operational',
     };
   }
 
@@ -2915,6 +2916,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
     const t = this.config.radiusTarget;
     let state: 'ok' | 'failed' | 'scheduled';
     let message: string;
+    let ready: NasReady | undefined;
     if (!n.api?.password || !n.api.enabled || n.api.username !== API_USER) {
       state = 'failed';
       message = 'The panel’s router login was changed after the setup: not confirmed.';
@@ -2925,20 +2927,14 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         API_USER,
         this.crypto.decrypt(n.api.password, apiAad(n._id)),
         { port: n.api.port, tls: n.api.tls },
-        [
-          [
-            '/radius/print',
-            '=.proplist=address,service,authentication-port,accounting-port,disabled,comment',
-          ],
-          ['/ppp/aaa/print'],
-          ['/radius/incoming/print'],
-        ],
+        READY_READS,
       );
       if (!c.ok) {
         const retry = (p.confirm?.tries ?? 1) < PUSH_CONFIRM_TRIES && c.step !== 'login';
         state = retry ? 'scheduled' : 'failed';
         message = `The panel could not read the router back: ${c.message}`;
       } else {
+        ready = await this.ready.judge(n, c.reads);
         const r = manualConfigCheck(
           { radius: c.reads[0] ?? null, pppAaa: c.reads[1] ?? null, incoming: c.reads[2] ?? null },
           {
@@ -2972,6 +2968,7 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           'apiPush.confirm.state': state,
           'apiPush.confirm.at': at,
           'apiPush.confirm.message': message.slice(0, 300),
+          ...(ready ? { ready } : {}),
           ...(state === 'scheduled'
             ? { 'apiPush.confirm.nextAt': new Date(at.getTime() + PUSH_CONFIRM_MS) }
             : {}),

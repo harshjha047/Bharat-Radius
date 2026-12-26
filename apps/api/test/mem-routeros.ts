@@ -41,6 +41,16 @@ export class MemRouter {
     this.tables.set('/ip/hotspot', []);
     this.tables.set('/ip/hotspot/profile', []);
     this.tables.set('/ip/dhcp-server', []);
+    // PPPoE as an operator has it before "Add router".
+    this.tables.set('/interface/pppoe-server/server', []);
+    this.add('/interface/pppoe-server/server', {
+      'service-name': 'home',
+      interface: 'ether2',
+      'default-profile': 'default',
+      disabled: 'false',
+    });
+    this.tables.set('/ppp/profile', []);
+    this.add('/ppp/profile', { name: 'default', 'local-address': '100.64.0.1' });
     this.add('/user/group', {
       name: 'full',
       policy: 'local,telnet,ssh,read,write,policy,test,api,sensitive',

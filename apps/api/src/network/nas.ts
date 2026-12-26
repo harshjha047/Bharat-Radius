@@ -23,6 +23,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService, type BranchNet } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { EgressService } from './egress.js';
+import { readyOf, readyView } from './ready.js';
 import {
   attemptState,
   completedAt,
@@ -162,7 +163,9 @@ export const nasView = z.object({
   /** The last manual configuration verification. */
   manualVerification: z.enum(['none', 'checking', 'verified', 'failed']),
   /** One-click setup (API push): none, confirming (Verify / second readback to come), operational or failed. */
-  oneClick: z.enum(['none', 'confirming', 'operational', 'failed', 'unconfirmed']),
+  oneClick: z.enum(['none', 'confirming', 'operational', 'not_ready', 'failed', 'unconfirmed']),
+  /** Ready for customers at the last (hourly) look; null = not looked yet or not set up. */
+  ready: readyView.nullable(),
   /** The saved API login uses the unencrypted api (shown as a warning). */
   apiUnencrypted: z.boolean(),
   /** RouterOS version the router reported (e.g. "7.16.2 (stable)"). */
@@ -231,7 +234,8 @@ const toView = (n: NasDeviceDoc, o: ViewOpts = {}): z.output<typeof nasView> => 
   setupAttempt: attemptState(n.setup),
   setupAttemptSuperseded: supersededAttempt(n.setup, n.manualConfig),
   ...manualFields(n),
-  oneClick: pushOutcome(n.apiPush, n.manualConfig, n.coaProbe),
+  oneClick: pushOutcome(n.apiPush, n.manualConfig, n.coaProbe, readyOf(n)),
+  ready: readyOf(n),
   apiUnencrypted: n.api?.enabled === true && n.api.tls === false,
   routerOsBuild: n.discovered?.version ?? null,
   monitorPorts: (n.monitorPorts ?? []).map((p) => ({ interface: p.interface, label: p.label ?? null })),
