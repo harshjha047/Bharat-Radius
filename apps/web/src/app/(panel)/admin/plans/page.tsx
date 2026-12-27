@@ -45,13 +45,14 @@ export default function PlansPage() {
               body: body as never,
             }),
           ),
-    onSuccess: (_p, body) => {
+    onSuccess: (p, body) => {
       void refresh();
       toast.success(
         editing !== 'new' && ('downloadKbps' in body || 'uploadKbps' in body || 'burst' in body)
           ? 'Saved. Online customers on this plan get the new speed now.'
           : 'Saved.',
       );
+      for (const w of p.warnings ?? []) toast.warning(w);
       setEditing(null);
     },
   });

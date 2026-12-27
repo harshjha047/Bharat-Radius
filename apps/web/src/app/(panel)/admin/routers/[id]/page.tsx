@@ -172,7 +172,7 @@ function ApiForm({ id }: { id: string }) {
         <CardTitle>Live graphs login</CardTitle>
         <CardDescription>
           {a?.managed
-            ? 'Made by the one-line setup: a read-only login only this server may use. Nothing to type.'
+            ? 'Made by the setup: a login only this server may use. It may change settings only over api-ssl. Nothing to type.'
             : 'A RouterOS user the panel signs in with to read traffic, health and ping. The one-line setup makes one for you.'}
         </CardDescription>
       </CardHeader>

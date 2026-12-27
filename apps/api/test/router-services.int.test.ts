@@ -128,8 +128,6 @@ describe('Hotspots and DHCP servers after "Add router"', () => {
 
   it('plain api: read-only login, no write ever; the tick answers with commands to paste', async () => {
     const { r, id } = await router(false);
-    // even when the ISP lets the panel manage pools
-    await col().updateOne({ _id: new ObjectId(id) }, { $set: { 'setup.options.managePools': true } });
     expect(policy(r)).toBe('api,read,test');
     const l = await list(id);
     expect(l.body).toMatchObject({ canWrite: false });

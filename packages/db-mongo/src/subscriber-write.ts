@@ -1,5 +1,6 @@
 import { ObjectId, type ClientSession, type Db, type MongoClient } from 'mongodb';
 import type { FieldCrypto } from '@isp/shared';
+import { firstFreeFixedIp } from './fixed-ip.js';
 import type { AuditLogDoc, OutboxDoc, SubscriberDoc } from './types.js';
 
 /** Lower-case prefix tokens for the indexed search (name words, username, phone, customer number). */
@@ -55,7 +56,11 @@ export interface InsertContext {
   resellerId?: ObjectId | null;
   ancestors?: ObjectId[];
   importBatchId?: ObjectId;
+  /** Public fixed plan: take the next free address of this router's fixed pools (NoFreeFixedIp when full). */
+  fixedNasId?: ObjectId;
 }
+
+export class NoFreeFixedIp extends Error {}
 
 /** The subscriber document as created (shared by the API, the Excel import and the scale-test seeder). */
 export function buildSubscriberDoc(
@@ -154,7 +159,13 @@ export async function insertSubscriber(
   await client.withSession((session) =>
     session.withTransaction(async () => {
       const customerNo = formatCustomerNo(await reserveCustomerNos(db, ctx.tenantId, 1, session));
-      doc = buildSubscriberDoc(crypto, ctx, input, customerNo, _id, now);
+      // The customer number makes creates take turns, so each one sees the address the one before it took.
+      const free = ctx.fixedNasId && (await firstFreeFixedIp(db, ctx.tenantId, ctx.fixedNasId, session));
+      if (ctx.fixedNasId && !free) throw new NoFreeFixedIp();
+      const network = free
+        ? { ...input.network, staticIp: free.ip, fixedPoolId: free.pool._id, fixedNasId: free.pool.nasId }
+        : input.network;
+      doc = buildSubscriberDoc(crypto, ctx, { ...input, network }, customerNo, _id, now);
       await db.collection<SubscriberDoc>('subscribers').insertOne(doc, { session });
       await db
         .collection<OutboxDoc>('outbox')

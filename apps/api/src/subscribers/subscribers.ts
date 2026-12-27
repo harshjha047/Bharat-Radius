@@ -43,12 +43,12 @@ import {
   addressKind,
   firstFreeFixedIp,
   fixedIpFields,
-  type IpPoolDoc,
+  NoFreeFixedIp,
   type NasDeviceDoc,
 } from '@isp/db-mongo';
 import { FIXED_NEEDS_ROUTER, FixedIpRouter } from './fixed-ip-router.js';
-import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
-import { overlaps } from '../network/ipv4.js';
+import { assertAdvancedAddressing } from '../features.js';
+import { staticIpCheck } from './static-ip-check.js';
 import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
@@ -707,42 +707,14 @@ export class SubscribersService {
 
   get = async (ctx: AuthContext, id: ObjectId) => this.view(ctx, await this.find(ctx, id));
 
-  /**
-   * A static IP typed by hand (checked only when it is set or changed): refused inside a public or fixed pool of the
-   * ISP (public blocks are handed out or assigned by the panel); inside a private pool it is allowed with a warning
-   * (private blocks repeat behind each router's NAT). Returns the warning, or null.
-   */
+  /** A static IP typed by hand (checked only when it is set or changed): 400 when refused, else the warning or null. */
   private async staticIpCheck(tenantId: ObjectId, ip: string): Promise<string | null> {
-    // Without advanced addressing a static IP is free text, as before pools had kinds.
-    if (!(await advancedAddressing(this.mongo.db, tenantId))) return null;
-    const pools = await this.mongo.db
-      .collection<IpPoolDoc>('ip_pools')
-      .find({ tenantId })
-      .project<Pick<IpPoolDoc, 'name' | 'cidr' | 'use' | 'tag' | 'nasId'>>({
-        name: 1,
-        cidr: 1,
-        use: 1,
-        tag: 1,
-        nasId: 1,
-      })
-      .toArray();
-    const hits = pools.filter((p) => overlaps(p.cidr, `${ip}/32`));
-    const hard = hits.find((p) => p.use === 'fixed' || p.tag === 'public');
-    if (hard) {
-      const message =
-        hard.use === 'fixed'
-          ? `In fixed pool ${hard.name}: assign it from the subscriber's Fixed IP card`
-          : `In public pool ${hard.name}, which the router hands out to others`;
-      throw new AppError(400, 'VALIDATION_FAILED', message, {
-        issues: [{ in: 'body', path: 'network.staticIp', message }],
+    const { refuse, warn } = (await staticIpCheck(this.mongo.db, tenantId))(ip);
+    if (refuse)
+      throw new AppError(400, 'VALIDATION_FAILED', refuse, {
+        issues: [{ in: 'body', path: 'network.staticIp', message: refuse }],
       });
-    }
-    const soft = hits[0];
-    if (!soft) return null;
-    const router = await this.mongo.db
-      .collection<NasDeviceDoc>('nas_devices')
-      .findOne({ _id: soft.nasId }, { projection: { name: 1 } });
-    return `${ip} is inside private pool ${soft.name} on router ${router?.name ?? '?'}: that router may also hand it out`;
+    return warn ?? null;
   }
 
   async create(ctx: AuthContext, b: z.output<typeof createBody>) {
@@ -751,8 +723,8 @@ export class SubscribersService {
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
     const warning = b.network?.staticIp ? await this.staticIpCheck(ctx.tenantId, b.network.staticIp) : null;
-    // Public fixed plan: the next free address of the chosen router, written with the subscriber (one insert).
-    let fixedNet: Partial<SubscriberDoc['network']> = {};
+    // Public fixed plan: the next free address of the chosen router, taken in the same transaction as the insert.
+    let fixedOn: NasDeviceDoc | null = null;
     const plan = b.planId
       ? await this.mongo.db
           .collection<PlanDoc>('plans')
@@ -763,10 +735,7 @@ export class SubscribersService {
       if (!b.routerId) throw conflict(FIXED_NEEDS_ROUTER);
       if (b.network?.staticIp)
         throw conflict('A Public fixed plan gets its address from the router; leave the static IP empty');
-      const n = await this.fixedRouter.managed(ctx, b.routerId);
-      const c = await firstFreeFixedIp(this.mongo.db, ctx.tenantId, n._id);
-      if (!c) throw conflict(`No free address in the fixed pools of router ${n.name}. Nothing was changed.`);
-      fixedNet = { staticIp: c.ip, fixedPoolId: c.pool._id, fixedNasId: c.pool.nasId };
+      fixedOn = await this.fixedRouter.managed(ctx, b.routerId);
     }
     const tenant = await this.mongo.db
       .collection<TenantDoc>('tenants')
@@ -781,14 +750,15 @@ export class SubscribersService {
           tenantId: ctx.tenantId,
           actor: ctx.userId.toHexString(),
           ...owner,
+          ...(fixedOn ? { fixedNasId: fixedOn._id } : {}),
         },
-        (({ network, ...rest }) => ({ ...rest, network: { ...network, ...fixedNet } }))(
-          toNewSubscriber(b, plain, tenant?.stateCode),
-        ),
+        toNewSubscriber(b, plain, tenant?.stateCode),
       );
       noteChange({ after: doc, entityId: doc._id });
       return withWarning(await this.view(ctx, doc, b.pppoePassword ? undefined : plain), warning);
     } catch (e) {
+      if (e instanceof NoFreeFixedIp)
+        throw conflict(`No free address in the fixed pools of router ${fixedOn?.name}. Nothing was changed.`);
       if ((e as { code?: number }).code === 11000) duplicate(e);
       throw e;
     }

@@ -1,8 +1,11 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Body, Controller, Delete, Get, Inject, Injectable, Param, Patch, Post, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { ObjectId, type ClientSession, type Filter } from 'mongodb';
 import { z } from 'zod';
 import {
+  inPool,
+  liveNameOf,
   ScopedDb,
   staticIpsInPools,
   type IpPoolDoc,
@@ -18,15 +21,26 @@ import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams, okResponse } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
-import { isPrivate, overlaps, subnet, type Subnet } from './ipv4.js';
+import { isPrivate, overlaps, parseIp, subnet, type Subnet } from './ipv4.js';
 import { NasService } from './nas.js';
 import { Outbox } from '../sync/outbox.js';
 import { advancedAddressing, assertAdvancedAddressing } from '../features.js';
 import { RouterLiveService } from './router-live.js';
+import {
+  isPanelPool,
+  natCovers,
+  poolConflict,
+  POOL_COMMENT,
+  rangesWithout,
+  readNat,
+  readOwnIps,
+  readPools,
+  sameRanges,
+} from './routeros/pools.js';
 import { rosString } from './routeros/setup-script.js';
 
-/** Comment on pools the panel created on a router; only those are ever removed there. */
-export const POOL_COMMENT = 'isp-radius pool';
+const READ_ONLY =
+  'The panel’s login on this router is read-only: paste the commands, or run the setup again over api-ssl.';
 const MAX_POOLS = 100;
 
 const poolName = z
@@ -52,7 +66,8 @@ const createBody = z.object({
   status: poolFields.status.default('active'),
   provisioning: poolFields.provisioning.default(true),
   allIps: poolFields.allIps.default(false),
-  default: poolFields.default.default(false),
+  /** Left out: the router's first pool of its tag becomes the default. */
+  default: poolFields.default.optional(),
   /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. Set once. */
   use: z.enum(['dynamic', 'fixed']).default('dynamic'),
   remark: poolFields.remark.optional(),
@@ -87,6 +102,8 @@ const poolView = z.object({
   status: z.enum(['active', 'inactive']),
   provisioning: z.boolean(),
   default: z.boolean(),
+  /** Read back from the router (customers may get it). Always true where the panel cannot read pools (not MikroTik). */
+  live: z.boolean(),
   use: z.enum(['dynamic', 'fixed']),
   remark: z.string().nullable(),
   /** Live sessions on this router holding an address in the pool (null: RADIUS database not reachable). */
@@ -116,6 +133,10 @@ const checkView = z.object({
   problem: z.string().nullable(),
   /** Pools RADIUS may name for logins through this router that the router does not have. */
   missing: z.array(z.object({ name: z.string(), usedBy: z.array(z.string()) })),
+  /** Every pool on the router now; panel: the panel created it (the others are never changed). */
+  onRouter: z.array(z.object({ name: z.string(), ranges: z.string(), panel: z.boolean() })),
+  /** The panel's private pools no source NAT rule on the router covers. */
+  noNat: z.array(z.string()),
 });
 
 const staticInPoolsView = z.object({
@@ -133,7 +154,17 @@ const staticInPoolsView = z.object({
   ),
 });
 
-const sub = (p: Pick<IpPoolDoc, 'cidr' | 'allIps'>): Subnet => subnet(p.cidr, undefined, p.allIps)!;
+type Block = Pick<IpPoolDoc, 'cidr' | 'allIps' | 'ownIps'>;
+const sub = (p: Block): Subnet => subnet(p.cidr, undefined, p.allIps)!;
+/** What the router hands out: the block without the router's own addresses. */
+const rangesOf = (p: Block) => rangesWithout(sub(p), p.ownIps ?? []);
+const sizeOf = (p: Block) => sub(p).total - (p.ownIps?.length ?? 0);
+const isMikrotik = (n: NasDeviceDoc) => (n.vendor ?? 'mikrotik') === 'mikrotik';
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Router API failed');
+const refused = (status: 400 | 409, path: string, message: string) =>
+  new AppError(status, status === 400 ? 'VALIDATION_FAILED' : 'CONFLICT', message, {
+    issues: [{ in: 'body', path, message }],
+  });
 
 const toView = (p: IpPoolDoc, inUse: number | null): z.output<typeof poolView> => {
   const s = sub(p);
@@ -146,13 +177,14 @@ const toView = (p: IpPoolDoc, inUse: number | null): z.output<typeof poolView> =
     broadcast: s.broadcast,
     first: s.first,
     last: s.last,
-    total: s.total,
-    ranges: s.ranges,
+    total: sizeOf(p),
+    ranges: rangesOf(p),
     allIps: p.allIps,
     tag: p.tag,
     status: p.status,
     provisioning: p.provisioning,
     default: p.default ?? false,
+    live: liveNameOf(p) === p.name,
     use: p.use ?? 'dynamic',
     remark: p.remark ?? null,
     inUse,
@@ -163,13 +195,20 @@ const toView = (p: IpPoolDoc, inUse: number | null): z.output<typeof poolView> =
   };
 };
 
-/** RouterOS commands that create or update the router's pools (manual fallback; no secrets in them). */
-export function poolsScript(pools: Pick<IpPoolDoc, 'name' | 'cidr' | 'allIps'>[]): string {
+/** RouterOS commands that create or update the router's pools; a pool the panel did not make is left as it is. */
+export function poolsScript(pools: (Block & Pick<IpPoolDoc, 'name' | 'liveName'>)[]): string {
+  const comment = rosString(POOL_COMMENT);
   const lines = pools.map((p) => {
     const name = rosString(p.name);
-    const ranges = rosString(sub(p).ranges);
-    const comment = rosString(POOL_COMMENT);
-    return `:if ([:len [/ip pool find where name=${name}]] = 0) do={ /ip pool add name=${name} ranges=${ranges} comment=${comment} } else={ /ip pool set [find where name=${name}] ranges=${ranges} comment=${comment} }`;
+    const values = `name=${name} ranges=${rosString(rangesOf(p))} comment=${comment}`;
+    const ours = (n: string) => `[/ip pool find where name=${n} comment=${comment}]`;
+    // Renamed in the panel: the router still has the old name.
+    const old = liveNameOf(p);
+    const find =
+      old && old !== p.name
+        ? `:local p ${ours(rosString(old))}; :if ([:len $p] = 0) do={ :set p ${ours(name)} }`
+        : `:local p ${ours(name)}`;
+    return `{ ${find}; :if ([:len $p] > 0) do={ /ip pool set $p ${values} } else={ :if ([:len [/ip pool find where name=${name}]] = 0) do={ /ip pool add ${values} } else={ :put ("isp-radius: pool " . ${name} . " was not made by the panel - left as it is") } } }`;
   });
   return [`# Bharat Radius IP pools (${pools.length}). Paste into the router terminal.`, ...lines, ''].join(
     '\n',
@@ -201,14 +240,11 @@ export class IpPoolsService {
 
   /** Why the panel cannot push to this router (null: it can try). */
   private static pushProblem(n: NasDeviceDoc): string | null {
-    if ((n.vendor ?? 'mikrotik') !== 'mikrotik')
-      return 'Not a MikroTik router: create the pools on it yourself.';
+    if (!isMikrotik(n)) return 'Not a MikroTik router: create the pools on it yourself.';
     if (!n.api?.enabled)
-      return 'No API login on this router yet: run the one-line setup, then save the pools again.';
+      return 'No API login on this router yet: run the one-line setup, then press Check the router.';
     if (!n.api.tls)
       return 'The panel changes a router only over api-ssl, and this one uses the unencrypted api: paste the commands, or turn on api-ssl.';
-    if (!n.setup?.options?.managePools)
-      return 'The panel does not manage this router’s IP pools. Re-run the setup with “Let the panel manage IP pools”, or paste the commands.';
     return null;
   }
 
@@ -251,6 +287,67 @@ export class IpPoolsService {
         `Overlaps public pool ${far.name} (${far.cidr}) on router ${router?.name ?? 'another router'}`,
       );
     }
+  }
+
+  /** The router's pools and own addresses (read-only), or why they could not be read. */
+  private async readRouter(n: NasDeviceDoc) {
+    if (!isMikrotik(n) || !n.api?.enabled) return { unread: IpPoolsService.pushProblem(n)!, manual: true };
+    const run = (w: string[]) => this.live.command(n, w);
+    try {
+      return { rows: await readPools(run), own: await readOwnIps(run) };
+    } catch (e) {
+      return { unread: messageOf(e), manual: false };
+    }
+  }
+
+  /** The router would hand these addresses out to others. A fixed pool may hold them: they are skipped there. */
+  private async assertNoStaticIps(tenantId: ObjectId, p: Block) {
+    const subs = await this.mongo.db
+      .collection<SubscriberDoc>('subscribers')
+      .find({ tenantId, 'network.staticIp': { $type: 'string' } })
+      .project<Pick<SubscriberDoc, 'network'>>({ 'network.staticIp': 1 })
+      .toArray();
+    const hits = subs.map((s) => s.network.staticIp!).filter((ip) => parseIp(ip) !== null && inPool(p, ip));
+    if (hits.length)
+      throw refused(
+        409,
+        'cidr',
+        `${hits.length} customer${hits.length === 1 ? ' has a static IP' : 's have static IPs'} in this block (${hits.slice(0, 3).join(', ')}): the router would hand ${hits.length === 1 ? 'it' : 'them'} out to others`,
+      );
+  }
+
+  private static assertTag(tag: IpPoolDoc['tag'], cidr: string) {
+    if (tag === 'public' && isPrivate(cidr))
+      throw refused(400, 'tag', `${cidr} is a private block: it cannot be a public pool`);
+  }
+
+  /** RADIUS sends the plan's pool name to every router, so the pool must stay under that name. */
+  private async assertNotNamed(p: IpPoolDoc, what: string) {
+    if (p.use === 'fixed') return;
+    const plans = await this.mongo.db
+      .collection<PlanDoc>('plans')
+      .find({ tenantId: p.tenantId, status: 'active', ipPool: p.name })
+      .project<Pick<PlanDoc, 'name'>>({ name: 1 })
+      .toArray();
+    if (plans.length)
+      throw conflict(
+        `Active plan${plans.length === 1 ? '' : 's'} ${plans
+          .slice(0, 5)
+          .map((x) => x.name)
+          .join(
+            ', ',
+          )} name${plans.length === 1 ? 's' : ''} pool ${p.name}: change the plan first, then ${what} the pool`,
+      );
+  }
+
+  private currentDefault(p: Pick<IpPoolDoc, '_id' | 'tenantId' | 'nasId' | 'tag'>) {
+    return this.col().findOne({
+      tenantId: p.tenantId,
+      nasId: p.nasId,
+      tag: p.tag,
+      default: true,
+      _id: { $ne: p._id },
+    });
   }
 
   /** A fixed pool with addresses given to subscribers cannot be deleted or resized (release them first). */
@@ -354,7 +451,9 @@ export class IpPoolsService {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const s = IpPoolsService.subnetOf(b.cidr, b.netmask, b.allIps);
     const tag = b.tag ?? (isPrivate(s.cidr) ? 'private' : 'public');
+    IpPoolsService.assertTag(tag, s.cidr);
     await this.assertFree(n, b.name, s.cidr, tag);
+    const fixed = b.use === 'fixed';
     const now = new Date();
     const actor = ctx.userId.toHexString();
     const doc: IpPoolDoc = {
@@ -367,27 +466,73 @@ export class IpPoolsService {
       tag,
       status: b.status,
       provisioning: b.provisioning,
-      ...(b.default ? { default: true } : {}),
-      ...(b.use === 'fixed' ? { use: 'fixed' as const } : {}),
+      ...(fixed ? { use: 'fixed' as const } : {}),
+      // Not given to customers until the panel has read it back from the router.
+      ...(!fixed && isMikrotik(n) ? { liveName: '' } : {}),
       ...(b.remark ? { remark: b.remark } : {}),
       createdAt: now,
       updatedAt: now,
       createdBy: actor,
       updatedBy: actor,
     };
-    if (doc.default || doc.use === 'fixed') await assertAdvancedAddressing(this.mongo.db, n.tenantId);
-    IpPoolsService.assertDefaultUsable(doc);
+    if (b.default || fixed) await assertAdvancedAddressing(this.mongo.db, n.tenantId);
+    IpPoolsService.assertDefaultUsable({ ...doc, default: b.default ?? false });
+    if (!fixed) await this.assertNoStaticIps(n.tenantId, doc);
+    const router = await this.readRouter(n);
+    if (router.rows) {
+      const clash = poolConflict(router.rows, [doc.name], s);
+      if (clash) throw refused(409, clash.path, clash.message);
+      const own = router.own.filter((ip) => inPool(doc, ip));
+      if (own.length) doc.ownIps = own;
+      if (!rangesOf(doc)) throw refused(409, 'cidr', 'The block holds only the router’s own addresses');
+    }
+    const makeDefault = b.default ?? (await this.firstOfKind(doc));
     await this.save(
       async (session) => {
         await this.col().insertOne(doc, { session });
         return doc;
       },
       doc,
-      !!doc.default,
+      false,
     );
-    noteChange({ after: { nas: n.name, ...doc }, entityId: doc._id });
-    const synced = doc.status === 'active' && doc.use !== 'fixed' ? await this.push(n, doc) : doc;
-    return toView(synced, null);
+    noteChange({ after: { nas: n.name, ...doc, default: makeDefault }, entityId: doc._id });
+    let out = doc.status === 'active' && !fixed ? await this.push(n, doc, router) : doc;
+    if (makeDefault) {
+      if (liveNameOf(out) === out.name || !(await this.currentDefault(out))) out = await this.setDefault(out);
+      else {
+        const message = `${out.sync?.message ?? 'Not on the router yet.'} The default pool in use stays until then: make this one the default once it is on the router.`;
+        out = { ...out, sync: { state: 'manual', at: now, ...out.sync, message } };
+        await this.col().updateOne({ _id: out._id }, { $set: { sync: out.sync! } });
+      }
+    }
+    return toView(out, null);
+  }
+
+  /** Default pools need advanced addressing; without it nothing uses one. */
+  private async firstOfKind(p: IpPoolDoc): Promise<boolean> {
+    if (p.use === 'fixed' || p.status !== 'active' || !p.provisioning) return false;
+    if (!(await advancedAddressing(this.mongo.db, p.tenantId))) return false;
+    return !(await this.col().countDocuments({
+      tenantId: p.tenantId,
+      nasId: p.nasId,
+      tag: p.tag,
+      use: { $ne: 'fixed' },
+    }));
+  }
+
+  private async setDefault(p: IpPoolDoc): Promise<IpPoolDoc> {
+    const after = await this.save(
+      (session) =>
+        this.col().findOneAndUpdate(
+          { _id: p._id },
+          { $set: { default: true } },
+          { returnDocument: 'after', session },
+        ),
+      { ...p, default: true },
+      true,
+    );
+    if (!after) throw notFound('IP pool');
+    return after;
   }
 
   /** The pool and its router, if the caller manages that router (404 otherwise, also across ISPs). */
@@ -406,8 +551,18 @@ export class IpPoolsService {
     const s = IpPoolsService.subnetOf(b.cidr ?? cur.cidr, b.cidr ? b.netmask : undefined, allIps);
     const name = b.name ?? cur.name;
     const tag = b.tag ?? cur.tag;
+    const moved = s.cidr !== cur.cidr || allIps !== cur.allIps;
+    if (name !== cur.name) await this.assertNotNamed(cur, 'rename');
+    if (moved || tag !== cur.tag) IpPoolsService.assertTag(tag, s.cidr);
     if (name !== cur.name || s.cidr !== cur.cidr || tag !== cur.tag)
       await this.assertFree(n, name, s.cidr, tag, cur._id);
+    if (cur.use !== 'fixed' && (moved || (b.status === 'active' && cur.status !== 'active')))
+      await this.assertNoStaticIps(cur.tenantId, { cidr: s.cidr, allIps });
+    const oldNames = [cur.name, liveNameOf(cur)].filter((x) => x && x !== name);
+    const router = name !== cur.name || moved || b.status === 'active' ? await this.readRouter(n) : null;
+    const clash = router?.rows && poolConflict(router.rows, [name, ...oldNames], s);
+    if (clash && (name !== cur.name || moved || cur.status !== 'active'))
+      throw refused(409, clash.path, clash.message);
     const set: Partial<IpPoolDoc> = {
       name,
       cidr: s.cidr,
@@ -415,6 +570,9 @@ export class IpPoolsService {
       updatedAt: new Date(),
       updatedBy: ctx.userId.toHexString(),
     };
+    // The router has the old name until the new one is read back; RADIUS keeps sending the old one.
+    if (name !== cur.name && cur.use !== 'fixed' && isMikrotik(n)) set.liveName = liveNameOf(cur);
+    if (moved) set.ownIps = (router?.own ?? []).filter((ip) => inPool({ cidr: s.cidr, allIps }, ip));
     if (b.tag) set.tag = b.tag;
     if (b.status) set.status = b.status;
     if (b.provisioning !== undefined) set.provisioning = b.provisioning;
@@ -425,7 +583,15 @@ export class IpPoolsService {
     else if (b.default === false) unset.default = '';
     const isDefault = b.default ?? cur.default ?? false;
     // Making a pool the default needs the feature; clearing a default never does.
-    if (isDefault && !cur.default) await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
+    if (isDefault && !cur.default) {
+      await assertAdvancedAddressing(this.mongo.db, cur.tenantId);
+      if (!liveNameOf(cur) && (await this.currentDefault({ ...cur, tag })))
+        throw refused(
+          409,
+          'default',
+          'Not on the router yet: the default pool in use stays until this one is there',
+        );
+    }
     IpPoolsService.assertDefaultUsable({
       default: isDefault,
       status: b.status ?? cur.status,
@@ -449,11 +615,9 @@ export class IpPoolsService {
     );
     if (!after) throw notFound('IP pool');
     noteChange({ before: cur, after, entityId: cur._id });
-    const routerChanged =
-      after.name !== cur.name || sub(after).ranges !== sub(cur).ranges || b.status === 'active';
     const synced =
-      after.status === 'active' && after.use !== 'fixed' && routerChanged
-        ? await this.push(n, after, cur.name)
+      after.status === 'active' && after.use !== 'fixed' && router
+        ? await this.push(n, after, router)
         : after;
     return toView(synced, null);
   }
@@ -461,6 +625,7 @@ export class IpPoolsService {
   async remove(ctx: AuthContext, poolId: ObjectId) {
     const { n, cur } = await this.load(ctx, poolId);
     if (cur.use === 'fixed') await this.assertUnassigned(cur);
+    await this.assertNotNamed(cur, 'delete');
     await this.save(
       async (session) => {
         await this.col().deleteOne({ _id: cur._id }, { session });
@@ -472,11 +637,11 @@ export class IpPoolsService {
     noteChange({ before: cur, entityId: cur._id });
     // Only pools this panel created (by comment) are removed on the router; a failure leaves it there.
     if (cur.use !== 'fixed' && !IpPoolsService.pushProblem(n))
-      await this.live
-        .command(n, ['/ip/pool/print', `?name=${cur.name}`, `?comment=${POOL_COMMENT}`, '=.proplist=.id'])
-        .then(async (r) => {
-          for (const x of r.re)
-            if (x['.id']) await this.live.command(n, ['/ip/pool/remove', `=.id=${x['.id']}`]);
+      await readPools((w) => this.live.command(n, w))
+        .then(async (rows) => {
+          for (const x of rows)
+            if (isPanelPool(x) && [cur.name, liveNameOf(cur)].includes(x.name ?? ''))
+              await this.live.command(n, ['/ip/pool/remove', `=.id=${x['.id']!}`]);
         })
         .catch(() => undefined);
     return { ok: true as const };
@@ -496,13 +661,19 @@ export class IpPoolsService {
     return { ok: true as const };
   }
 
-  /** Push every active pool again (after the setup gave the panel write access, or a failure). */
+  /** Looks at the router: puts missing pools there when the panel may write, and takes read-back ones live. */
   async syncAll(ctx: AuthContext, nasId: ObjectId) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
-    const pools = await this.col()
-      .find({ tenantId: n.tenantId, nasId: n._id, status: 'active', use: { $ne: 'fixed' } })
-      .toArray();
-    for (const p of pools) await this.push(n, p);
+    const pools = await this.col().find({ tenantId: n.tenantId, nasId: n._id, status: 'active' }).toArray();
+    const router = pools.length ? await this.readRouter(n) : null;
+    for (const p of pools)
+      if (p.use !== 'fixed') await this.push(n, p, router!);
+      // Fixed pools are not on the router; only its own addresses matter there.
+      else if (router!.own)
+        await this.col().updateOne(
+          { _id: p._id },
+          { $set: { ownIps: router!.own.filter((ip) => inPool(p, ip)) } },
+        );
     return this.list(ctx, nasId);
   }
 
@@ -516,19 +687,17 @@ export class IpPoolsService {
   }
 
   /**
-   * Read-only: do the pools RADIUS may send as Framed-Pool for logins through this router exist on it (its default
-   * pools, and pool names of active plans)? Warns only; a missing pool never blocks a login here.
+   * Read-only: the pools on the router; which ones RADIUS may send as Framed-Pool for logins through it are missing
+   * (its default pools, and pool names of active plans); and private pools without NAT. Warns only.
    */
   async check(ctx: AuthContext, nasId: ObjectId): Promise<z.output<typeof checkView>> {
     const n = await this.nas.doc(ctx, nasId, 'manage');
-    await assertAdvancedAddressing(this.mongo.db, n.tenantId);
     const need = new Map<string, string[]>();
     const add = (name: string, why: string) => need.set(name, [...(need.get(name) ?? []), why]);
-    for (const p of await this.col()
-      .find({ tenantId: n.tenantId, nasId: n._id, default: true, status: 'active' })
-      .project<Pick<IpPoolDoc, 'name' | 'tag'>>({ name: 1, tag: 1 })
-      .toArray())
-      add(p.name, `default ${p.tag} pool`);
+    const mine = await this.col()
+      .find({ tenantId: n.tenantId, nasId: n._id, status: 'active', use: { $ne: 'fixed' } })
+      .toArray();
+    for (const p of mine) if (p.default && liveNameOf(p)) add(liveNameOf(p), `default ${p.tag} pool`);
     for (const p of await this.mongo.db
       .collection<PlanDoc>('plans')
       .find({ tenantId: n.tenantId, status: 'active', ipPool: { $type: 'string' } })
@@ -536,27 +705,71 @@ export class IpPoolsService {
       .limit(500)
       .toArray())
       add(p.ipPool!, `plan ${p.name}`);
-    if (!need.size) return { checked: true, problem: null, missing: [] };
-    if ((n.vendor ?? 'mikrotik') !== 'mikrotik')
-      return { checked: false, problem: 'Not a MikroTik router: check its pools yourself.', missing: [] };
-    if (!n.api?.enabled)
-      return {
-        checked: false,
-        problem: 'No API login on this router yet: run the one-line setup.',
-        missing: [],
-      };
-    let have: Set<string>;
+    const not = (problem: string) => ({ checked: false, problem, missing: [], onRouter: [], noNat: [] });
+    if (!isMikrotik(n) || !n.api?.enabled) return not(IpPoolsService.pushProblem(n)!);
+    const run = (w: string[]) => this.live.command(n, w);
     try {
-      const r = await this.live.command(n, ['/ip/pool/print', '=.proplist=name']);
-      have = new Set(r.re.map((x) => x.name ?? ''));
+      const rows = await readPools(run);
+      const have = new Set(rows.map((x) => x.name));
+      const privates = mine.filter((p) => p.tag === 'private');
+      const nat = privates.length ? await readNat(run) : null;
+      return {
+        checked: true,
+        problem: null,
+        missing: [...need].filter(([name]) => !have.has(name)).map(([name, usedBy]) => ({ name, usedBy })),
+        onRouter: rows.map((x) => ({
+          name: x.name ?? '',
+          ranges: x.ranges ?? '',
+          panel: isPanelPool(x),
+        })),
+        noNat: nat ? privates.filter((p) => !natCovers(nat.rules, nat.lists, p.cidr)).map((p) => p.name) : [],
+      };
     } catch (e) {
-      return { checked: false, problem: e instanceof Error ? e.message : 'Router API failed', missing: [] };
+      return not(messageOf(e));
     }
-    return {
-      checked: true,
-      problem: null,
-      missing: [...need].filter(([name]) => !have.has(name)).map(([name, usedBy]) => ({ name, usedBy })),
-    };
+  }
+
+  /**
+   * Pool names plans use that no router of the ISP has: name -> the warning. The panel's live pools first, then the
+   * routers themselves (operators' own pools count).
+   */
+  async unknownNames(tenantId: ObjectId, names: string[]): Promise<Map<string, string>> {
+    const left = new Set(names);
+    if (left.size)
+      for (const p of await this.col()
+        .find({ tenantId, status: 'active', use: { $ne: 'fixed' } })
+        .project<Pick<IpPoolDoc, 'name' | 'liveName'>>({ name: 1, liveName: 1 })
+        .toArray())
+        left.delete(liveNameOf(p));
+    if (!left.size) return new Map();
+    const routers = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find({ tenantId, status: 'active' })
+      .toArray();
+    let unread = 0;
+    await Promise.all(
+      routers.map(async (n) => {
+        try {
+          if (!isMikrotik(n) || !n.api?.enabled) throw new Error('not readable');
+          // An offline router must not hold up saving a plan.
+          const r = await Promise.race([
+            this.live.command(n, ['/ip/pool/print', '=.proplist=name']),
+            sleep(5_000, null, { ref: false }),
+          ]);
+          if (!r) throw new Error('no answer');
+          for (const x of r.re) left.delete(x.name ?? '');
+        } catch {
+          unread++;
+        }
+      }),
+    );
+    const note = unread ? ` (${unread} router${unread === 1 ? '' : 's'} could not be checked)` : '';
+    return new Map(
+      [...left].map((x) => [
+        x,
+        `No router has an IP pool named "${x}"${note}. Customers on this plan get no address until it is created.`,
+      ]),
+    );
   }
 
   /**
@@ -600,7 +813,7 @@ export class IpPoolsService {
           : null;
       for (const p of mine) {
         const used = p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : live?.get(p.cidr);
-        const total = sub(p).total;
+        const total = sizeOf(p);
         if (used !== undefined && total > 0 && used / total >= POOL_FULL_SHARE)
           out.push({ pool: p.name, router: r.name, used, total });
       }
@@ -641,10 +854,16 @@ export class IpPoolsService {
         provisioning: true,
         use: { $ne: 'fixed' },
       } satisfies Filter<IpPoolDoc>)
-      .project<Pick<IpPoolDoc, 'name' | 'tag' | 'nasId'>>({ name: 1, tag: 1, nasId: 1 })
+      .project<Pick<IpPoolDoc, 'name' | 'liveName' | 'tag' | 'nasId'>>({
+        name: 1,
+        liveName: 1,
+        tag: 1,
+        nasId: 1,
+      })
       .toArray();
     const out = new Map<string, z.output<typeof namesView>[number]>();
     for (const p of pools) {
+      if (liveNameOf(p) !== p.name) continue;
       const e = out.get(p.name) ?? { name: p.name, tag: p.tag, routers: [] };
       e.routers.push(byId.get(p.nasId.toHexString()) ?? '');
       out.set(p.name, e);
@@ -652,47 +871,61 @@ export class IpPoolsService {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Create or update the pool on the router; records the outcome on the pool. */
-  private async push(n: NasDeviceDoc, p: IpPoolDoc, previousName?: string): Promise<IpPoolDoc> {
-    const problem = IpPoolsService.pushProblem(n);
-    let sync: NonNullable<IpPoolDoc['sync']>;
-    if (problem) sync = { state: 'manual', at: new Date(), message: problem };
-    else {
-      try {
-        const ranges = sub(p).ranges;
-        const found = await this.live.command(n, [
-          '/ip/pool/print',
-          `?name=${previousName ?? p.name}`,
-          '=.proplist=.id',
-        ]);
-        const id = found.re[0]?.['.id'];
-        await this.live.command(
-          n,
-          id
-            ? [
-                '/ip/pool/set',
-                `=.id=${id}`,
-                `=name=${p.name}`,
-                `=ranges=${ranges}`,
-                `=comment=${POOL_COMMENT}`,
-              ]
-            : ['/ip/pool/add', `=name=${p.name}`, `=ranges=${ranges}`, `=comment=${POOL_COMMENT}`],
-        );
-        sync = { state: 'synced', at: new Date() };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : 'Router refused the command';
-        sync = /permission/i.test(msg)
-          ? {
-              state: 'manual',
-              at: new Date(),
-              message:
-                'The panel’s API login is read-only on the router. Re-run the setup with “Let the panel manage IP pools”, or paste the commands.',
-            }
-          : { state: 'failed', at: new Date(), message: msg.slice(0, 300) };
-      }
+  /**
+   * Creates or updates our pool on the router when the panel may write, reads it back and records the outcome. Only a
+   * pool read back as saved goes live. A pool the panel did not make is never touched.
+   */
+  private async push(
+    n: NasDeviceDoc,
+    p: IpPoolDoc,
+    router: Awaited<ReturnType<IpPoolsService['readRouter']>>,
+  ): Promise<IpPoolDoc> {
+    if (!isMikrotik(n)) return this.record(p, { state: 'manual', at: new Date(), message: router.unread! });
+    const done = (state: 'synced' | 'manual' | 'failed', message?: string, ownIps = p.ownIps) =>
+      this.record(
+        { ...p, ...(ownIps ? { ownIps } : {}) },
+        { state, at: new Date(), ...(message ? { message: message.slice(0, 300) } : {}) },
+      );
+    if (!router.rows) return done(router.manual ? 'manual' : 'failed', router.unread);
+    const own = router.own.filter((ip) => inPool(p, ip));
+    const names = [p.name, liveNameOf(p)].filter(Boolean);
+    const clash = poolConflict(router.rows, names, sub(p));
+    if (clash) return done('failed', clash.message);
+    const ranges = rangesOf({ ...p, ownIps: own });
+    if (!ranges) return done('failed', 'The block holds only the router’s own addresses');
+    const ours = (rows: typeof router.rows, name: string) =>
+      rows.find((r) => isPanelPool(r) && r.name === name);
+    const there = (rows: typeof router.rows) => sameRanges(ours(rows, p.name)?.ranges ?? '', ranges);
+    if (there(router.rows)) return done('synced', undefined, own);
+    const cannot = IpPoolsService.pushProblem(n);
+    if (cannot) return done('manual', cannot, own);
+    try {
+      const values = [`=name=${p.name}`, `=ranges=${ranges}`, `=comment=${POOL_COMMENT}`];
+      const row = ours(router.rows, liveNameOf(p)) ?? ours(router.rows, p.name);
+      await this.live.command(
+        n,
+        row ? ['/ip/pool/set', `=.id=${row['.id']!}`, ...values] : ['/ip/pool/add', ...values],
+      );
+      const back = await readPools((w) => this.live.command(n, w));
+      return there(back)
+        ? done('synced', undefined, own)
+        : done('failed', 'The router did not keep the pool as saved: press Check the router', own);
+    } catch (e) {
+      const msg = messageOf(e);
+      return /permission/i.test(msg) ? done('manual', READ_ONLY, own) : done('failed', msg, own);
     }
-    await this.col().updateOne({ _id: p._id }, { $set: { sync } });
-    return { ...p, sync };
+  }
+
+  private async record(p: IpPoolDoc, sync: NonNullable<IpPoolDoc['sync']>): Promise<IpPoolDoc> {
+    const live = sync.state === 'synced' ? { liveName: p.name } : {};
+    const set = { sync, ...(p.ownIps ? { ownIps: p.ownIps } : {}), ...live };
+    // RADIUS names the default pool: tell it when that name went live.
+    await this.outbox.tx(async (session) => {
+      await this.col().updateOne({ _id: p._id }, { $set: set }, { session });
+      if (live.liveName && p.default && liveNameOf(p) !== p.name)
+        await this.outbox.enqueue(session, p.tenantId, 'nas', p.nasId);
+    });
+    return { ...p, ...set };
   }
 }
 
@@ -757,7 +990,8 @@ export class IpPoolsController {
 
   @Post('nas/:id/pools/sync')
   @Endpoint({
-    summary: 'Push every active IP pool of a router to it again',
+    summary:
+      'Check a router’s active IP pools: missing ones are created when the panel may write; the ones read back go live',
     tags: ['nas'],
     audit: 'pool.sync',
     permission: 'nas.write',
@@ -811,7 +1045,7 @@ export class IpPoolsController {
   @Get('nas/:id/pools/check')
   @Endpoint({
     summary:
-      'Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have',
+      'Read-only: the pools on the router, pools RADIUS may name for it that it does not have, private pools without NAT',
     tags: ['nas'],
     permission: 'nas.read',
     params: idParams,

@@ -6139,1601 +6139,6 @@
         }
       }
     },
-    "/api/v1/plans": {
-      "get": {
-        "summary": "Plans",
-        "tags": ["plans"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "plans.read",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": ["active", "archived"]
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "reseller": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "code": {
-                                    "type": "string"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  }
-                                },
-                                "required": ["id", "code", "name"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "description": {
-                            "type": ["string", "null"]
-                          },
-                          "downloadKbps": {
-                            "type": "number"
-                          },
-                          "uploadKbps": {
-                            "type": "number"
-                          },
-                          "burst": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "downloadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  },
-                                  "uploadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  },
-                                  "thresholdDownloadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  },
-                                  "thresholdUploadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  },
-                                  "timeSecs": {
-                                    "type": "integer",
-                                    "minimum": 1,
-                                    "maximum": 3600
-                                  }
-                                },
-                                "required": [
-                                  "downloadKbps",
-                                  "uploadKbps",
-                                  "thresholdDownloadKbps",
-                                  "thresholdUploadKbps",
-                                  "timeSecs"
-                                ],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "rateLimit": {
-                            "type": "string"
-                          },
-                          "dataCapBytes": {
-                            "type": ["number", "null"]
-                          },
-                          "fup": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "downloadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  },
-                                  "uploadKbps": {
-                                    "type": "integer",
-                                    "minimum": 8,
-                                    "maximum": 100000000
-                                  }
-                                },
-                                "required": ["downloadKbps", "uploadKbps"],
-                                "additionalProperties": false
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "fupRate": {
-                            "type": ["string", "null"]
-                          },
-                          "fupCycle": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "enum": ["billing_cycle", "calendar_month"]
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "validityDays": {
-                            "type": "number"
-                          },
-                          "ipPool": {
-                            "type": ["string", "null"]
-                          },
-                          "addressType": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "simUse": {
-                            "type": "number"
-                          },
-                          "billingTypes": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "enum": ["prepaid", "postpaid"]
-                            }
-                          },
-                          "pricePaise": {
-                            "type": "number"
-                          },
-                          "gstRatePercent": {
-                            "type": "number"
-                          },
-                          "hsnSac": {
-                            "type": "string"
-                          },
-                          "extraAttributes": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "attribute": {
-                                  "type": "string"
-                                },
-                                "op": {
-                                  "type": "string"
-                                },
-                                "value": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": ["attribute", "op", "value"],
-                              "additionalProperties": false
-                            }
-                          },
-                          "status": {
-                            "type": "string",
-                            "enum": ["active", "archived"]
-                          },
-                          "radiusId": {
-                            "type": ["number", "null"]
-                          },
-                          "updatedAt": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "reseller",
-                          "name",
-                          "description",
-                          "downloadKbps",
-                          "uploadKbps",
-                          "burst",
-                          "rateLimit",
-                          "dataCapBytes",
-                          "fup",
-                          "fupRate",
-                          "fupCycle",
-                          "validityDays",
-                          "ipPool",
-                          "addressType",
-                          "simUse",
-                          "billingTypes",
-                          "pricePaise",
-                          "gstRatePercent",
-                          "hsnSac",
-                          "extraAttributes",
-                          "status",
-                          "radiusId",
-                          "updatedAt"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "nextCursor": {
-                      "type": ["string", "null"]
-                    }
-                  },
-                  "required": ["items", "nextCursor"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Create a plan",
-        "tags": ["plans"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "plans.write",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "downloadKbps": {
-                    "type": "integer",
-                    "minimum": 8,
-                    "maximum": 100000000
-                  },
-                  "uploadKbps": {
-                    "type": "integer",
-                    "minimum": 8,
-                    "maximum": 100000000
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
-                  },
-                  "description": {
-                    "type": "string",
-                    "maxLength": 500
-                  },
-                  "burst": {
-                    "type": "object",
-                    "properties": {
-                      "downloadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      },
-                      "uploadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      },
-                      "thresholdDownloadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      },
-                      "thresholdUploadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      },
-                      "timeSecs": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 3600
-                      }
-                    },
-                    "required": [
-                      "downloadKbps",
-                      "uploadKbps",
-                      "thresholdDownloadKbps",
-                      "thresholdUploadKbps",
-                      "timeSecs"
-                    ]
-                  },
-                  "dataCapBytes": {
-                    "type": "integer",
-                    "minimum": 1000000,
-                    "maximum": 9007199254740991
-                  },
-                  "fup": {
-                    "type": "object",
-                    "properties": {
-                      "downloadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      },
-                      "uploadKbps": {
-                        "type": "integer",
-                        "minimum": 8,
-                        "maximum": 100000000
-                      }
-                    },
-                    "required": ["downloadKbps", "uploadKbps"]
-                  },
-                  "fupCycle": {
-                    "type": "string",
-                    "enum": ["billing_cycle", "calendar_month"]
-                  },
-                  "validityDays": {
-                    "default": 30,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3660
-                  },
-                  "ipPool": {
-                    "type": "string",
-                    "pattern": "^[\\w.-]{1,64}$"
-                  },
-                  "addressType": {
-                    "type": "string",
-                    "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                  },
-                  "simUse": {
-                    "default": 1,
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10
-                  },
-                  "billingTypes": {
-                    "default": ["prepaid"],
-                    "minItems": 1,
-                    "maxItems": 2,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": ["prepaid", "postpaid"]
-                    }
-                  },
-                  "pricePaise": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 2000000000
-                  },
-                  "gstRatePercent": {
-                    "default": 18,
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "const": 0
-                      },
-                      {
-                        "type": "number",
-                        "const": 5
-                      },
-                      {
-                        "type": "number",
-                        "const": 12
-                      },
-                      {
-                        "type": "number",
-                        "const": 18
-                      },
-                      {
-                        "type": "number",
-                        "const": 28
-                      }
-                    ]
-                  },
-                  "hsnSac": {
-                    "default": "998422",
-                    "type": "string",
-                    "pattern": "^\\d{4,8}$"
-                  },
-                  "extraAttributes": {
-                    "default": [],
-                    "maxItems": 20,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "attribute": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z][A-Za-z0-9-]{1,63}$"
-                        },
-                        "op": {
-                          "default": ":=",
-                          "type": "string",
-                          "enum": [":=", "=", "+="]
-                        },
-                        "value": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 253
-                        }
-                      },
-                      "required": ["attribute", "value"]
-                    }
-                  }
-                },
-                "required": ["downloadKbps", "uploadKbps", "name", "pricePaise"]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "reseller": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "code": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": "string"
-                            }
-                          },
-                          "required": ["id", "code", "name"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": ["string", "null"]
-                    },
-                    "downloadKbps": {
-                      "type": "number"
-                    },
-                    "uploadKbps": {
-                      "type": "number"
-                    },
-                    "burst": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdDownloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdUploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "timeSecs": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 3600
-                            }
-                          },
-                          "required": [
-                            "downloadKbps",
-                            "uploadKbps",
-                            "thresholdDownloadKbps",
-                            "thresholdUploadKbps",
-                            "timeSecs"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "rateLimit": {
-                      "type": "string"
-                    },
-                    "dataCapBytes": {
-                      "type": ["number", "null"]
-                    },
-                    "fup": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            }
-                          },
-                          "required": ["downloadKbps", "uploadKbps"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "fupRate": {
-                      "type": ["string", "null"]
-                    },
-                    "fupCycle": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["billing_cycle", "calendar_month"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "validityDays": {
-                      "type": "number"
-                    },
-                    "ipPool": {
-                      "type": ["string", "null"]
-                    },
-                    "addressType": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "simUse": {
-                      "type": "number"
-                    },
-                    "billingTypes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": ["prepaid", "postpaid"]
-                      }
-                    },
-                    "pricePaise": {
-                      "type": "number"
-                    },
-                    "gstRatePercent": {
-                      "type": "number"
-                    },
-                    "hsnSac": {
-                      "type": "string"
-                    },
-                    "extraAttributes": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "attribute": {
-                            "type": "string"
-                          },
-                          "op": {
-                            "type": "string"
-                          },
-                          "value": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["attribute", "op", "value"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": ["active", "archived"]
-                    },
-                    "radiusId": {
-                      "type": ["number", "null"]
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "reseller",
-                    "name",
-                    "description",
-                    "downloadKbps",
-                    "uploadKbps",
-                    "burst",
-                    "rateLimit",
-                    "dataCapBytes",
-                    "fup",
-                    "fupRate",
-                    "fupCycle",
-                    "validityDays",
-                    "ipPool",
-                    "addressType",
-                    "simUse",
-                    "billingTypes",
-                    "pricePaise",
-                    "gstRatePercent",
-                    "hsnSac",
-                    "extraAttributes",
-                    "status",
-                    "radiusId",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/plans/{id}": {
-      "get": {
-        "summary": "One plan",
-        "tags": ["plans"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "plans.read",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "reseller": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "code": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": "string"
-                            }
-                          },
-                          "required": ["id", "code", "name"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": ["string", "null"]
-                    },
-                    "downloadKbps": {
-                      "type": "number"
-                    },
-                    "uploadKbps": {
-                      "type": "number"
-                    },
-                    "burst": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdDownloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdUploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "timeSecs": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 3600
-                            }
-                          },
-                          "required": [
-                            "downloadKbps",
-                            "uploadKbps",
-                            "thresholdDownloadKbps",
-                            "thresholdUploadKbps",
-                            "timeSecs"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "rateLimit": {
-                      "type": "string"
-                    },
-                    "dataCapBytes": {
-                      "type": ["number", "null"]
-                    },
-                    "fup": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            }
-                          },
-                          "required": ["downloadKbps", "uploadKbps"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "fupRate": {
-                      "type": ["string", "null"]
-                    },
-                    "fupCycle": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["billing_cycle", "calendar_month"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "validityDays": {
-                      "type": "number"
-                    },
-                    "ipPool": {
-                      "type": ["string", "null"]
-                    },
-                    "addressType": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "simUse": {
-                      "type": "number"
-                    },
-                    "billingTypes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": ["prepaid", "postpaid"]
-                      }
-                    },
-                    "pricePaise": {
-                      "type": "number"
-                    },
-                    "gstRatePercent": {
-                      "type": "number"
-                    },
-                    "hsnSac": {
-                      "type": "string"
-                    },
-                    "extraAttributes": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "attribute": {
-                            "type": "string"
-                          },
-                          "op": {
-                            "type": "string"
-                          },
-                          "value": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["attribute", "op", "value"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": ["active", "archived"]
-                    },
-                    "radiusId": {
-                      "type": ["number", "null"]
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "reseller",
-                    "name",
-                    "description",
-                    "downloadKbps",
-                    "uploadKbps",
-                    "burst",
-                    "rateLimit",
-                    "dataCapBytes",
-                    "fup",
-                    "fupRate",
-                    "fupCycle",
-                    "validityDays",
-                    "ipPool",
-                    "addressType",
-                    "simUse",
-                    "billingTypes",
-                    "pricePaise",
-                    "gstRatePercent",
-                    "hsnSac",
-                    "extraAttributes",
-                    "status",
-                    "radiusId",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "summary": "Edit or archive a plan (online users on it get the new speed by CoA)",
-        "tags": ["plans"],
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "x-permission": "plans.write",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{24}$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 64
-                  },
-                  "description": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "maxLength": 500
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "downloadKbps": {
-                    "type": "integer",
-                    "minimum": 8,
-                    "maximum": 100000000
-                  },
-                  "uploadKbps": {
-                    "type": "integer",
-                    "minimum": 8,
-                    "maximum": 100000000
-                  },
-                  "burst": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "downloadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          },
-                          "uploadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          },
-                          "thresholdDownloadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          },
-                          "thresholdUploadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          },
-                          "timeSecs": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 3600
-                          }
-                        },
-                        "required": [
-                          "downloadKbps",
-                          "uploadKbps",
-                          "thresholdDownloadKbps",
-                          "thresholdUploadKbps",
-                          "timeSecs"
-                        ]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "dataCapBytes": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 1000000,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "fup": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "downloadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          },
-                          "uploadKbps": {
-                            "type": "integer",
-                            "minimum": 8,
-                            "maximum": 100000000
-                          }
-                        },
-                        "required": ["downloadKbps", "uploadKbps"]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "fupCycle": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": ["billing_cycle", "calendar_month"]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "validityDays": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3660
-                  },
-                  "ipPool": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "pattern": "^[\\w.-]{1,64}$"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "addressType": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "simUse": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 10
-                  },
-                  "billingTypes": {
-                    "minItems": 1,
-                    "maxItems": 2,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": ["prepaid", "postpaid"]
-                    }
-                  },
-                  "pricePaise": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 2000000000
-                  },
-                  "gstRatePercent": {
-                    "anyOf": [
-                      {
-                        "type": "number",
-                        "const": 0
-                      },
-                      {
-                        "type": "number",
-                        "const": 5
-                      },
-                      {
-                        "type": "number",
-                        "const": 12
-                      },
-                      {
-                        "type": "number",
-                        "const": 18
-                      },
-                      {
-                        "type": "number",
-                        "const": 28
-                      }
-                    ]
-                  },
-                  "hsnSac": {
-                    "type": "string",
-                    "pattern": "^\\d{4,8}$"
-                  },
-                  "extraAttributes": {
-                    "maxItems": 20,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "attribute": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z][A-Za-z0-9-]{1,63}$"
-                        },
-                        "op": {
-                          "default": ":=",
-                          "type": "string",
-                          "enum": [":=", "=", "+="]
-                        },
-                        "value": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 253
-                        }
-                      },
-                      "required": ["attribute", "value"]
-                    }
-                  },
-                  "status": {
-                    "type": "string",
-                    "enum": ["active", "archived"]
-                  },
-                  "confirmDisconnect": {
-                    "type": "boolean",
-                    "const": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "reseller": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "code": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": "string"
-                            }
-                          },
-                          "required": ["id", "code", "name"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": ["string", "null"]
-                    },
-                    "downloadKbps": {
-                      "type": "number"
-                    },
-                    "uploadKbps": {
-                      "type": "number"
-                    },
-                    "burst": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdDownloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "thresholdUploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "timeSecs": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 3600
-                            }
-                          },
-                          "required": [
-                            "downloadKbps",
-                            "uploadKbps",
-                            "thresholdDownloadKbps",
-                            "thresholdUploadKbps",
-                            "timeSecs"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "rateLimit": {
-                      "type": "string"
-                    },
-                    "dataCapBytes": {
-                      "type": ["number", "null"]
-                    },
-                    "fup": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "downloadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            },
-                            "uploadKbps": {
-                              "type": "integer",
-                              "minimum": 8,
-                              "maximum": 100000000
-                            }
-                          },
-                          "required": ["downloadKbps", "uploadKbps"],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "fupRate": {
-                      "type": ["string", "null"]
-                    },
-                    "fupCycle": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["billing_cycle", "calendar_month"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "validityDays": {
-                      "type": "number"
-                    },
-                    "ipPool": {
-                      "type": ["string", "null"]
-                    },
-                    "addressType": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "simUse": {
-                      "type": "number"
-                    },
-                    "billingTypes": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": ["prepaid", "postpaid"]
-                      }
-                    },
-                    "pricePaise": {
-                      "type": "number"
-                    },
-                    "gstRatePercent": {
-                      "type": "number"
-                    },
-                    "hsnSac": {
-                      "type": "string"
-                    },
-                    "extraAttributes": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "attribute": {
-                            "type": "string"
-                          },
-                          "op": {
-                            "type": "string"
-                          },
-                          "value": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["attribute", "op", "value"],
-                        "additionalProperties": false
-                      }
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": ["active", "archived"]
-                    },
-                    "radiusId": {
-                      "type": ["number", "null"]
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "reseller",
-                    "name",
-                    "description",
-                    "downloadKbps",
-                    "uploadKbps",
-                    "burst",
-                    "rateLimit",
-                    "dataCapBytes",
-                    "fup",
-                    "fupRate",
-                    "fupCycle",
-                    "validityDays",
-                    "ipPool",
-                    "addressType",
-                    "simUse",
-                    "billingTypes",
-                    "pricePaise",
-                    "gstRatePercent",
-                    "hsnSac",
-                    "extraAttributes",
-                    "status",
-                    "radiusId",
-                    "updatedAt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": ["code", "message", "requestId"],
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/network/live-speed": {
       "get": {
         "summary": "Live network speed: monitored router ports summed, all routers or the ones picked (poll every 2-3 s)",
@@ -9197,6 +7602,9 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "live": {
+                            "type": "boolean"
+                          },
                           "use": {
                             "type": "string",
                             "enum": ["dynamic", "fixed"]
@@ -9251,6 +7659,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "live",
                           "use",
                           "remark",
                           "inUse",
@@ -9363,7 +7772,6 @@
                     "type": "boolean"
                   },
                   "default": {
-                    "default": false,
                     "type": "boolean"
                   },
                   "remark": {
@@ -9437,6 +7845,9 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "live": {
+                      "type": "boolean"
+                    },
                     "use": {
                       "type": "string",
                       "enum": ["dynamic", "fixed"]
@@ -9491,6 +7902,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "live",
                     "use",
                     "remark",
                     "inUse",
@@ -9665,6 +8077,9 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "live": {
+                      "type": "boolean"
+                    },
                     "use": {
                       "type": "string",
                       "enum": ["dynamic", "fixed"]
@@ -9719,6 +8134,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "live",
                     "use",
                     "remark",
                     "inUse",
@@ -9837,7 +8253,7 @@
     },
     "/api/v1/nas/{id}/pools/sync": {
       "post": {
-        "summary": "Push every active IP pool of a router to it again",
+        "summary": "Check a router’s active IP pools: missing ones are created when the panel may write; the ones read back go live",
         "tags": ["nas"],
         "security": [
           {
@@ -9917,6 +8333,9 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "live": {
+                            "type": "boolean"
+                          },
                           "use": {
                             "type": "string",
                             "enum": ["dynamic", "fixed"]
@@ -9971,6 +8390,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "live",
                           "use",
                           "remark",
                           "inUse",
@@ -10235,7 +8655,7 @@
     },
     "/api/v1/nas/{id}/pools/check": {
       "get": {
-        "summary": "Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have",
+        "summary": "Read-only: the pools on the router, pools RADIUS may name for it that it does not have, private pools without NAT",
         "tags": ["nas"],
         "security": [
           {
@@ -10287,9 +8707,34 @@
                         "required": ["name", "usedBy"],
                         "additionalProperties": false
                       }
+                    },
+                    "onRouter": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "panel": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "ranges", "panel"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "noNat": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
-                  "required": ["checked", "problem", "missing"],
+                  "required": ["checked", "problem", "missing", "onRouter", "noNat"],
                   "additionalProperties": false
                 }
               }
@@ -10394,6 +8839,1625 @@
                     }
                   },
                   "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans": {
+      "get": {
+        "summary": "Plans",
+        "tags": ["plans"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.read",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["active", "archived"]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "reseller": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "code", "name"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": ["string", "null"]
+                          },
+                          "downloadKbps": {
+                            "type": "number"
+                          },
+                          "uploadKbps": {
+                            "type": "number"
+                          },
+                          "burst": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "downloadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  },
+                                  "uploadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  },
+                                  "thresholdDownloadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  },
+                                  "thresholdUploadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  },
+                                  "timeSecs": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 3600
+                                  }
+                                },
+                                "required": [
+                                  "downloadKbps",
+                                  "uploadKbps",
+                                  "thresholdDownloadKbps",
+                                  "thresholdUploadKbps",
+                                  "timeSecs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "rateLimit": {
+                            "type": "string"
+                          },
+                          "dataCapBytes": {
+                            "type": ["number", "null"]
+                          },
+                          "fup": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "downloadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  },
+                                  "uploadKbps": {
+                                    "type": "integer",
+                                    "minimum": 8,
+                                    "maximum": 100000000
+                                  }
+                                },
+                                "required": ["downloadKbps", "uploadKbps"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "fupRate": {
+                            "type": ["string", "null"]
+                          },
+                          "fupCycle": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["billing_cycle", "calendar_month"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "validityDays": {
+                            "type": "number"
+                          },
+                          "ipPool": {
+                            "type": ["string", "null"]
+                          },
+                          "addressType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "simUse": {
+                            "type": "number"
+                          },
+                          "billingTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": ["prepaid", "postpaid"]
+                            }
+                          },
+                          "pricePaise": {
+                            "type": "number"
+                          },
+                          "gstRatePercent": {
+                            "type": "number"
+                          },
+                          "hsnSac": {
+                            "type": "string"
+                          },
+                          "extraAttributes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "attribute": {
+                                  "type": "string"
+                                },
+                                "op": {
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["attribute", "op", "value"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": ["active", "archived"]
+                          },
+                          "radiusId": {
+                            "type": ["number", "null"]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "reseller",
+                          "name",
+                          "description",
+                          "downloadKbps",
+                          "uploadKbps",
+                          "burst",
+                          "rateLimit",
+                          "dataCapBytes",
+                          "fup",
+                          "fupRate",
+                          "fupCycle",
+                          "validityDays",
+                          "ipPool",
+                          "addressType",
+                          "simUse",
+                          "billingTypes",
+                          "pricePaise",
+                          "gstRatePercent",
+                          "hsnSac",
+                          "extraAttributes",
+                          "status",
+                          "radiusId",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nextCursor": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a plan",
+        "tags": ["plans"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "downloadKbps": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 100000000
+                  },
+                  "uploadKbps": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 100000000
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "burst": {
+                    "type": "object",
+                    "properties": {
+                      "downloadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      },
+                      "uploadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      },
+                      "thresholdDownloadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      },
+                      "thresholdUploadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      },
+                      "timeSecs": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3600
+                      }
+                    },
+                    "required": [
+                      "downloadKbps",
+                      "uploadKbps",
+                      "thresholdDownloadKbps",
+                      "thresholdUploadKbps",
+                      "timeSecs"
+                    ]
+                  },
+                  "dataCapBytes": {
+                    "type": "integer",
+                    "minimum": 1000000,
+                    "maximum": 9007199254740991
+                  },
+                  "fup": {
+                    "type": "object",
+                    "properties": {
+                      "downloadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      },
+                      "uploadKbps": {
+                        "type": "integer",
+                        "minimum": 8,
+                        "maximum": 100000000
+                      }
+                    },
+                    "required": ["downloadKbps", "uploadKbps"]
+                  },
+                  "fupCycle": {
+                    "type": "string",
+                    "enum": ["billing_cycle", "calendar_month"]
+                  },
+                  "validityDays": {
+                    "default": 30,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3660
+                  },
+                  "ipPool": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,64}$"
+                  },
+                  "addressType": {
+                    "type": "string",
+                    "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                  },
+                  "simUse": {
+                    "default": 1,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "billingTypes": {
+                    "default": ["prepaid"],
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    }
+                  },
+                  "pricePaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000000000
+                  },
+                  "gstRatePercent": {
+                    "default": 18,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 0
+                      },
+                      {
+                        "type": "number",
+                        "const": 5
+                      },
+                      {
+                        "type": "number",
+                        "const": 12
+                      },
+                      {
+                        "type": "number",
+                        "const": 18
+                      },
+                      {
+                        "type": "number",
+                        "const": 28
+                      }
+                    ]
+                  },
+                  "hsnSac": {
+                    "default": "998422",
+                    "type": "string",
+                    "pattern": "^\\d{4,8}$"
+                  },
+                  "extraAttributes": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "attribute": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9-]{1,63}$"
+                        },
+                        "op": {
+                          "default": ":=",
+                          "type": "string",
+                          "enum": [":=", "=", "+="]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 253
+                        }
+                      },
+                      "required": ["attribute", "value"]
+                    }
+                  }
+                },
+                "required": ["downloadKbps", "uploadKbps", "name", "pricePaise"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": ["string", "null"]
+                    },
+                    "downloadKbps": {
+                      "type": "number"
+                    },
+                    "uploadKbps": {
+                      "type": "number"
+                    },
+                    "burst": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdDownloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdUploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "timeSecs": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3600
+                            }
+                          },
+                          "required": [
+                            "downloadKbps",
+                            "uploadKbps",
+                            "thresholdDownloadKbps",
+                            "thresholdUploadKbps",
+                            "timeSecs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rateLimit": {
+                      "type": "string"
+                    },
+                    "dataCapBytes": {
+                      "type": ["number", "null"]
+                    },
+                    "fup": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            }
+                          },
+                          "required": ["downloadKbps", "uploadKbps"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fupRate": {
+                      "type": ["string", "null"]
+                    },
+                    "fupCycle": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["billing_cycle", "calendar_month"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "validityDays": {
+                      "type": "number"
+                    },
+                    "ipPool": {
+                      "type": ["string", "null"]
+                    },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "simUse": {
+                      "type": "number"
+                    },
+                    "billingTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["prepaid", "postpaid"]
+                      }
+                    },
+                    "pricePaise": {
+                      "type": "number"
+                    },
+                    "gstRatePercent": {
+                      "type": "number"
+                    },
+                    "hsnSac": {
+                      "type": "string"
+                    },
+                    "extraAttributes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "op": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["attribute", "op", "value"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "archived"]
+                    },
+                    "radiusId": {
+                      "type": ["number", "null"]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reseller",
+                    "name",
+                    "description",
+                    "downloadKbps",
+                    "uploadKbps",
+                    "burst",
+                    "rateLimit",
+                    "dataCapBytes",
+                    "fup",
+                    "fupRate",
+                    "fupCycle",
+                    "validityDays",
+                    "ipPool",
+                    "addressType",
+                    "simUse",
+                    "billingTypes",
+                    "pricePaise",
+                    "gstRatePercent",
+                    "hsnSac",
+                    "extraAttributes",
+                    "status",
+                    "radiusId",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{id}": {
+      "get": {
+        "summary": "One plan",
+        "tags": ["plans"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": ["string", "null"]
+                    },
+                    "downloadKbps": {
+                      "type": "number"
+                    },
+                    "uploadKbps": {
+                      "type": "number"
+                    },
+                    "burst": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdDownloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdUploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "timeSecs": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3600
+                            }
+                          },
+                          "required": [
+                            "downloadKbps",
+                            "uploadKbps",
+                            "thresholdDownloadKbps",
+                            "thresholdUploadKbps",
+                            "timeSecs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rateLimit": {
+                      "type": "string"
+                    },
+                    "dataCapBytes": {
+                      "type": ["number", "null"]
+                    },
+                    "fup": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            }
+                          },
+                          "required": ["downloadKbps", "uploadKbps"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fupRate": {
+                      "type": ["string", "null"]
+                    },
+                    "fupCycle": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["billing_cycle", "calendar_month"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "validityDays": {
+                      "type": "number"
+                    },
+                    "ipPool": {
+                      "type": ["string", "null"]
+                    },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "simUse": {
+                      "type": "number"
+                    },
+                    "billingTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["prepaid", "postpaid"]
+                      }
+                    },
+                    "pricePaise": {
+                      "type": "number"
+                    },
+                    "gstRatePercent": {
+                      "type": "number"
+                    },
+                    "hsnSac": {
+                      "type": "string"
+                    },
+                    "extraAttributes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "op": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["attribute", "op", "value"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "archived"]
+                    },
+                    "radiusId": {
+                      "type": ["number", "null"]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reseller",
+                    "name",
+                    "description",
+                    "downloadKbps",
+                    "uploadKbps",
+                    "burst",
+                    "rateLimit",
+                    "dataCapBytes",
+                    "fup",
+                    "fupRate",
+                    "fupCycle",
+                    "validityDays",
+                    "ipPool",
+                    "addressType",
+                    "simUse",
+                    "billingTypes",
+                    "pricePaise",
+                    "gstRatePercent",
+                    "hsnSac",
+                    "extraAttributes",
+                    "status",
+                    "radiusId",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Edit or archive a plan (online users on it get the new speed by CoA)",
+        "tags": ["plans"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "plans.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "downloadKbps": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 100000000
+                  },
+                  "uploadKbps": {
+                    "type": "integer",
+                    "minimum": 8,
+                    "maximum": 100000000
+                  },
+                  "burst": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "downloadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          },
+                          "uploadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          },
+                          "thresholdDownloadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          },
+                          "thresholdUploadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          },
+                          "timeSecs": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3600
+                          }
+                        },
+                        "required": [
+                          "downloadKbps",
+                          "uploadKbps",
+                          "thresholdDownloadKbps",
+                          "thresholdUploadKbps",
+                          "timeSecs"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dataCapBytes": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1000000,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fup": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "downloadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          },
+                          "uploadKbps": {
+                            "type": "integer",
+                            "minimum": 8,
+                            "maximum": 100000000
+                          }
+                        },
+                        "required": ["downloadKbps", "uploadKbps"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fupCycle": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["billing_cycle", "calendar_month"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "validityDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3660
+                  },
+                  "ipPool": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[\\w.-]{1,64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "addressType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "simUse": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "billingTypes": {
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    }
+                  },
+                  "pricePaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000000000
+                  },
+                  "gstRatePercent": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 0
+                      },
+                      {
+                        "type": "number",
+                        "const": 5
+                      },
+                      {
+                        "type": "number",
+                        "const": 12
+                      },
+                      {
+                        "type": "number",
+                        "const": 18
+                      },
+                      {
+                        "type": "number",
+                        "const": 28
+                      }
+                    ]
+                  },
+                  "hsnSac": {
+                    "type": "string",
+                    "pattern": "^\\d{4,8}$"
+                  },
+                  "extraAttributes": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "attribute": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z][A-Za-z0-9-]{1,63}$"
+                        },
+                        "op": {
+                          "default": ":=",
+                          "type": "string",
+                          "enum": [":=", "=", "+="]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 253
+                        }
+                      },
+                      "required": ["attribute", "value"]
+                    }
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": ["active", "archived"]
+                  },
+                  "confirmDisconnect": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": ["string", "null"]
+                    },
+                    "downloadKbps": {
+                      "type": "number"
+                    },
+                    "uploadKbps": {
+                      "type": "number"
+                    },
+                    "burst": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdDownloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "thresholdUploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "timeSecs": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3600
+                            }
+                          },
+                          "required": [
+                            "downloadKbps",
+                            "uploadKbps",
+                            "thresholdDownloadKbps",
+                            "thresholdUploadKbps",
+                            "timeSecs"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rateLimit": {
+                      "type": "string"
+                    },
+                    "dataCapBytes": {
+                      "type": ["number", "null"]
+                    },
+                    "fup": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downloadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            },
+                            "uploadKbps": {
+                              "type": "integer",
+                              "minimum": 8,
+                              "maximum": 100000000
+                            }
+                          },
+                          "required": ["downloadKbps", "uploadKbps"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "fupRate": {
+                      "type": ["string", "null"]
+                    },
+                    "fupCycle": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["billing_cycle", "calendar_month"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "validityDays": {
+                      "type": "number"
+                    },
+                    "ipPool": {
+                      "type": ["string", "null"]
+                    },
+                    "addressType": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["private_dynamic", "public_dynamic", "public_fixed"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "simUse": {
+                      "type": "number"
+                    },
+                    "billingTypes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["prepaid", "postpaid"]
+                      }
+                    },
+                    "pricePaise": {
+                      "type": "number"
+                    },
+                    "gstRatePercent": {
+                      "type": "number"
+                    },
+                    "hsnSac": {
+                      "type": "string"
+                    },
+                    "extraAttributes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attribute": {
+                            "type": "string"
+                          },
+                          "op": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["attribute", "op", "value"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "archived"]
+                    },
+                    "radiusId": {
+                      "type": ["number", "null"]
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reseller",
+                    "name",
+                    "description",
+                    "downloadKbps",
+                    "uploadKbps",
+                    "burst",
+                    "rateLimit",
+                    "dataCapBytes",
+                    "fup",
+                    "fupRate",
+                    "fupCycle",
+                    "validityDays",
+                    "ipPool",
+                    "addressType",
+                    "simUse",
+                    "billingTypes",
+                    "pricePaise",
+                    "gstRatePercent",
+                    "hsnSac",
+                    "extraAttributes",
+                    "status",
+                    "radiusId",
+                    "updatedAt"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -23906,6 +23970,12 @@
                           },
                           "updatedAt": {
                             "type": "string"
+                          },
+                          "warnings": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -24378,6 +24448,12 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -34646,9 +34722,28 @@
                         "required": ["row", "message"],
                         "additionalProperties": false
                       }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "number"
+                          },
+                          "column": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["row", "message"],
+                        "additionalProperties": false
+                      }
                     }
                   },
-                  "required": ["fileName", "status", "counts", "rows", "errors"],
+                  "required": ["fileName", "status", "counts", "rows", "errors", "warnings"],
                   "additionalProperties": false
                 }
               }
@@ -35876,9 +35971,6 @@
                   "restrictApiService": {
                     "type": "boolean"
                   },
-                  "managePools": {
-                    "type": "boolean"
-                  },
                   "fallback": {
                     "anyOf": [
                       {
@@ -36683,9 +36775,6 @@
                         "restrictApiService": {
                           "type": "boolean"
                         },
-                        "managePools": {
-                          "type": "boolean"
-                        },
                         "fallbackIp": {
                           "type": ["string", "null"]
                         },
@@ -36704,7 +36793,6 @@
                         "apiTls",
                         "allowPlainApi",
                         "restrictApiService",
-                        "managePools",
                         "fallbackIp",
                         "fallbackAuthPort",
                         "fallbackAcctPort"
@@ -51537,6 +51625,12 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -52062,6 +52156,12 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -52342,9 +52442,28 @@
                         "required": ["row", "message"],
                         "additionalProperties": false
                       }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "row": {
+                            "type": "number"
+                          },
+                          "column": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["row", "message"],
+                        "additionalProperties": false
+                      }
                     }
                   },
-                  "required": ["fileName", "status", "counts", "rows", "errors"],
+                  "required": ["fileName", "status", "counts", "rows", "errors", "warnings"],
                   "additionalProperties": false
                 }
               }
@@ -57287,6 +57406,9 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "live": {
+                            "type": "boolean"
+                          },
                           "use": {
                             "type": "string",
                             "enum": ["dynamic", "fixed"]
@@ -57341,6 +57463,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "live",
                           "use",
                           "remark",
                           "inUse",
@@ -57458,7 +57581,6 @@
                     "type": "boolean"
                   },
                   "default": {
-                    "default": false,
                     "type": "boolean"
                   },
                   "remark": {
@@ -57532,6 +57654,9 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "live": {
+                      "type": "boolean"
+                    },
                     "use": {
                       "type": "string",
                       "enum": ["dynamic", "fixed"]
@@ -57586,6 +57711,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "live",
                     "use",
                     "remark",
                     "inUse",
@@ -57695,7 +57821,7 @@
     },
     "/api/v1/integrations/reseller/nas/{id}/pools/sync": {
       "post": {
-        "summary": "Push every active IP pool of a router to it again (panel POST /nas/:id/pools/sync)",
+        "summary": "Check a router’s active IP pools: missing ones are created when the panel may write; the ones read back go live (panel POST /nas/:id/pools/sync)",
         "tags": ["integrations-reseller"],
         "security": [
           {
@@ -57780,6 +57906,9 @@
                           "default": {
                             "type": "boolean"
                           },
+                          "live": {
+                            "type": "boolean"
+                          },
                           "use": {
                             "type": "string",
                             "enum": ["dynamic", "fixed"]
@@ -57834,6 +57963,7 @@
                           "status",
                           "provisioning",
                           "default",
+                          "live",
                           "use",
                           "remark",
                           "inUse",
@@ -58837,7 +58967,7 @@
     },
     "/api/v1/integrations/reseller/nas/{id}/pools/check": {
       "get": {
-        "summary": "Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have (panel GET /nas/:id/pools/check)",
+        "summary": "Read-only: the pools on the router, pools RADIUS may name for it that it does not have, private pools without NAT (panel GET /nas/:id/pools/check)",
         "tags": ["integrations-reseller"],
         "security": [
           {
@@ -58894,9 +59024,34 @@
                         "required": ["name", "usedBy"],
                         "additionalProperties": false
                       }
+                    },
+                    "onRouter": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "ranges": {
+                            "type": "string"
+                          },
+                          "panel": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "ranges", "panel"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "noNat": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
-                  "required": ["checked", "problem", "missing"],
+                  "required": ["checked", "problem", "missing", "onRouter", "noNat"],
                   "additionalProperties": false
                 }
               }
@@ -59070,6 +59225,9 @@
                     "default": {
                       "type": "boolean"
                     },
+                    "live": {
+                      "type": "boolean"
+                    },
                     "use": {
                       "type": "string",
                       "enum": ["dynamic", "fixed"]
@@ -59124,6 +59282,7 @@
                     "status",
                     "provisioning",
                     "default",
+                    "live",
                     "use",
                     "remark",
                     "inUse",
@@ -59308,9 +59467,6 @@
                     "type": "boolean"
                   },
                   "restrictApiService": {
-                    "type": "boolean"
-                  },
-                  "managePools": {
                     "type": "boolean"
                   },
                   "fallback": {
@@ -60865,9 +61021,6 @@
                         "restrictApiService": {
                           "type": "boolean"
                         },
-                        "managePools": {
-                          "type": "boolean"
-                        },
                         "fallbackIp": {
                           "type": ["string", "null"]
                         },
@@ -60886,7 +61039,6 @@
                         "apiTls",
                         "allowPlainApi",
                         "restrictApiService",
-                        "managePools",
                         "fallbackIp",
                         "fallbackAuthPort",
                         "fallbackAcctPort"

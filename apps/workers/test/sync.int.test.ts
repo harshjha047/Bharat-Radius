@@ -538,6 +538,23 @@ describe('outbox → RADIUS', () => {
       expect(
         await one('SELECT private_pool, public_pool FROM nas WHERE external_id = $1', [n.toHexString()]),
       ).toEqual({ private_pool: 'pp-priv', public_pool: 'pp-pub' });
+      // Only a name the router was read back with: none yet, or still the old one after a rename.
+      const live = async (name: string, set: object) => {
+        await db.collection<IpPoolDoc>('ip_pools').updateOne({ nasId: n, name }, set);
+        await enqueue(t, 'nas', n);
+        await worker.drain();
+        return one('SELECT private_pool, public_pool FROM nas WHERE external_id = $1', [n.toHexString()]);
+      };
+      expect(await live('pp-priv', { $set: { liveName: '' } })).toEqual({
+        private_pool: null,
+        public_pool: 'pp-pub',
+      });
+      expect(await live('pp-pub', { $set: { liveName: 'pp-old' } })).toMatchObject({ public_pool: 'pp-old' });
+      await live('pp-priv', { $set: { liveName: 'pp-priv' } });
+      expect(await live('pp-pub', { $unset: { liveName: '' } })).toEqual({
+        private_pool: 'pp-priv',
+        public_pool: 'pp-pub',
+      });
       expect(
         await one('SELECT addr_type, ip_pool FROM plans WHERE external_id = $1', [typed.toHexString()]),
       ).toEqual({ addr_type: 'public_dynamic', ip_pool: null });

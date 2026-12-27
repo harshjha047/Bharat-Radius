@@ -390,6 +390,42 @@ describe('moving onto a Public fixed plan', () => {
   });
 });
 
+describe('the subscriber import', () => {
+  it('checks static IPs like the form: refused in a public or fixed pool, a warning in a private one', async () => {
+    const r = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
+    const row = (k: number, static_ip: string) =>
+      r({
+        name: 'Import User',
+        address_line1: 'x',
+        city: 'Noida',
+        state: 'UP',
+        pincode: '201301',
+        phone: `900000031${k}`,
+        username: `fx-ip-${k}`,
+        static_ip,
+      });
+    const file = await writeXlsxFile([
+      COLUMNS.map((c) => c.key),
+      row(1, '203.0.113.29'),
+      row(2, '198.18.200.9'),
+      row(3, '100.64.40.99'),
+      row(4, '198.51.100.200'),
+    ] as SheetData).toBuffer();
+    const res = await admin.req('POST', '/api/v1/subscribers/import?dryRun=true', file, {
+      'content-type': XLSX_MIME,
+      'x-file-name': 'list.xlsx',
+    });
+    expect(res.body.errors, JSON.stringify(res.body)).toEqual([
+      { row: 2, column: 'static_ip', message: expect.stringContaining('fixed pool fx-a') },
+      { row: 3, column: 'static_ip', message: expect.stringContaining('public pool pub-a') },
+    ]);
+    expect(res.body.info).toEqual([
+      { row: 4, message: expect.stringContaining('100.64.40.99 is inside private pool dyn-a') },
+    ]);
+    expect(res.body.counts).toMatchObject({ read: 4, valid: 2 });
+  });
+});
+
 describe('resellers', () => {
   it('assign only on their own routers and to their own customers', async () => {
     expect(
@@ -445,6 +481,35 @@ describe('create on a Public fixed plan', () => {
         )
       ).status,
     ).toBe(409);
+  });
+
+  it('30 saved at the same moment, with fixed IPs being assigned too: each gets its own next free address', async () => {
+    const n = await admin.req('POST', N, { name: 'Router many', ip: '192.0.2.14' });
+    const pool = await admin.req('POST', `${N}/${n.body.id}/pools`, {
+      name: 'fx-many',
+      cidr: '198.18.77.0/26',
+      use: 'fixed',
+    });
+    expect(pool.status, JSON.stringify(pool.body)).toBe(201);
+    const waiting = await Promise.all(Array.from({ length: 5 }, () => customer()));
+    const [made, given] = await Promise.all([
+      Promise.all(
+        Array.from({ length: 30 }, (_, i) =>
+          admin.req('POST', S, body(`fx-many-${i}`, { routerId: n.body.id })),
+        ),
+      ),
+      Promise.all(waiting.map((s) => assign(admin, s, { nasId: n.body.id }))),
+    ]);
+    expect(
+      made.map((r) => r.status),
+      JSON.stringify(made.find((r) => r.status !== 201)?.body),
+    ).toEqual(Array(30).fill(201));
+    expect(given.map((r) => r.status)).toEqual(Array(5).fill(201));
+    const last = [...made, ...given]
+      .map((r) => Number((r.body.network.staticIp as string).split('.')[3]))
+      .sort((a, b) => a - b);
+    // No address twice and none skipped.
+    expect(last).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
   });
 
   it('a reseller picks only a router it manages', async () => {

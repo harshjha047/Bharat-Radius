@@ -703,7 +703,6 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
     apiTls: boolean;
     allowPlainApi: boolean;
     restrictApiService: boolean;
-    managePools: boolean;
     fallbackIp: string;
     fallbackSecret: string;
     fallbackAuthPort: string;
@@ -719,7 +718,6 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
         apiTls: saved?.apiTls ?? true,
         allowPlainApi: saved?.allowPlainApi ?? false,
         restrictApiService: saved?.restrictApiService ?? false,
-        managePools: saved?.managePools ?? false,
         fallbackIp: saved?.fallbackIp ?? '',
         fallbackSecret: '',
         fallbackAuthPort: String(saved?.fallbackAuthPort ?? 1812),
@@ -745,7 +743,6 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
             apiTls: o.apiTls,
             allowPlainApi: o.allowPlainApi,
             restrictApiService: o.restrictApiService,
-            managePools: o.managePools,
             // Every fallback change is sent; the server keeps the saved secret only for the same IP (F11).
             ...(o.fallbackIp
               ? {
@@ -835,8 +832,8 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
         </p>
       ) : reason === 'new' ? (
         <p className="text-muted-foreground">
-          The panel fills in the secret, Radius address and ports, and makes a read-only login for live
-          graphs. You paste one line into the router.
+          The panel fills in the secret, Radius address and ports, and makes its own login on the router. You
+          paste one line into the router.
         </p>
       ) : expired ? (
         <p className="text-muted-foreground">That command expired. Create a new one.</p>
@@ -864,7 +861,7 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
               checked={o.createApiUser}
               onChange={(e) => set({ createApiUser: e.target.checked })}
             />
-            Live graphs: create a read-only login for the panel
+            Create a login for the panel: live graphs and, only over api-ssl, IP pools and services
           </label>
           {o.createApiUser ? (
             <div className="space-y-2 pl-6">
@@ -902,21 +899,6 @@ function OneLineInstall({ id, reason }: { id: string; reason?: 'new' | 'rotated'
                 <p className="text-xs text-warning-text">
                   Other API tools stop working from other addresses. Services that already have an address
                   list keep it (the panel’s IPs are added). Winbox and SSH are not changed.
-                </p>
-              ) : null}
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={o.managePools}
-                  onChange={(e) => set({ managePools: e.target.checked })}
-                />
-                Let the panel manage IP pools (the panel’s API login may also change settings)
-              </label>
-              {o.managePools ? (
-                <p className="text-xs text-muted-foreground">
-                  IP pools saved under this router’s IP pools tab are then created and updated on the router
-                  automatically. Off: you paste the pool commands yourself. Needs api-ssl: with the
-                  unencrypted api the login stays read-only.
                 </p>
               ) : null}
             </div>

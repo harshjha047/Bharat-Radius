@@ -11,6 +11,7 @@ import { AppError, forbidden } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { MONGO } from '../infra/infra.module.js';
 import { XLSX_MIME } from '../subscribers/excel.js';
+import { IpPoolsService } from './ip-pools.js';
 import { PlansService, createBody, derive, updateBody } from './plans.js';
 
 export const PLANS_IMPORT_PATH = '/api/v1/plans/import';
@@ -115,6 +116,8 @@ const resultView = z.object({
     }),
   ),
   errors: z.array(issue),
+  /** Things to know; they never stop the import (no router has the IP pool a plan names). */
+  warnings: z.array(issue),
 });
 type Result = z.output<typeof resultView>;
 type Issue = z.output<typeof issue>;
@@ -185,6 +188,7 @@ export class PlanExcel {
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(PlansService) private readonly plans: PlansService,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
   ) {}
 
   /** ISP staff, or a top-level reseller importing its own plans (plans.write is ticked for it by the ISP). */
@@ -426,6 +430,7 @@ export class PlanExcel {
       },
       rows: [],
       errors: [],
+      warnings: [],
     };
     const work: {
       idx: number;
@@ -511,6 +516,16 @@ export class PlanExcel {
       }
     }
     res.errors.sort((a, b) => a.row - b.row);
+    const named = work.flatMap((w) => {
+      const pool = w.kind === 'create' ? w.input.ipPool : w.patch.ipPool;
+      return typeof pool === 'string' ? [{ row: res.rows[w.idx]!.row, pool }] : [];
+    });
+    const unknown = await this.pools.unknownNames(
+      ctx.tenantId!,
+      named.map((x) => x.pool),
+    );
+    for (const { row, pool } of named)
+      if (unknown.has(pool)) res.warnings.push({ row, column: 'ip_pool', message: unknown.get(pool)! });
 
     if (q.dryRun || (res.counts.invalid && !q.skipInvalid)) {
       res.status = q.dryRun ? 'validated' : 'rejected';

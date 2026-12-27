@@ -10,7 +10,7 @@
 /ip firewall filter remove [find where comment~$tag]
 /ip firewall nat remove [find where comment~$tag]
 /ip firewall address-list remove [find where comment~$tag]
-# the panel's read-only API user
+# the panel's API user
 /user remove [find where name="isp-radius-api"]
 :do { /user group remove [find where name="isp-radius-api"] } on-error={}
 # Our api-ssl certificates (name isp-radius-{api,ca}-<marker>-..., common-name isp-radius-{api,ca}.<marker>) go only when

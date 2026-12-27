@@ -61,6 +61,8 @@ beforeAll(async () => {
     const r = await admin.req('POST', N, {
       name: `Router ${k}`,
       ip,
+      // Not MikroTik: the panel cannot read its pools, so a saved pool is live at once (ip-pools.int.test.ts has the rest).
+      vendor: 'other',
       ...(owner ? { resellerId: owner } : {}),
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
@@ -96,8 +98,11 @@ describe('overlap rules', () => {
 
 describe('router default pools', () => {
   it('one default per router and tag; a default must be active and offered; changes queue the router sync', async () => {
-    const before = await nasRows(id.a!);
     const p1 = await pools().findOne({ nasId: new ObjectId(id.a), name: 'priv-a' });
+    // The first pool of its kind became the default when it was added.
+    expect(p1?.default).toBe(true);
+    await admin.req('PATCH', `/api/v1/ip-pools/${p1!._id.toHexString()}`, { default: false });
+    const before = await nasRows(id.a!);
     const set1 = await admin.req('PATCH', `/api/v1/ip-pools/${p1!._id.toHexString()}`, { default: true });
     expect(set1.status, JSON.stringify(set1.body)).toBe(200);
     expect(set1.body.default).toBe(true);
@@ -132,9 +137,9 @@ describe('router default pools', () => {
 
     // Deleting a default pool re-syncs the router (it then has no default of that tag).
     const pub = await pools().findOne({ nasId: new ObjectId(id.a), name: 'pub-a' });
-    await admin.req('PATCH', `/api/v1/ip-pools/${pub!._id.toHexString()}`, { default: true });
+    expect(pub?.default).toBe(true);
     expect((await admin.req('DELETE', `/api/v1/ip-pools/${pub!._id.toHexString()}`)).status).toBe(200);
-    expect(await nasRows(id.a!)).toBe(before + 5);
+    expect(await nasRows(id.a!)).toBe(before + 4);
   });
 
   it('resellers set defaults on their own routers only, audited', async () => {

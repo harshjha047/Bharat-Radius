@@ -24,9 +24,9 @@ const SYNC: Record<
   NonNullable<Pool['sync']>['state'],
   { tone: 'success' | 'warning' | 'danger'; label: string }
 > = {
-  synced: { tone: 'success', label: 'On router' },
+  synced: { tone: 'success', label: 'Live' },
   manual: { tone: 'warning', label: 'Paste on router' },
-  failed: { tone: 'danger', label: 'Push failed' },
+  failed: { tone: 'danger', label: 'Not on router' },
 };
 
 /** A router's IP pools (H8 "Add IP Pool"): addresses worked out as you type, pushed to the MikroTik when allowed. */
@@ -44,8 +44,11 @@ export function IpPools({ nasId }: { nasId: string }) {
     mutationFn: () => unwrap(api.POST('/api/v1/nas/{id}/pools/sync', { params: { path: { id: nasId } } })),
     onSuccess: (d) => {
       qc.setQueryData(key, d);
-      const bad = d.items.filter((p) => p.status === 'active' && p.sync?.state !== 'synced').length;
-      if (bad) toast.error(`${bad} pool${bad > 1 ? 's' : ''} not on the router yet`);
+      void qc.invalidateQueries({ queryKey: [...key, 'check'] });
+      const bad = d.items.filter(
+        (p) => p.status === 'active' && p.use !== 'fixed' && p.sync?.state !== 'synced',
+      );
+      if (bad.length) toast.error(`Not on the router yet: ${bad.map((p) => p.name).join(', ')}`);
       else toast.success('All active pools are on the router');
     },
   });
@@ -74,21 +77,37 @@ export function IpPools({ nasId }: { nasId: string }) {
   });
   const write = can('nas.write');
   const advanced = useAdvancedAddressing();
-  // Read-only: pools RADIUS may name for this router that it does not have (a warning; logins are never blocked).
+  // Read-only: the router's own pools, and warnings (logins are never blocked).
   const check = useQuery({
     queryKey: ['nas', nasId, 'pools', 'check'],
     queryFn: () => unwrap(api.GET('/api/v1/nas/{id}/pools/check', { params: { path: { id: nasId } } })),
-    enabled: advanced,
     refetchInterval: 300_000,
   });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const d = q.data;
+  const c = check.data;
+  const warnings = [
+    ...(c && !c.checked && c.problem !== d?.pushProblem
+      ? [`Pools not checked on the router: ${c.problem ?? 'no answer'}.`]
+      : []),
+    ...(c?.missing.length
+      ? [
+          `Not on the router: ${c.missing.map((m) => `${m.name} (${m.usedBy.join(', ')})`).join('; ')}. Customers whose plan names it get no address here until it is created.`,
+        ]
+      : []),
+    ...(c?.noNat.length
+      ? [
+          `No NAT rule on the router covers ${c.noNat.join(', ')}: customers on it reach the internet only if another device does the NAT.`,
+        ]
+      : []),
+  ];
+  const others = c?.onRouter.filter((p) => !(p.panel && d?.items.some((x) => x.name === p.name))) ?? [];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted-foreground">
           {d?.canPush
-            ? 'Saved pools are created and updated on the router automatically.'
+            ? 'Saved pools are created on the router. Customers get one only after the panel has read it back there.'
             : (d?.pushProblem ?? 'Loading…')}
         </p>
         {write && d?.items.length ? (
@@ -96,11 +115,9 @@ export function IpPools({ nasId }: { nasId: string }) {
             <Button variant="outline" onClick={() => showScript.mutate()} disabled={showScript.isPending}>
               Router commands
             </Button>
-            {d.canPush ? (
-              <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
-                <RefreshCw /> Push all
-              </Button>
-            ) : null}
+            <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
+              <RefreshCw /> Check the router
+            </Button>
             {advanced ? (
               <Button variant="outline" onClick={() => setReconnecting(true)}>
                 Reconnect
@@ -114,14 +131,12 @@ export function IpPools({ nasId }: { nasId: string }) {
           </Button>
         ) : null}
       </div>
-      {advanced && check.data && (check.data.missing.length || !check.data.checked) ? (
-        <p className="rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
-          {check.data.checked
-            ? `Not on the router: ${check.data.missing
-                .map((m) => `${m.name} (${m.usedBy.join(', ')})`)
-                .join('; ')}. Customers whose plan names it get no address here until it is created.`
-            : `Pools not checked on the router: ${check.data.problem ?? 'no answer'}.`}
-        </p>
+      {warnings.length ? (
+        <ul className="space-y-1 rounded-lg border border-warning-text/30 bg-warning-bg p-3 text-sm text-warning-text">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
       ) : null}
       <DataTable
         caption="IP pools"
@@ -180,13 +195,17 @@ export function IpPools({ nasId }: { nasId: string }) {
           {
             key: 'sync',
             header: 'Router',
-            hideOnMobile: true,
             cell: (p) =>
-              p.status === 'inactive' ? (
+              p.status === 'inactive' || p.use === 'fixed' ? (
                 <span className="text-xs text-muted-foreground">—</span>
               ) : p.sync ? (
-                <span title={p.sync.message ?? `${relTime(p.sync.at)}`}>
+                <span title={relTime(p.sync.at)}>
                   <Badge tone={SYNC[p.sync.state].tone}>{SYNC[p.sync.state].label}</Badge>
+                  {p.sync.message ? (
+                    <span className="block max-w-80 whitespace-normal text-xs text-muted-foreground">
+                      {p.sync.message}
+                    </span>
+                  ) : null}
                 </span>
               ) : (
                 <Badge tone="warning">Not pushed</Badge>
@@ -217,6 +236,21 @@ export function IpPools({ nasId }: { nasId: string }) {
             : []),
         ]}
       />
+      {others.length ? (
+        <DataTable
+          caption="Other pools on the router (the panel never changes them)"
+          rows={others}
+          rowKey={(p) => p.name}
+          columns={[
+            { key: 'name', header: 'Also on the router', cell: (p) => p.name },
+            {
+              key: 'ranges',
+              header: 'Addresses',
+              cell: (p) => <span className="font-mono text-xs">{p.ranges}</span>,
+            },
+          ]}
+        />
+      ) : null}
 
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent
@@ -231,8 +265,8 @@ export function IpPools({ nasId }: { nasId: string }) {
               onDone={(p) => {
                 setEditing(null);
                 refresh();
-                if (p.status === 'active' && p.sync?.state !== 'synced')
-                  toast.error(p.sync?.message ?? 'Saved in the panel; not on the router yet');
+                if (p.status === 'active' && p.sync && p.sync.state !== 'synced')
+                  toast.error(p.sync.message ?? 'Saved in the panel; not on the router yet');
                 else toast.success('Saved');
               }}
               onCancel={() => setEditing(null)}
@@ -245,7 +279,7 @@ export function IpPools({ nasId }: { nasId: string }) {
         <DialogContent
           wide
           title="Router commands"
-          description="Paste into the router terminal (New Terminal in Winbox)."
+          description="Paste into the router terminal (New Terminal in Winbox), then press Check the router."
         >
           <div className="relative">
             <pre className="max-h-80 overflow-auto rounded-xl border bg-subtle p-3 text-xs">{script}</pre>
@@ -301,7 +335,8 @@ function PoolForm({
     status: pool?.status ?? 'active',
     provisioning: pool?.provisioning ?? true,
     allIps: pool?.allIps ?? false,
-    default: pool?.default ?? false,
+    /** Untouched on a new pool: the first of its kind becomes the default. */
+    default: pool?.default as boolean | undefined,
     use: pool?.use ?? 'dynamic',
     remark: pool?.remark ?? '',
   });
@@ -352,8 +387,8 @@ function PoolForm({
         save.mutate();
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Pool name" htmlFor="p-name" hint="Same name in the plan’s IP pool (Framed-Pool).">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Name" htmlFor="p-name">
           <Input
             id="p-name"
             value={v.name}
@@ -361,38 +396,10 @@ function PoolForm({
             placeholder="e.g. pppoe-pool-1"
           />
         </Field>
-        <Field label="Tag IP pool as" htmlFor="p-tag">
-          <Select
-            id="p-tag"
-            value={tag}
-            onChange={(e) => set({ tag: e.target.value as 'private' | 'public' })}
-          >
-            <option value="private">Private</option>
-            <option value="public">Public</option>
-          </Select>
-        </Field>
-        {advanced ? (
-          <Field
-            label="Use"
-            htmlFor="p-use"
-            hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
-          >
-            <Select
-              id="p-use"
-              value={v.use}
-              disabled={!!pool}
-              onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: false })}
-            >
-              <option value="dynamic">Dynamic (router hands out)</option>
-              <option value="fixed">Fixed (one per customer)</option>
-            </Select>
-          </Field>
-        ) : null}
         <Field
-          label="IP / Prefix"
+          label="Address block"
           htmlFor="p-cidr"
-          hint="e.g. 100.64.0.0/22, or an IP with a netmask"
-          {...(v.cidr && !s ? { error: 'IPv4 subnet /16 to /32' } : {})}
+          {...(v.cidr && !s ? { error: 'IPv4 subnet /16 to /32' } : { hint: 'e.g. 100.64.0.0/22' })}
         >
           <Input
             id="p-cidr"
@@ -402,54 +409,87 @@ function PoolForm({
             onChange={(e) => set({ cidr: e.target.value.trim() })}
           />
         </Field>
-        <Field label="Status" htmlFor="p-status">
+        <Field label="Private or public" htmlFor="p-tag">
           <Select
-            id="p-status"
-            value={v.status}
-            onChange={(e) => set({ status: e.target.value as 'active' | 'inactive' })}
+            id="p-tag"
+            value={tag}
+            onChange={(e) => set({ tag: e.target.value as 'private' | 'public' })}
           >
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
+            <option value="private">Private</option>
+            <option value="public">Public</option>
           </Select>
         </Field>
-        <Field label="Netmask" htmlFor="p-mask">
-          <Input
-            id="p-mask"
-            inputMode="decimal"
-            className="font-mono"
-            value={hasPrefix ? (s?.netmask ?? '') : v.netmask}
-            readOnly={hasPrefix}
-            onChange={(e) => set({ netmask: e.target.value.trim() })}
-          />
-        </Field>
-        {ro('Network IP', s?.network)}
-        {ro('Broadcast IP', s?.broadcast)}
-        {ro('First host', s?.first)}
-        {ro('Last host', s?.last)}
-        {ro('Total hosts', s ? fmtNum(s.total) : '')}
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={v.provisioning} onChange={(e) => set({ provisioning: e.target.checked })} />
-          Provisioning (offer it in plans)
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
-          All IPs (include network and broadcast; routed public blocks)
-        </label>
-        {advanced ? (
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={v.default} onChange={(e) => set({ default: e.target.checked })} />
-            Default {tag} pool of this router (plans with a {tag} address type use it)
-          </label>
-        ) : null}
-        <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
-          <Textarea
-            id="p-remark"
-            rows={2}
-            value={v.remark}
-            onChange={(e) => set({ remark: e.target.value })}
-          />
-        </Field>
       </div>
+      <details className="rounded-2xl border p-4">
+        <summary className="cursor-pointer text-sm font-medium">More</summary>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {advanced ? (
+            <Field
+              label="Use"
+              htmlFor="p-use"
+              hint="Fixed: public addresses given one per customer on a Public fixed plan; not created on the router."
+            >
+              <Select
+                id="p-use"
+                value={v.use}
+                disabled={!!pool}
+                onChange={(e) => set({ use: e.target.value as 'dynamic' | 'fixed', default: undefined })}
+              >
+                <option value="dynamic">Dynamic (router hands out)</option>
+                <option value="fixed">Fixed (one per customer)</option>
+              </Select>
+            </Field>
+          ) : null}
+          <Field label="Status" htmlFor="p-status">
+            <Select
+              id="p-status"
+              value={v.status}
+              onChange={(e) => set({ status: e.target.value as 'active' | 'inactive' })}
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </Select>
+          </Field>
+          <Field label="Netmask" htmlFor="p-mask" hint="Only for a block typed without /prefix.">
+            <Input
+              id="p-mask"
+              inputMode="decimal"
+              className="font-mono"
+              value={hasPrefix ? (s?.netmask ?? '') : v.netmask}
+              readOnly={hasPrefix}
+              onChange={(e) => set({ netmask: e.target.value.trim() })}
+            />
+          </Field>
+          {ro('Network IP', s?.network)}
+          {ro('Broadcast IP', s?.broadcast)}
+          {ro('First host', s?.first)}
+          {ro('Last host', s?.last)}
+          {ro('Total hosts', s ? fmtNum(s.total) : '')}
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={v.provisioning} onChange={(e) => set({ provisioning: e.target.checked })} />
+            Provisioning (offer it in plans)
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={v.allIps} onChange={(e) => set({ allIps: e.target.checked })} />
+            All IPs (include network and broadcast; routed public blocks)
+          </label>
+          {advanced ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={v.default ?? false} onChange={(e) => set({ default: e.target.checked })} />
+              Default {tag} pool of this router (plans with a {tag} address type use it). The first {tag} pool
+              becomes it by itself.
+            </label>
+          ) : null}
+          <Field label="Remark" htmlFor="p-remark" className="sm:col-span-2">
+            <Textarea
+              id="p-remark"
+              rows={2}
+              value={v.remark}
+              onChange={(e) => set({ remark: e.target.value })}
+            />
+          </Field>
+        </div>
+      </details>
       {save.error ? <p className="text-sm text-destructive">{errorText(save.error)}</p> : null}
       <div className={dialogActions}>
         <Button type="button" variant="outline" onClick={onCancel}>

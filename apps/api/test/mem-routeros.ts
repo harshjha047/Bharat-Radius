@@ -41,6 +41,9 @@ export class MemRouter {
     this.tables.set('/ip/hotspot', []);
     this.tables.set('/ip/hotspot/profile', []);
     this.tables.set('/ip/dhcp-server', []);
+    this.tables.set('/ip/pool', []);
+    this.tables.set('/ip/firewall/nat', []);
+    this.tables.set('/ip/firewall/address-list', []);
     // PPPoE as an operator has it before "Add router".
     this.tables.set('/interface/pppoe-server/server', []);
     this.add('/interface/pppoe-server/server', {

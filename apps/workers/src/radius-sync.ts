@@ -1,6 +1,14 @@
 import type { Db, ObjectId } from 'mongodb';
 import type pg from 'pg';
-import type { IpPoolDoc, NasDeviceDoc, PlanDoc, ResellerDoc, SubscriberDoc, TenantDoc } from '@isp/db-mongo';
+import {
+  liveNameOf,
+  type IpPoolDoc,
+  type NasDeviceDoc,
+  type PlanDoc,
+  type ResellerDoc,
+  type SubscriberDoc,
+  type TenantDoc,
+} from '@isp/db-mongo';
 import type { FieldCrypto } from '@isp/shared';
 
 type Tx = pg.PoolClient;
@@ -104,9 +112,13 @@ export class RadiusSync {
     const defaults = await this.db
       .collection<IpPoolDoc>('ip_pools')
       .find({ nasId: id, default: true, status: 'active', provisioning: true })
-      .project<Pick<IpPoolDoc, 'name' | 'tag'>>({ name: 1, tag: 1 })
+      .project<Pick<IpPoolDoc, 'name' | 'liveName' | 'tag'>>({ name: 1, liveName: 1, tag: 1 })
       .toArray();
-    const poolOf = (tag: IpPoolDoc['tag']) => defaults.find((d) => d.tag === tag)?.name ?? null;
+    // Only a pool the router was read back with.
+    const poolOf = (tag: IpPoolDoc['tag']) => {
+      const d = defaults.find((x) => x.tag === tag);
+      return (d && liveNameOf(d)) || null;
+    };
     const pgId = await inTx(this.pool, async (tx) => {
       const p = [
         ext,

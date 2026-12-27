@@ -29,6 +29,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, phone } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { staticIpCheck } from './static-ip-check.js';
 import { createBody, newPassword, toNewSubscriber } from './subscribers.js';
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -625,6 +626,14 @@ export class SubscriberExcel {
 
       if (rowIssues.length || !parsed.success) issues.push(...rowIssues);
       else valid.push({ row, input: { ...parsed.data, ...(planId ? { planId } : {}) }, owner, migrated });
+    }
+
+    // The same static IP check as the form.
+    const ipCheck = await staticIpCheck(this.mongo.db, tenantId);
+    for (const { row, input } of valid) {
+      const { refuse, warn } = input.network?.staticIp ? ipCheck(input.network.staticIp) : {};
+      if (refuse) issues.push({ row, column: 'static_ip', message: refuse });
+      if (warn) info.push({ row, message: warn });
     }
 
     // Already taken in this ISP (checked in chunks so a 50k-row file stays a few queries).
