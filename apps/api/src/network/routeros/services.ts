@@ -30,6 +30,29 @@ const radiusEntries = async (run: Run, radiusIp: string) =>
     (r) => !on(r.disabled),
   );
 
+type Entry = Record<string, string>;
+const lacking = (entries: Entry[], need: string[]) =>
+  need.filter((s) => !entries.some((r) => words(r.service).includes(s)));
+/** The entry that takes the missing services: only one the panel made. */
+function ourEntry(entries: Entry[], radiusIp: string, missing: string[]): Entry {
+  const ours = entries.find((r) => (r.comment ?? '').includes('isp-radius'));
+  if (!ours)
+    throw new AppError(
+      409,
+      'CONFLICT',
+      entries.length
+        ? `The RADIUS entry for ${radiusIp} was not made by the panel, so it is left as it is. On the router, add ${missing.join(' and ')} to its service, then try again.`
+        : `The router has no RADIUS entry for ${radiusIp}. Set up the router first.`,
+    );
+  return ours;
+}
+
+/** Read-only: the entry that has to take Hotspot logins too, as it is now; null when one serves them already. */
+export async function hotspotEntry(run: Run, radiusIp: string): Promise<Entry | null> {
+  const entries = await radiusEntries(run, radiusIp);
+  return lacking(entries, ['hotspot']).length ? ourEntry(entries, radiusIp, ['hotspot']) : null;
+}
+
 /** Read-only. `username` = the panel's login on this router. */
 export async function readServices(run: Run, radiusIp: string, username: string): Promise<RouterServices> {
   const entries = await radiusEntries(run, radiusIp);
@@ -77,17 +100,9 @@ export async function connectServices(run: Run, radiusIp: string, pick: ServiceP
 
   const need = [...(profileIds.length ? ['hotspot'] : []), ...(dhcpIds.length ? ['dhcp'] : [])];
   const entries = await radiusEntries(run, radiusIp);
-  const missing = need.filter((s) => !entries.some((r) => words(r.service).includes(s)));
+  const missing = lacking(entries, need);
   if (missing.length) {
-    const ours = entries.find((r) => (r.comment ?? '').includes('isp-radius'));
-    if (!ours)
-      throw new AppError(
-        409,
-        'CONFLICT',
-        entries.length
-          ? `The RADIUS entry for ${radiusIp} was not made by the panel, so it is left as it is. On the router, add ${missing.join(' and ')} to its service, then try again.`
-          : `The router has no RADIUS entry for ${radiusIp}. Set up the router first.`,
-      );
+    const ours = ourEntry(entries, radiusIp, missing);
     const service = [...words(ours.service), ...missing].join(',');
     await run(['/radius/set', `=.id=${ours['.id']!}`, `=service=${service}`]);
   }

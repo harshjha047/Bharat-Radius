@@ -278,6 +278,25 @@ and the panel refuses to send any change over the unencrypted api (IP pools incl
 merges a group's policies, so read-only is set as `api,read,test,!write`. A login made read-only by an earlier setup
 gets write access when the setup is run again over api-ssl.
 
+### New Hotspot
+
+Router page → **New Hotspot**: a port and a private address block (`POST /nas/:id/hotspot`, `nas.write`, audit
+`nas.hotspot`). The router takes the first address of the block; everything is named `hs-<port>`:
+
+- made: address, pool, DHCP server and network, Hotspot and its profile (RADIUS, accounting every 5 minutes), `hotspot`
+  on the panel's RADIUS entry, and NAT for the block. A NAT rule that already covers the block is used. When the router
+  has no pay-page rule (only the one-line setup makes one), the block gets its own: expired customers reach the pay page.
+- refused, before anything is written: an internet port (any default route or PPPoE / DHCP client, down to the physical
+  port), a bridged port, a port with a PPPoE server, DHCP server, Hotspot or address, a router without a default route or
+  DNS server, and a block that is public, in use on the router, in another pool, or holds a customer's static IP.
+- **api-ssl, and the panel's login may write:** made and read back. If a step fails, only what this run made is removed.
+  Pressing the button again goes on from what is there, and changes nothing when everything is.
+- **unencrypted api, or a read-only login:** the same as commands to paste, which undo themselves the same way. Press the
+  button again afterwards: the panel reads the router and finishes.
+- the pool shows as live under **IP pools**, but plans cannot use it. The Hotspot is remembered as connected, so a
+  Hotspot-only router becomes Operational.
+- DNS is not opened (`/ip dns allow-remote-requests` is not touched): a Hotspot answers its own customers only.
+
 ## IP pools
 
 **Routers → the router → IP pools** lists the panel's pools and the pools already on the router. The panel changes or

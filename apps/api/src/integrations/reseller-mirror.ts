@@ -151,6 +151,7 @@ export const MIRRORS: readonly Mirror[] = [
   { c: RouterLiveController, m: 'detectUplinks' },
   { c: RouterServicesController, m: 'list' },
   { c: RouterServicesController, m: 'connect', highImpact: true },
+  { c: RouterServicesController, m: 'createHotspot', highImpact: true },
   { c: RouterReadyController, m: 'putFirst', highImpact: true },
   { c: IpPoolsController, m: 'list' },
   { c: IpPoolsController, m: 'create' },

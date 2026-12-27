@@ -10,7 +10,7 @@ import {
 type Row = Record<string, string>;
 
 /** Menus with one settings row (print/set without .id). */
-const SINGLE = new Set(['/ppp/aaa', '/radius/incoming', '/system/resource', '/system/identity']);
+const SINGLE = new Set(['/ppp/aaa', '/radius/incoming', '/system/resource', '/system/identity', '/ip/dns']);
 /** Writes here also need the policy right (users and groups). */
 const POLICY = new Set(['/user', '/user/group']);
 
@@ -44,6 +44,12 @@ export class MemRouter {
     this.tables.set('/ip/pool', []);
     this.tables.set('/ip/firewall/nat', []);
     this.tables.set('/ip/firewall/address-list', []);
+    for (const m of ['/interface', '/interface/bridge/port', '/interface/vlan', '/interface/pppoe-client'])
+      this.tables.set(m, []);
+    this.tables.set('/ip/route', []);
+    this.tables.set('/ip/dhcp-client', []);
+    this.tables.set('/ip/dhcp-server/network', []);
+    this.tables.set('/ip/dns', [{ servers: '192.0.2.53', 'allow-remote-requests': 'false' }]);
     // PPPoE as an operator has it before "Add router".
     this.tables.set('/interface/pppoe-server/server', []);
     this.add('/interface/pppoe-server/server', {
@@ -167,6 +173,14 @@ export class MemRouter {
         if (SINGLE.has(menu)) throw trap('no such command');
         if (menu === '/user' && !this.t('/user/group').some((g) => g.name === fields.group))
           throw trap('input does not match any value of group');
+        // Both name something that has to be there first (lab, 6.49 and 7).
+        for (const [m, k, of] of [
+          ['/ip/dhcp-server', 'address-pool', '/ip/pool'],
+          ['/ip/hotspot', 'profile', '/ip/hotspot/profile'],
+        ] as const)
+          if (menu === m && fields[k] && !['default', 'static-only'].includes(fields[k]))
+            if (!this.t(of).some((r) => r.name === fields[k]))
+              throw trap(`input does not match any value of ${k}`);
         return { re: [], done: { ret: this.add(menu, fields) } };
       case 'set':
         Object.assign(SINGLE.has(menu) ? rows[0]! : byId(id), fields);

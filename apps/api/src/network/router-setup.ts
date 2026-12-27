@@ -239,7 +239,7 @@ type VerifyReads = {
   reads: (Record<string, string>[] | null)[];
 };
 const PUSH_BUDGET_MS = 45_000;
-const PUSH_LOCK_MS = 2 * 60_000;
+export const PUSH_LOCK_MS = 2 * 60_000;
 const PUSH_CONFIRM_MS = 60_000;
 const PUSH_CONFIRM_TRIES = 3;
 const PUSH_FAIL_WINDOW_S = 15 * 60;

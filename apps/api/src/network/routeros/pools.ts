@@ -53,6 +53,10 @@ function cidrSpan(cidr: string): [number, number] | null {
 const text = (s: [number, number][]) =>
   s.map(([a, b]) => (a === b ? toIp(a) : `${toIp(a)}-${toIp(b)}`)).join(',');
 
+/** Do two addresses, prefixes (any length) or ranges share an address? */
+export const touches = (a: string, b: string) =>
+  spans(a).some(([x, y]) => spans(b).some(([p, q]) => x <= q && p <= y));
+
 export const sameRanges = (a: string, b: string) => text(spans(a)) === text(spans(b));
 
 /** RouterOS ranges of a block without the router's own addresses ('' = nothing left). */
@@ -95,7 +99,7 @@ export async function readNat(run: Run): Promise<{ rules: Row[]; lists: Row[] }>
     await run([
       '/ip/firewall/nat/print',
       '?chain=srcnat',
-      '=.proplist=chain,action,disabled,src-address,src-address-list,dst-address,dst-address-list,protocol',
+      '=.proplist=chain,action,disabled,src-address,src-address-list,dst-address,dst-address-list,protocol,comment',
     ])
   ).re;
   const lists: Row[] = [];

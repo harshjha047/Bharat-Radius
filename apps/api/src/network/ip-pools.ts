@@ -447,7 +447,8 @@ export class IpPoolsService {
     };
   }
 
-  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
+  /** Every check before a pool is saved; saves and writes nothing. */
+  async prepare(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const s = IpPoolsService.subnetOf(b.cidr, b.netmask, b.allIps);
     const tag = b.tag ?? (isPrivate(s.cidr) ? 'private' : 'public');
@@ -486,6 +487,13 @@ export class IpPoolsService {
       if (own.length) doc.ownIps = own;
       if (!rangesOf(doc)) throw refused(409, 'cidr', 'The block holds only the router’s own addresses');
     }
+    return { n, doc, router };
+  }
+
+  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
+    const { n, doc, router } = await this.prepare(ctx, nasId, b);
+    const fixed = b.use === 'fixed';
+    const now = doc.createdAt;
     const makeDefault = b.default ?? (await this.firstOfKind(doc));
     await this.save(
       async (session) => {
@@ -517,7 +525,31 @@ export class IpPoolsService {
       nasId: p.nasId,
       tag: p.tag,
       use: { $ne: 'fixed' },
+      // A pool plans cannot take (a new Hotspot's own) is not the first of anything.
+      provisioning: true,
     }));
+  }
+
+  /** A new Hotspot's own pool: live when this returns. Never offered to plans, never a default. */
+  hotspotPool = (name: string, cidr: string): z.output<typeof createBody> =>
+    createBody.parse({ name, cidr, tag: 'private', provisioning: false });
+  saved(n: NasDeviceDoc, name: string) {
+    return this.col().findOne({ tenantId: n.tenantId, nasId: n._id, name });
+  }
+  /** The ID when it was saved now (for forget), null when it was there. */
+  async createHotspotPool(ctx: AuthContext, n: NasDeviceDoc, name: string, cidr: string) {
+    const cur = await this.saved(n, name);
+    const p = cur
+      ? toView(await this.push(n, cur, await this.readRouter(n)), null)
+      : await this.create(ctx, n._id, this.hotspotPool(name, cidr));
+    const made = cur ? null : new ObjectId(p.id);
+    if (p.live) return made;
+    await this.forget(made);
+    throw new AppError(502, 'ROUTER_UNAVAILABLE', p.sync?.message ?? 'The pool is not on the router');
+  }
+  /** Undo of createHotspotPool in the panel; its row on the router goes with the other parts. */
+  async forget(made: ObjectId | null) {
+    if (made) await this.col().deleteOne({ _id: made });
   }
 
   private async setDefault(p: IpPoolDoc): Promise<IpPoolDoc> {

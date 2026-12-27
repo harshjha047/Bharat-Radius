@@ -16795,6 +16795,76 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/nas/{id}/hotspot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** New Hotspot on a free port: address, pool, DHCP, Hotspot with RADIUS and NAT over api-ssl, read back, undone when a step fails; a router the panel may only read gets commands to paste */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            port: string;
+            cidr: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              done: boolean;
+              note: string | null;
+              commands: {
+                key: string;
+                title: string;
+                detail: string;
+                command: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/portal/auth/login': {
     parameters: {
       query?: never;
@@ -25470,6 +25540,76 @@ export interface paths {
                 radius: boolean;
               }[];
               canWrite: boolean;
+              note: string | null;
+              commands: {
+                key: string;
+                title: string;
+                detail: string;
+                command: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/nas/{id}/hotspot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** New Hotspot on a free port: address, pool, DHCP, Hotspot with RADIUS and NAT over api-ssl, read back, undone when a step fails; a router the panel may only read gets commands to paste (panel POST /nas/:id/hotspot) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            port: string;
+            cidr: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              done: boolean;
               note: string | null;
               commands: {
                 key: string;
