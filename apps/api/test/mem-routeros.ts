@@ -10,7 +10,7 @@ import {
 type Row = Record<string, string>;
 
 /** Menus with one settings row (print/set without .id). */
-const SINGLE = new Set(['/ppp/aaa', '/radius/incoming', '/system/resource', '/system/identity']);
+const SINGLE = new Set(['/ppp/aaa', '/radius/incoming', '/system/resource', '/system/identity', '/ip/dns']);
 /** Writes here also need the policy right (users and groups). */
 const POLICY = new Set(['/user', '/user/group']);
 
@@ -26,6 +26,8 @@ export class MemRouter {
   readonly logins: string[] = [];
   /** Tests: refuse a command with this trap text (null = run it). */
   trapOn: ((words: string[], user: string) => string | null) | null = null;
+  /** Names this router's DNS knows: an address-list entry by name brings its address as a dynamic entry. */
+  readonly dns: Record<string, string> = {};
   private next = 1;
 
   constructor(opts: { version?: string | undefined; identity?: string | undefined } = {}) {
@@ -40,10 +42,17 @@ export class MemRouter {
     this.tables.set('/ip/address', []);
     this.tables.set('/ip/hotspot', []);
     this.tables.set('/ip/hotspot/profile', []);
+    this.tables.set('/ip/hotspot/user/profile', []);
     this.tables.set('/ip/dhcp-server', []);
     this.tables.set('/ip/pool', []);
     this.tables.set('/ip/firewall/nat', []);
     this.tables.set('/ip/firewall/address-list', []);
+    for (const m of ['/interface', '/interface/bridge/port', '/interface/vlan', '/interface/pppoe-client'])
+      this.tables.set(m, []);
+    this.tables.set('/ip/route', []);
+    this.tables.set('/ip/dhcp-client', []);
+    this.tables.set('/ip/dhcp-server/network', []);
+    this.tables.set('/ip/dns', [{ servers: '192.0.2.53', 'allow-remote-requests': 'false' }]);
     // PPPoE as an operator has it before "Add router".
     this.tables.set('/interface/pppoe-server/server', []);
     this.add('/interface/pppoe-server/server', {
@@ -167,6 +176,24 @@ export class MemRouter {
         if (SINGLE.has(menu)) throw trap('no such command');
         if (menu === '/user' && !this.t('/user/group').some((g) => g.name === fields.group))
           throw trap('input does not match any value of group');
+        // Both name something that has to be there first (lab, 6.49 and 7).
+        for (const [m, k, of] of [
+          ['/ip/dhcp-server', 'address-pool', '/ip/pool'],
+          ['/ip/hotspot', 'profile', '/ip/hotspot/profile'],
+        ] as const)
+          if (menu === m && fields[k] && !['default', 'static-only'].includes(fields[k]))
+            if (!this.t(of).some((r) => r.name === fields[k]))
+              throw trap(`input does not match any value of ${k}`);
+        if (menu === '/ip/firewall/address-list') {
+          const { list = '', address = '' } = fields;
+          // Also when the address is there only through a name (lab, 6.49 and 7).
+          const there = (a: string) => rows.some((r) => r.list === list && r.address === a);
+          if (there(address)) throw trap('failure: already have such entry');
+          const ret = this.add(menu, fields);
+          const ip = this.dns[address];
+          if (ip && !there(ip)) this.add(menu, { list, address: ip, dynamic: 'true' });
+          return { re: [], done: { ret } };
+        }
         return { re: [], done: { ret: this.add(menu, fields) } };
       case 'set':
         Object.assign(SINGLE.has(menu) ? rows[0]! : byId(id), fields);

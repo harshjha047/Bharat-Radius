@@ -144,10 +144,21 @@ export interface PushParams {
   writePolicy: boolean;
   /** Marked on the RADIUS entry and the CoA rule, so the readback recognises this attempt (router-mark evidence). */
   attemptId: string;
+  /** The pay page, and what expired customers may reach besides it. */
+  appIp: string;
+  payPort: number;
+  payDomains: string[];
 }
 
 export type PushStepKey =
-  'preflight' | 'radius' | 'ppp-aaa' | 'coa-listener' | 'coa-firewall' | 'api-group' | 'api-user';
+  | 'preflight'
+  | 'radius'
+  | 'ppp-aaa'
+  | 'coa-listener'
+  | 'coa-firewall'
+  | 'pay-page'
+  | 'api-group'
+  | 'api-user';
 
 export interface PushResult {
   routerOs: string;
@@ -309,7 +320,55 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
     steps.push({ key: 'coa-firewall', changed: true });
   }
 
-  // 5-6. The panel's group and user: write only over api-ssl (the caller decides), only from the panel's IPs.
+  // 5. Expired customers: the setup script's PAY_SECTION. Missing entries first, stale ones of ours last.
+  step = 'pay-page';
+  // The server's address first: a name that resolves to it brings it as a dynamic entry, and RouterOS then refuses ours.
+  const want = [p.appIp, ...p.payDomains];
+  const garden = await rows([
+    '/ip/firewall/address-list/print',
+    '?list=isp-pay-allow',
+    '=.proplist=.id,address,comment,dynamic',
+  ]);
+  const missingHosts = want.filter((x) => !garden.some((r) => r.address === x));
+  const stale = garden.filter(
+    (r) => r.dynamic !== 'true' && ours(r.comment) && !want.includes(r.address ?? ''),
+  );
+  for (const x of missingHosts)
+    await run(['/ip/firewall/address-list/add', '=list=isp-pay-allow', `=address=${x}`, `=comment=${MARK}`]);
+  for (const r of stale) await run(['/ip/firewall/address-list/remove', `=.id=${r['.id']!}`]);
+  const payRule = {
+    chain: 'dstnat',
+    'src-address-list': 'expired',
+    protocol: 'tcp',
+    'dst-port': '80',
+    'dst-address-list': '!isp-pay-allow',
+    action: 'dst-nat',
+    'to-addresses': p.appIp,
+    'to-ports': String(p.payPort),
+    comment: `${MARK}: expired -> pay page`,
+  };
+  const nat = (
+    await rows([
+      '/ip/firewall/nat/print',
+      `=.proplist=.id,dynamic,disabled,${Object.keys(payRule).join(',')}`,
+    ])
+  ).filter((r) => r.dynamic !== 'true');
+  const oldPay = nat.filter((r) => ours(r.comment));
+  const payKept =
+    oldPay.length === 1 &&
+    oldPay[0] === nat[0] &&
+    oldPay[0]!.disabled !== 'true' &&
+    Object.entries(payRule).every(([k, v]) => oldPay[0]![k] === v);
+  if (!payKept) {
+    const id = (await run(['/ip/firewall/nat/add', ...Object.entries(payRule).map(([k, v]) => `=${k}=${v}`)]))
+      .done.ret!;
+    // Above the first rule that is not a Hotspot's own; the earlier rule goes only once this one is in place.
+    if (nat[0]) await run(['/ip/firewall/nat/move', `=numbers=${id}`, `=destination=${nat[0]['.id']!}`]);
+    for (const r of oldPay) await run(['/ip/firewall/nat/remove', `=.id=${r['.id']!}`]);
+  }
+  steps.push({ key: 'pay-page', changed: !payKept || missingHosts.length + stale.length > 0 });
+
+  // 6-7. The panel's group and user: write only over api-ssl (the caller decides), only from the panel's IPs.
   step = 'api-group';
   const policy = p.writePolicy ? WRITE_POLICY : READ_POLICY;
   if (apiGroup) await run(['/user/group/set', `=.id=${apiGroup['.id']!}`, `=policy=${policy}`]);

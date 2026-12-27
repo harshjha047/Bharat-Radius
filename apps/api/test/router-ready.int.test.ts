@@ -212,6 +212,41 @@ describe('Operational means ready', () => {
     expect(log.map((x) => x.after.ready)).toEqual([false, true]);
   });
 
+  it('a fixed pool saved while the router was offline: the hourly check learns the router’s own addresses, read-only', async () => {
+    const { r, id, close } = await router();
+    r.add('/ip/address', { address: '198.18.95.1/28', interface: 'ether4' });
+    r.t('/ppp/profile')[0]!['local-address'] = '198.18.95.2';
+    await h.db
+      .collection('tenants')
+      .updateOne({ slug: 'ready' }, { $set: { 'features.advancedAddressing': true } });
+    await close();
+    const p = await admin.req('POST', `/api/v1/nas/${id}/pools`, {
+      name: 'fx-offline',
+      cidr: '198.18.95.0/28',
+      use: 'fixed',
+    });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    const free = async () => {
+      const f = await admin.req('GET', `/api/v1/nas/${id}/fixed-ips/free`);
+      return JSON.stringify(f.body);
+    };
+    expect(await free()).toContain('198.18.95.1"');
+    // Not answering: what is known stays.
+    await hourLater(id);
+    const s = await r.serve({
+      host: (await col().findOne(at(id)))!.ip!,
+      tls,
+      port: (await col().findOne(at(id)))!.api!.port,
+    });
+    closers.push(s.close);
+    const writes = panelWrites(r).length;
+    await hourLater(id);
+    expect(await free()).not.toContain('198.18.95.1"');
+    expect(await free()).not.toContain('198.18.95.2"');
+    expect(await free()).toContain('198.18.95.3"');
+    expect(panelWrites(r).length).toBe(writes);
+  });
+
   it('no PPPoE server: not ready before a Hotspot is ticked, Operational after', async () => {
     const { id } = await router(true, noPppoe);
     expect(await shown(id)).toMatchObject({

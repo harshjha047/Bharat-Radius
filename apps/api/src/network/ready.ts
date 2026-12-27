@@ -49,6 +49,7 @@ export interface ReadyReads extends ConfigReads {
   hotspots: Rows;
   hotspotProfiles: Rows;
   dhcp: Rows;
+  addresses: Rows;
 }
 /** What our RADIUS serves on the router: PPPoE, Hotspots (by profile) and DHCP servers. */
 export interface ConnectedServices {
@@ -81,6 +82,8 @@ export const READY_READS = [
   ['/ip/hotspot/print', '=.proplist=name,profile,disabled,invalid'],
   ['/ip/hotspot/profile/print', '=.proplist=name,use-radius,radius-accounting'],
   ['/ip/dhcp-server/print', '=.proplist=name,use-radius,disabled,invalid'],
+  // Not a condition of Operational: the router's own addresses, for its fixed pools.
+  ['/ip/address/print', '=.proplist=address'],
 ];
 export const readyReads = (r: Rows[]): ReadyReads => ({
   radius: r[0] ?? null,
@@ -91,6 +94,7 @@ export const readyReads = (r: Rows[]): ReadyReads => ({
   hotspots: r[6] ?? null,
   hotspotProfiles: r[7] ?? null,
   dhcp: r[8] ?? null,
+  addresses: r[9] ?? null,
 });
 
 const running = (x: Record<string, string>) => !yes(x.disabled) && !yes(x.invalid);

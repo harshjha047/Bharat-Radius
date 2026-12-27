@@ -11,6 +11,20 @@ function ifaceOf(gw: string | undefined): string | null {
   return isIP(first) ? null : first;
 }
 
+/** Every interface a default route leaves by, in any table and also when not active now (read as for uplinkOf). */
+export const uplinksOf = (rows: readonly Row[]): string[] => [
+  ...new Set(
+    rows.flatMap((r) => {
+      const status = r['gateway-status'] ?? '';
+      return [
+        ...[...status.matchAll(/reachable via\s+([^,]+)/g)].map((m) => m[1]!.trim()),
+        ...[r['immediate-gw'], r.gateway].flatMap((x) => (x ?? '').split(',').map(ifaceOf)),
+        ...status.split(',').map((x) => ifaceOf(/^\s*(\S+) (?:un)?reachable/.exec(x)?.[1])),
+      ].filter((x): x is string => !!x);
+    }),
+  ),
+];
+
 /**
  * The interface of the main table's default route, from `/ip/route/print ?dst-address=0.0.0.0/0` rows (RouterOS 6
  * and 7): the active, enabled route with the lowest distance. Null when no route says which interface it leaves by.

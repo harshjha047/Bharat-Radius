@@ -232,9 +232,10 @@ never turned off). Routers saved as **RouterOS v6** open the Setup dialog on **G
 version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/setup/guided` refuses v7 with 409).
 
 - `POST /nas/:id/setup/guided` (`nas.write`, audited `nas.setup_guided`, tenant- and reseller-scoped like every router
-  route: a reseller sets up only routers it manages) returns nine blocks to paste one at a time (plus one each for
+  route: a reseller sets up only routers it manages) returns ten blocks to paste one at a time (plus one each for
   named Hotspot profiles and DHCP servers): read-only preflight (version, DNS, ping RADIUS, current settings), RADIUS
-  server, PPP AAA, CoA listener, CoA firewall (accept from `RADIUS_PUBLIC_HOST`, drop others), API group (write
+  server, PPP AAA, CoA listener, CoA firewall (accept from `RADIUS_PUBLIC_HOST`, drop others), pay page
+  for expired customers (the one-line setup's section: payment sites and the NAT rule, above the operator's), API group (write
   only over api-ssl; read-only with the unencrypted api), API user `isp-radius-api` (password generated
   per router, limited to `ROUTER_API_SOURCE_IPS`), API service (api-ssl with a self-signed certificate when it has
   none, an existing certificate kept; plain api only with the admin's explicit consent), read-only readback. Values
@@ -251,7 +252,7 @@ version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/se
   separately; the router shows "Manually configured — Operational" only after the test CoA gets an authenticated reply.
   Guided setup never creates or changes an automatic setup attempt.
 - Limits: no report from the router, so the api-ssl certificate is not pinned (encrypted, identity not verified);
-  walled garden and fallback RADIUS entries are not part of guided setup (use the file upload); CHR-012 still applies,
+  strict expired and fallback RADIUS entries are not part of guided setup (use the file upload); CHR-012 still applies,
   so check `/ppp aaa print` before Verify.
 
 ## Hotspots and DHCP servers
@@ -278,6 +279,27 @@ and the panel refuses to send any change over the unencrypted api (IP pools incl
 merges a group's policies, so read-only is set as `api,read,test,!write`. A login made read-only by an earlier setup
 gets write access when the setup is run again over api-ssl.
 
+### New Hotspot
+
+Router page → **New Hotspot**: a port and a private address block (`POST /nas/:id/hotspot`, `nas.write`, audit
+`nas.hotspot`). The router takes the first address of the block; everything is named `hs-<port>`:
+
+- made: address, pool, DHCP server and network, Hotspot and its profile (RADIUS, accounting every 5 minutes), `hotspot`
+  on the panel's RADIUS entry, and NAT for the block. A NAT rule that already covers the block is used, unless
+  it is for an interface list or for a port that is not an internet port. When the router
+  has no pay-page rule (set up by one-click or guided setup before those made one), the block gets its own: expired
+  customers reach the pay page.
+- refused, before anything is written: an internet port (any default route or PPPoE / DHCP client, down to the physical
+  port), a bridged port, a port with a PPPoE server, DHCP server, Hotspot or address, a router without a default route or
+  DNS server, and a block that is public, in use on the router, in another pool, or holds a customer's static IP.
+- **api-ssl, and the panel's login may write:** made and read back. If a step fails, only what this run made is removed.
+  Pressing the button again goes on from what is there, and changes nothing when everything is.
+- **unencrypted api, or a read-only login:** the same as commands to paste, which undo themselves the same way. Press the
+  button again afterwards: the panel reads the router and finishes.
+- the pool shows as live under **IP pools**, but plans cannot use it. The Hotspot is remembered as connected, so a
+  Hotspot-only router becomes Operational.
+- DNS is not opened (`/ip dns allow-remote-requests` is not touched): a Hotspot answers its own customers only.
+
 ## IP pools
 
 **Routers → the router → IP pools** lists the panel's pools and the pools already on the router. The panel changes or
@@ -288,8 +310,13 @@ removes only pools with its own comment (`isp-radius pool`).
   router**. A renamed pool keeps its old name in RADIUS until the new one is read back. Pools saved before this check,
   and pools of routers that are not MikroTik (the panel cannot read them), count as live.
 - The router's own addresses (interfaces and PPP profile local addresses) are left out of the ranges.
+  Fixed pools learn them at **Check the router** and at every hourly check, so a pool saved while the router was
+  offline does not give them to a customer after that.
 - Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
   Public, and renaming or deleting a pool that an active plan names.
+- Also refused: deleting a pool, or changing its block, while a Hotspot or DHCP server on the router hands it out (the
+  message names it: remove it on the router first). A pool made by **New Hotspot** is also never renamed, and stays as it
+  is while the router cannot be read.
 - Warnings only: a private pool no source NAT rule covers, and a plan that names a pool no router has.
 - With advanced IP addressing on, the first pool of a kind (private, public) becomes the router's default.
 
@@ -339,8 +366,9 @@ panel logs in once with that login, which lives in the request only: it is never
   address-limited `isp-radius-api` user, so once the router shows Operational, delete (or disable) the API user the
   engineer made for the setup. Do it at once when the push used the unencrypted api.
 - **What it changes.** The guided-setup changes as API commands (same on v6 and v7): RADIUS entry
-  (`isp-radius primary a=<push id>`), PPP AAA, CoA listener, CoA firewall rules, group and user `isp-radius-api`
-  (address-limited to `ROUTER_API_SOURCE_IPS`). API services and API firewall rules are not touched. An operator's own
+  (`isp-radius primary a=<push id>`), PPP AAA, CoA listener, CoA firewall rules, the pay page for expired customers
+  (the one-line setup's rule, above the operator's NAT rules, and address list `isp-pay-allow`), group and user
+  `isp-radius-api` (address-limited to `ROUTER_API_SOURCE_IPS`). API services and API firewall rules are not touched. An operator's own
   RADIUS entry for this server is left as it is. Each write looks its target up first, so resubmitting is safe.
 - **Stops before any write** on RouterOS older than 6.43 or not v6/v7, a user whose rights cannot be read or lack
   `api,read,write,policy`, the engineer logging in as `isp-radius-api`, and an `isp-radius-api` user or group without

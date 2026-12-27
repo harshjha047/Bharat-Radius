@@ -11,6 +11,7 @@ import { IpPools } from '@/components/ip-pools';
 import { RadiusTarget } from '@/components/radius-target';
 import { EditRouterButton, RouterDetails, RouterHistory, VENDOR_LABEL } from '@/components/router-details';
 import { usePolledSeries, type TrafficPoint } from '@/components/router-live';
+import { NewHotspot } from '@/components/router-services';
 import { RemoveFromRouter, SetupChecklist, SetupInstall, StepIcon } from '@/components/router-setup';
 import { RouterTroubleshooting } from '@/components/router-troubleshooting';
 import { Badge } from '@/components/ui/badge';
@@ -816,6 +817,7 @@ export default function RouterPage() {
                     <Traffic id={id} interfaces={names} />
                     <Ping id={id} />
                     <MonitoredPorts id={id} interfaces={names} />
+                    {can('nas.write') ? <NewHotspot id={id} interfaces={names} /> : null}
                   </>
                 ) : (
                   <Skeleton className="h-64 w-full rounded-2xl lg:col-span-2" />

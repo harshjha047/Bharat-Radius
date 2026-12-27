@@ -34,6 +34,7 @@ import {
   rangesWithout,
   readNat,
   readOwnIps,
+  readPoolUsers,
   readPools,
   sameRanges,
 } from './routeros/pools.js';
@@ -361,6 +362,27 @@ export class IpPoolsService {
       );
   }
 
+  /** Without the pool (or with other addresses in it) the customers of that Hotspot or DHCP server go offline. */
+  private async assertUnused(n: NasDeviceDoc, p: IpPoolDoc, what: string) {
+    if (p.use === 'fixed') return;
+    const router = await this.readRouter(n);
+    // Only our pool is ever changed there; one of the operator's with the same name stays.
+    const names = (router.rows ?? [])
+      .filter((x) => isPanelPool(x) && [p.name, liveNameOf(p)].includes(x.name ?? ''))
+      .map((x) => x.name!);
+    const { by, unread } = router.rows
+      ? await readPoolUsers((w) => this.live.command(n, w), names)
+      : { by: [], unread: router.unread };
+    if (by.length)
+      throw conflict(
+        `The router uses pool ${p.name}: ${by.join(', ')}. Remove ${by.length === 1 ? 'it' : 'them'} on the router first, then ${what}`,
+      );
+    if (unread && p.hotspot)
+      throw conflict(
+        `Pool ${p.name} belongs to a Hotspot, and the router could not be read (${typeof unread === 'string' ? unread : messageOf(unread)}): try again when it answers`,
+      );
+  }
+
   private static assertDefaultUsable(
     p: Pick<IpPoolDoc, 'default' | 'status' | 'provisioning' | 'use' | 'tag'>,
   ) {
@@ -447,7 +469,8 @@ export class IpPoolsService {
     };
   }
 
-  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
+  /** Every check before a pool is saved; saves and writes nothing. */
+  async prepare(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const s = IpPoolsService.subnetOf(b.cidr, b.netmask, b.allIps);
     const tag = b.tag ?? (isPrivate(s.cidr) ? 'private' : 'public');
@@ -486,6 +509,14 @@ export class IpPoolsService {
       if (own.length) doc.ownIps = own;
       if (!rangesOf(doc)) throw refused(409, 'cidr', 'The block holds only the router’s own addresses');
     }
+    return { n, doc, router };
+  }
+
+  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>, hotspot = false) {
+    const { n, doc, router } = await this.prepare(ctx, nasId, b);
+    if (hotspot) doc.hotspot = true;
+    const fixed = b.use === 'fixed';
+    const now = doc.createdAt;
     const makeDefault = b.default ?? (await this.firstOfKind(doc));
     await this.save(
       async (session) => {
@@ -517,7 +548,31 @@ export class IpPoolsService {
       nasId: p.nasId,
       tag: p.tag,
       use: { $ne: 'fixed' },
+      // A pool plans cannot take (a new Hotspot's own) is not the first of anything.
+      provisioning: true,
     }));
+  }
+
+  /** A new Hotspot's own pool: live when this returns. Never offered to plans, never a default. */
+  hotspotPool = (name: string, cidr: string): z.output<typeof createBody> =>
+    createBody.parse({ name, cidr, tag: 'private', provisioning: false });
+  saved(n: NasDeviceDoc, name: string) {
+    return this.col().findOne({ tenantId: n.tenantId, nasId: n._id, name });
+  }
+  /** The ID when it was saved now (for forget), null when it was there. */
+  async createHotspotPool(ctx: AuthContext, n: NasDeviceDoc, name: string, cidr: string) {
+    const cur = await this.saved(n, name);
+    const p = cur
+      ? toView(await this.push(n, cur, await this.readRouter(n)), null)
+      : await this.create(ctx, n._id, this.hotspotPool(name, cidr), true);
+    const made = cur ? null : new ObjectId(p.id);
+    if (p.live) return made;
+    await this.forget(made);
+    throw new AppError(502, 'ROUTER_UNAVAILABLE', p.sync?.message ?? 'The pool is not on the router');
+  }
+  /** Undo of createHotspotPool in the panel; its row on the router goes with the other parts. */
+  async forget(made: ObjectId | null) {
+    if (made) await this.col().deleteOne({ _id: made });
   }
 
   private async setDefault(p: IpPoolDoc): Promise<IpPoolDoc> {
@@ -552,6 +607,8 @@ export class IpPoolsService {
     const name = b.name ?? cur.name;
     const tag = b.tag ?? cur.tag;
     const moved = s.cidr !== cur.cidr || allIps !== cur.allIps;
+    if (name !== cur.name && cur.hotspot)
+      throw refused(409, 'name', 'Made by New Hotspot: the pool keeps the name of its Hotspot');
     if (name !== cur.name) await this.assertNotNamed(cur, 'rename');
     if (moved || tag !== cur.tag) IpPoolsService.assertTag(tag, s.cidr);
     if (name !== cur.name || s.cidr !== cur.cidr || tag !== cur.tag)
@@ -601,6 +658,7 @@ export class IpPoolsService {
     });
     if (cur.use === 'fixed' && (s.cidr !== cur.cidr || allIps !== cur.allIps))
       await this.assertUnassigned(cur);
+    if (moved) await this.assertUnused(n, cur, 'change its block');
     const affectsDefault =
       isDefault !== (cur.default ?? false) || (isDefault && (name !== cur.name || tag !== cur.tag));
     const after = await this.save(
@@ -626,6 +684,7 @@ export class IpPoolsService {
     const { n, cur } = await this.load(ctx, poolId);
     if (cur.use === 'fixed') await this.assertUnassigned(cur);
     await this.assertNotNamed(cur, 'delete');
+    await this.assertUnused(n, cur, 'delete the pool');
     await this.save(
       async (session) => {
         await this.col().deleteOne({ _id: cur._id }, { session });
@@ -666,15 +725,15 @@ export class IpPoolsService {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const pools = await this.col().find({ tenantId: n.tenantId, nasId: n._id, status: 'active' }).toArray();
     const router = pools.length ? await this.readRouter(n) : null;
-    for (const p of pools)
-      if (p.use !== 'fixed') await this.push(n, p, router!);
-      // Fixed pools are not on the router; only its own addresses matter there.
-      else if (router!.own)
-        await this.col().updateOne(
-          { _id: p._id },
-          { $set: { ownIps: router!.own.filter((ip) => inPool(p, ip)) } },
-        );
+    for (const p of pools) if (p.use !== 'fixed') await this.push(n, p, router!);
+    if (router?.own) await this.learnOwnIps(n, router.own);
     return this.list(ctx, nasId);
+  }
+
+  /** Fixed pools are not on the router; only its own addresses matter there: never given to a customer. */
+  async learnOwnIps(n: Pick<NasDeviceDoc, '_id' | 'tenantId'>, own: string[]) {
+    for (const p of await this.col().find({ tenantId: n.tenantId, nasId: n._id, use: 'fixed' }).toArray())
+      await this.col().updateOne({ _id: p._id }, { $set: { ownIps: own.filter((ip) => inPool(p, ip)) } });
   }
 
   async script(ctx: AuthContext, nasId: ObjectId) {

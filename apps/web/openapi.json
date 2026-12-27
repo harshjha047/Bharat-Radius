@@ -38507,6 +38507,126 @@
         }
       }
     },
+    "/api/v1/nas/{id}/hotspot": {
+      "post": {
+        "summary": "New Hotspot on a free port: address, pool, DHCP, Hotspot with RADIUS and NAT over api-ssl, read back, undone when a step fails; a router the panel may only read gets commands to paste",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "port": {
+                    "type": "string",
+                    "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  }
+                },
+                "required": ["port", "cidr"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "detail", "command"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["done", "note", "commands"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/auth/login": {
       "post": {
         "summary": "Customer sign-in: PPPoE username (or customer no.) and portal password, else the PPPoE password",
@@ -57176,6 +57296,132 @@
                     }
                   },
                   "required": ["hotspots", "dhcpServers", "canWrite", "note", "commands"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/nas/{id}/hotspot": {
+      "post": {
+        "summary": "New Hotspot on a free port: address, pool, DHCP, Hotspot with RADIUS and NAT over api-ssl, read back, undone when a step fails; a router the panel may only read gets commands to paste (panel POST /nas/:id/hotspot)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "highImpact": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "port": {
+                    "type": "string",
+                    "pattern": "^[^\"\\\\$\\r\\n]{1,64}$"
+                  },
+                  "cidr": {
+                    "type": "string",
+                    "maxLength": 18
+                  }
+                },
+                "required": ["port", "cidr"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "commands": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "title", "detail", "command"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["done", "note", "commands"],
                   "additionalProperties": false
                 }
               }

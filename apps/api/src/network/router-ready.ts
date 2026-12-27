@@ -20,6 +20,7 @@ import { AppError } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams } from '../http/schemas.js';
 import { SessionsService } from '../sessions/sessions.js';
+import { IpPoolsService } from './ip-pools.js';
 import { NasService } from './nas.js';
 import {
   READY_READS,
@@ -32,6 +33,7 @@ import {
 } from './ready.js';
 import { RouterLiveService } from './router-live.js';
 import { renderPutFirst } from './routeros/guided-v6.js';
+import { ownIps } from './routeros/pools.js';
 import { putServerFirst, readServices } from './routeros/services.js';
 import type { ManualWant } from './setup-state.js';
 
@@ -62,6 +64,7 @@ export class RouterReadyService implements OnModuleInit, OnModuleDestroy {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
   ) {}
 
   private ticking = false;
@@ -174,8 +177,11 @@ export class RouterReadyService implements OnModuleInit, OnModuleDestroy {
       message: e instanceof Error ? e.message : String(e),
       reads: [],
     }));
-    if (c.ok) next = await this.judge(n, c.reads);
-    else {
+    if (c.ok) {
+      next = await this.judge(n, c.reads);
+      const { addresses, pppProfiles } = readyReads(c.reads);
+      if (addresses && pppProfiles) await this.pools.learnOwnIps(n, ownIps(addresses, pppProfiles));
+    } else {
       const tries = (n.ready?.tries ?? 0) + 1;
       const at = new Date();
       const was = n.ready!;

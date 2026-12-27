@@ -11,6 +11,7 @@ import {
   API_USER,
   DHCP_SECTION,
   HOTSPOT_SECTION,
+  PAY_SECTION,
   READ_POLICY,
   rosList,
   rosString,
@@ -44,6 +45,10 @@ export interface GuidedParams extends Partial<ServicePick> {
   restrictApiService: boolean;
   /** Name (and common name) of the self-signed api-ssl certificate made when api-ssl has none. */
   certName: string;
+  /** The pay page, and what expired customers may reach besides it. */
+  appIp: string;
+  payPort: number;
+  payDomains: string[];
 }
 
 export interface GuidedStep {
@@ -53,6 +58,7 @@ export interface GuidedStep {
     | 'ppp-aaa'
     | 'coa-listener'
     | 'coa-firewall'
+    | 'pay-page'
     | 'hotspot'
     | 'dhcp'
     | 'api-group'
@@ -72,7 +78,7 @@ export const GUIDED_GROUP = 'isp-radius-api';
 const V6_ONLY =
   ':if ([:pick [/system resource get version] 0 1] != "6") do={ :error "isp-radius: these commands are for RouterOS v6; use the one-line install on v7" }';
 
-const block = (lines: string[]) => `{\n${lines.join('\n')}\n}`;
+export const block = (lines: string[]) => `{\n${lines.join('\n')}\n}`;
 
 /** RouterOS time from seconds: 300 → 5m. */
 const rosTime = (s: number) => (s % 60 === 0 ? `${s / 60}m` : `${s}s`);
@@ -82,6 +88,19 @@ const MOVE_TO_TOP = [
   ':local anchor ""',
   ':foreach f in=[/ip firewall filter find where dynamic=no] do={ :if ($anchor = "" && [:typeof [:find $new $f]] = "nil") do={ :set anchor $f } }',
   ':if ($anchor != "") do={ :foreach r in=$new do={ /ip firewall filter move numbers=$r destination=$anchor } }',
+];
+
+/** Our RADIUS entry also serves `key` after these lines; without a usable entry the block stops there. */
+export const serveLines = (radiusIp: string, key: 'hotspot' | 'dhcp') => [
+  ':local served false',
+  `:foreach i in=[/radius find where address=[:toip ${rosString(radiusIp)}] !disabled] do={`,
+  `  :local all "${key}"`,
+  '  :local has false',
+  `  :foreach x in=[:toarray [/radius get $i service]] do={ :if ($x = "${key}") do={ :set has true }; :set all "$all,$x" }`,
+  '  :if (!$has && [:typeof [:find [:tostr [/radius get $i comment]] "isp-radius"]] != "nil") do={ /radius set $i service=$all; :set has true }',
+  '  :if ($has) do={ :set served true }',
+  '}',
+  `:if (!$served) do={ :error "isp-radius: no RADIUS entry for ${radiusIp} serves ${key}: do the RADIUS server step first, or add ${key} to the service of your own entry. Nothing was switched." }`,
 ];
 
 /**
@@ -97,15 +116,7 @@ export function renderServiceSteps(radiusIp: string, pick: ServicePick): GuidedS
     command: block([
       ':local errors ""',
       names,
-      ':local served false',
-      `:foreach i in=[/radius find where address=[:toip ${rosString(radiusIp)}] !disabled] do={`,
-      `  :local all "${key}"`,
-      '  :local has false',
-      `  :foreach x in=[:toarray [/radius get $i service]] do={ :if ($x = "${key}") do={ :set has true }; :set all "$all,$x" }`,
-      '  :if (!$has && [:typeof [:find [:tostr [/radius get $i comment]] "isp-radius"]] != "nil") do={ /radius set $i service=$all; :set has true }',
-      '  :if ($has) do={ :set served true }',
-      '}',
-      `:if (!$served) do={ :error "isp-radius: no RADIUS entry for ${radiusIp} serves ${key}: do the RADIUS server step first, or add ${key} to the service of your own entry. Nothing was switched." }`,
+      ...serveLines(radiusIp, key),
       section,
       ':if ($errors != "") do={ :put "isp-radius: FAILED: $errors check the names and paste this again" }',
     ]),
@@ -243,6 +254,22 @@ export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
         '  /ip firewall filter remove $old',
         '  :put "isp-radius: CoA firewall rules set"',
         '}',
+      ]),
+    },
+    {
+      key: 'pay-page',
+      title: 'Pay page for expired customers',
+      detail: `Web traffic (port 80) of customers in address list "expired" goes to the pay page ${p.appIp}:${p.payPort}; they still reach the payment sites (address list isp-pay-allow). The rule goes above your own NAT rules; your rules are not changed.`,
+      readOnly: false,
+      command: block([
+        V6_ONLY,
+        ':local errors ""',
+        ':local tag "isp-radius"',
+        `:local payDomains ${rosList(p.payDomains)}`,
+        `:local appIp ${rosString(p.appIp)}`,
+        `:local payPort ${p.payPort}`,
+        PAY_SECTION,
+        ':if ($errors != "") do={ :put "isp-radius: FAILED: $errors paste this step again" } else={ :put "isp-radius: expired customers go to the pay page" }',
       ]),
     },
     ...renderServiceSteps(p.radiusIp, {

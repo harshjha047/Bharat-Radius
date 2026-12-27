@@ -12,11 +12,32 @@ export const isPanelPool = (r: Row) => r.comment === POOL_COMMENT;
 export const readPools = async (run: Run) =>
   (await run(['/ip/pool/print', '=.proplist=.id,name,ranges,comment'])).re;
 
+/** The Hotspots and DHCP servers that hand out one of these pools, in words. `unread`: a menu did not answer. */
+export async function readPoolUsers(run: Run, names: string[]): Promise<{ by: string[]; unread?: unknown }> {
+  const out: { by: string[]; unread?: unknown } = { by: [] };
+  for (const [menu, what] of [
+    ['/ip/dhcp-server', 'DHCP server'],
+    ['/ip/hotspot', 'Hotspot'],
+    ['/ip/hotspot/user/profile', 'Hotspot user profile'],
+  ])
+    try {
+      for (const r of (await run([`${menu}/print`, '=.proplist=name,address-pool'])).re)
+        if (names.includes(r['address-pool'] ?? '')) out.by.push(`${what} ${r.name}`);
+    } catch (e) {
+      out.unread = e;
+    }
+  return out;
+}
+
 /** Addresses the router uses itself: on its interfaces, and as the local address of its PPP profiles. */
-export async function readOwnIps(run: Run): Promise<string[]> {
-  const a = (await run(['/ip/address/print', '=.proplist=address'])).re.map((r) => r.address);
-  const p = (await run(['/ppp/profile/print', '=.proplist=local-address'])).re.map((r) => r['local-address']);
-  return [...new Set([...a, ...p].map((x) => (x ?? '').split('/')[0]!))].filter((x) => parseIp(x) !== null);
+export const readOwnIps = async (run: Run) =>
+  ownIps(
+    (await run(['/ip/address/print', '=.proplist=address'])).re,
+    (await run(['/ppp/profile/print', '=.proplist=local-address'])).re,
+  );
+export function ownIps(addresses: Row[], pppProfiles: Row[]): string[] {
+  const all = [...addresses.map((r) => r.address), ...pppProfiles.map((r) => r['local-address'])];
+  return [...new Set(all.map((x) => (x ?? '').split('/')[0]!))].filter((x) => parseIp(x) !== null);
 }
 
 /** "a-b,c,d/nn" as sorted [first, last] pairs, neighbours joined. Anything else (IPv6) is left out. */
@@ -48,6 +69,10 @@ function cidrSpan(cidr: string): [number, number] | null {
 
 const text = (s: [number, number][]) =>
   s.map(([a, b]) => (a === b ? toIp(a) : `${toIp(a)}-${toIp(b)}`)).join(',');
+
+/** Do two addresses, prefixes (any length) or ranges share an address? */
+export const touches = (a: string, b: string) =>
+  spans(a).some(([x, y]) => spans(b).some(([p, q]) => x <= q && p <= y));
 
 export const sameRanges = (a: string, b: string) => text(spans(a)) === text(spans(b));
 
@@ -91,7 +116,7 @@ export async function readNat(run: Run): Promise<{ rules: Row[]; lists: Row[] }>
     await run([
       '/ip/firewall/nat/print',
       '?chain=srcnat',
-      '=.proplist=chain,action,disabled,src-address,src-address-list,dst-address,dst-address-list,protocol',
+      '=.proplist=chain,action,disabled,out-interface,out-interface-list,src-address,src-address-list,dst-address,dst-address-list,protocol,comment',
     ])
   ).re;
   const lists: Row[] = [];

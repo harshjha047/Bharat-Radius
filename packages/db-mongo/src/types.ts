@@ -153,6 +153,8 @@ export interface IpPoolDoc extends Standard {
   default?: boolean;
   /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. */
   use?: 'dynamic' | 'fixed';
+  /** Made by New Hotspot, whose DHCP server on the router has this name too. */
+  hotspot?: true;
   remark?: string;
   /**
    * The name the router was last read back with: what RADIUS sends. '' = never read back, so not given to customers.

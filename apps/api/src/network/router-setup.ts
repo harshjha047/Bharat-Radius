@@ -239,7 +239,7 @@ type VerifyReads = {
   reads: (Record<string, string>[] | null)[];
 };
 const PUSH_BUDGET_MS = 45_000;
-const PUSH_LOCK_MS = 2 * 60_000;
+export const PUSH_LOCK_MS = 2 * 60_000;
 const PUSH_CONFIRM_MS = 60_000;
 const PUSH_CONFIRM_TRIES = 3;
 const PUSH_FAIL_WINDOW_S = 15 * 60;
@@ -689,6 +689,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       plainApi: plain,
       restrictApiService: restrict,
       certName: `isp-radius-api-${certMarker}`,
+      // Never null here: it falls back to the RADIUS address, an IPv4 one (checked above).
+      appIp: this.appIp()!,
+      payPort: this.config.routerSetup.payPort,
+      payDomains: this.payDomains(),
       hotspotProfiles: b.hotspotProfiles ?? [],
       dhcpServers: b.dhcpServers ?? [],
     });
@@ -2620,6 +2624,10 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         // The panel's own user may write only when it logs in over api-ssl (it uses this same transport).
         writePolicy: tls,
         attemptId: base.id,
+        // Never null here: it falls back to the RADIUS address, an IPv4 one (checked before the login).
+        appIp: this.appIp()!,
+        payPort: this.config.routerSetup.payPort,
+        payDomains: this.payDomains(),
       });
     } catch (e) {
       const pe =

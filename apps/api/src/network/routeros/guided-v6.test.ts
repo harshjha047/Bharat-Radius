@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { renderGuidedV6, type GuidedParams } from './guided-v6.js';
-import { DHCP_SECTION, HOTSPOT_SECTION } from './setup-script.js';
+import {
+  DHCP_SECTION,
+  HOTSPOT_SECTION,
+  MANUAL_DEFAULTS,
+  PAY_SECTION,
+  renderSetupScript,
+} from './setup-script.js';
 
 const base: GuidedParams = {
   radiusIp: '198.51.100.7',
@@ -18,20 +24,24 @@ const base: GuidedParams = {
   plainApi: false,
   restrictApiService: false,
   certName: 'isp-radius-api-0a1b2c3d4e5f',
+  appIp: '198.51.100.7',
+  payPort: 8089,
+  payDomains: ['pay.example.net'],
 };
 const steps = (p: Partial<GuidedParams> = {}) => renderGuidedV6({ ...base, ...p });
 const cmd = (key: string, p: Partial<GuidedParams> = {}) => steps(p).find((s) => s.key === key)!.command;
 const WRITES =
-  /\/(radius|ppp aaa|user|user group|ip service|ip firewall filter|certificate|radius incoming)\s+(add|set|remove|move|sign)\b/;
+  /\/(radius|ppp aaa|user|user group|ip service|ip firewall filter|ip firewall nat|certificate|radius incoming)\s+(add|set|remove|move|sign)\b/;
 
 describe('RouterOS v6 guided setup commands', () => {
-  it('the nine steps, in order, each a pasteable block', () => {
+  it('the ten steps, in order, each a pasteable block', () => {
     expect(steps().map((s) => s.key)).toEqual([
       'preflight',
       'radius',
       'ppp-aaa',
       'coa-listener',
       'coa-firewall',
+      'pay-page',
       'api-group',
       'api-user',
       'api-service',
@@ -91,6 +101,21 @@ describe('RouterOS v6 guided setup commands', () => {
     expect(c).toContain(':if ($onRouter) do={ /radius set $mine src-address=$src }');
   });
 
+  it('expired → pay page: the same section as the one-line setup, with this server’s values', () => {
+    const c = cmd('pay-page');
+    expect(c).toContain(PAY_SECTION);
+    expect(renderSetupScript(MANUAL_DEFAULTS)).toContain(PAY_SECTION);
+    for (const v of [
+      ':local tag "isp-radius"',
+      ':local appIp "198.51.100.7"',
+      ':local payPort 8089',
+      ':local payDomains {"pay.example.net"}',
+    ])
+      expect(c).toContain(v);
+    expect(c.indexOf(':local errors ""')).toBeLessThan(c.indexOf(PAY_SECTION));
+    expect(c).toContain('FAILED');
+  });
+
   it('Hotspot and DHCP steps only for what was picked; RADIUS first, then the setup script’s own section', () => {
     expect(steps().some((s) => s.key === 'hotspot' || s.key === 'dhcp')).toBe(false);
     const p = { hotspotProfiles: ['hs"1'], dhcpServers: ['dhcp-static'] };
@@ -100,6 +125,7 @@ describe('RouterOS v6 guided setup commands', () => {
       'ppp-aaa',
       'coa-listener',
       'coa-firewall',
+      'pay-page',
       'hotspot',
       'dhcp',
       'api-group',

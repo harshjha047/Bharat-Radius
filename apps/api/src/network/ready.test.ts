@@ -27,6 +27,7 @@ const good = (o: Partial<ReadyReads> = {}): ReadyReads => ({
     { name: 'hsp', 'use-radius': 'true', 'radius-accounting': 'true' },
     { name: 'other', 'use-radius': 'false' },
   ],
+  addresses: [],
   dhcp: [
     { name: 'dhcp1', 'use-radius': 'yes', disabled: 'false' },
     { name: 'dhcp2', 'use-radius': 'no', disabled: 'false' },

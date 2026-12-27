@@ -8,11 +8,24 @@ import { CONFIG, type Config } from '../config.js';
 import { AppError, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams } from '../http/schemas.js';
+import { IpPoolsService } from './ip-pools.js';
+import { isPrivate, subnet } from './ipv4.js';
 import { NasService } from './nas.js';
 import { RouterLiveService } from './router-live.js';
-import { rosName } from './router-setup.js';
+import { PUSH_LOCK_MS, rosName } from './router-setup.js';
 import { renderServiceSteps } from './routeros/guided-v6.js';
-import { connectServices, readServices } from './routeros/services.js';
+import {
+  addPart,
+  hotspotProblem,
+  isPool,
+  missingParts,
+  planHotspot,
+  readHotspotState,
+  readMenus,
+  renderHotspotStep,
+  undoParts,
+} from './routeros/hotspot.js';
+import { connectServices, hotspotEntry, readServices } from './routeros/services.js';
 
 const connectBody = z
   .object({
@@ -34,11 +47,23 @@ const servicesView = z.object({
   canWrite: z.boolean(),
   note: z.string().nullable(),
 });
+const commands = z.array(
+  z.object({ key: z.string(), title: z.string(), detail: z.string(), command: z.string() }),
+);
 const connectView = servicesView.extend({
   /** Commands to paste when the panel may not write; empty: connected and read back. */
-  commands: z.array(
-    z.object({ key: z.string(), title: z.string(), detail: z.string(), command: z.string() }),
-  ),
+  commands,
+});
+const hotspotBody = z.object({
+  port: rosName,
+  /** "a.b.c.d/nn"; the router takes the first address. */
+  cidr: z.string().trim().max(18),
+});
+const hotspotView = z.object({
+  /** Everything read back from the router. false: paste the commands, then send the same request again. */
+  done: z.boolean(),
+  note: z.string().nullable(),
+  commands,
 });
 
 /** The Hotspots and DHCP servers of a router; the ticked ones are connected to RADIUS. Never one without a tick. */
@@ -48,6 +73,7 @@ export class RouterServicesService {
     @Inject(NasService) private readonly nas: NasService,
     @Inject(RouterLiveService) private readonly live: RouterLiveService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
   ) {}
 
   private async router(ctx: AuthContext, id: ObjectId) {
@@ -94,6 +120,100 @@ export class RouterServicesService {
     await this.remember(r.n, pick);
     noteChange({ after: { connectedToRadius: pick }, entityId: r.n._id });
     return { ...(await this.view(r)), commands: [] };
+  }
+
+  /** A new Hotspot on a free port. Shares the setup's lock: one run per router. */
+  async createHotspot(
+    ctx: AuthContext,
+    id: ObjectId,
+    b: z.output<typeof hotspotBody>,
+  ): Promise<z.output<typeof hotspotView>> {
+    const r = await this.router(ctx, id);
+    const now = new Date();
+    const lock = new Date(now.getTime() + PUSH_LOCK_MS);
+    const held = await this.nas.raw().updateOne(
+      {
+        _id: r.n._id,
+        tenantId: r.n.tenantId,
+        $or: [{ apiPushLockUntil: { $exists: false } }, { apiPushLockUntil: { $lt: now } }],
+      },
+      { $set: { apiPushLockUntil: lock } },
+    );
+    if (!held.matchedCount)
+      throw new AppError(409, 'CONFLICT', 'Another setup of this router is running. Wait for it to finish.');
+    try {
+      return await this.hotspotLocked(ctx, r, b);
+    } finally {
+      await this.nas
+        .raw()
+        .updateOne({ _id: r.n._id, apiPushLockUntil: lock }, { $unset: { apiPushLockUntil: '' } });
+    }
+  }
+
+  private async hotspotLocked(
+    ctx: AuthContext,
+    r: Awaited<ReturnType<RouterServicesService['router']>>,
+    b: z.output<typeof hotspotBody>,
+  ): Promise<z.output<typeof hotspotView>> {
+    const { n, run, radiusIp } = r;
+    const refuse = (path: string, message: string) =>
+      new AppError(409, 'CONFLICT', message, { issues: [{ in: 'body', path, message }] });
+    const s = subnet(b.cidr);
+    if (!s || s.prefix > 30) throw refuse('cidr', 'IPv4 subnet /16 to /30, e.g. 10.50.0.0/24');
+    if (!isPrivate(s.cidr))
+      throw refuse('cidr', `${s.cidr} is not a private block: Hotspot customers go out through NAT`);
+    const { appIp, payPort } = this.config.routerSetup;
+    if (!appIp) throw new AppError(409, 'CONFLICT', 'Set ROUTER_APP_IP on this server (pay page address)');
+
+    const state = await readHotspotState(run);
+    const plan = planHotspot(b.port, s, { ip: appIp, port: payPort }, state);
+    const problem = hotspotProblem(plan, state);
+    if (problem) throw refuse(problem.path, problem.message);
+    const saved = await this.pools.saved(n, plan.name);
+    if (saved && saved.cidr !== plan.cidr)
+      throw refuse('port', `This router already has a pool named ${plan.name} (${saved.cidr})`);
+    if (!saved) await this.pools.prepare(ctx, n._id, this.pools.hotspotPool(plan.name, plan.cidr));
+    const entry = await hotspotEntry(run, radiusIp);
+
+    const missing = missingParts(plan, state.menus);
+    const { canWrite, note } = await this.view(r);
+    if ((missing.length || entry) && !canWrite)
+      return { done: false, note, commands: [renderHotspotStep(radiusIp, plan)] };
+    const pick = { hotspotProfiles: [plan.name], dhcpServers: [] };
+    let pool: ObjectId | null = null;
+    try {
+      for (const p of plan.parts)
+        // After the address (the router's own is not in the pool), before the DHCP server that names it.
+        if (isPool(p)) pool = await this.pools.createHotspotPool(ctx, n, plan.name, plan.cidr);
+        else if (missing.includes(p)) await addPart(run, p);
+      if (missing.length || entry) await connectServices(run, radiusIp, pick);
+      const lost = missingParts(plan, await readMenus(run));
+      if (lost.length)
+        throw new AppError(
+          502,
+          'ROUTER_UNAVAILABLE',
+          `The router did not keep ${lost.map((p) => p.menu).join(', ')}`,
+        );
+      await this.remember(n, pick);
+    } catch (e) {
+      const left = await undoParts(run, plan, state.menus);
+      if (entry)
+        await run(['/radius/set', `=.id=${entry['.id']!}`, `=service=${entry.service ?? ''}`]).catch(() =>
+          left.push('/radius service'),
+        );
+      await this.pools.forget(pool);
+      throw new AppError(
+        e instanceof AppError ? e.status : 502,
+        e instanceof AppError ? e.code : 'ROUTER_UNAVAILABLE',
+        `${e instanceof Error ? e.message : 'Router API failed'}. ${
+          left.length
+            ? `Not everything this run made could be removed (${left.join(', ')}): try again when the router answers, it goes on from there.`
+            : 'Everything this run made was removed.'
+        }`,
+      );
+    }
+    noteChange({ after: { newHotspot: { port: plan.port, cidr: plan.cidr } }, entityId: n._id });
+    return { done: true, note: null, commands: [] };
   }
 
   /** So a later one-line setup, which rebuilds the RADIUS entry's service list, keeps them. */
@@ -150,5 +270,20 @@ export class RouterServicesController {
   })
   connect(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof connectBody>) {
     return this.s.connect(ctx, p.id, b);
+  }
+
+  @Post('nas/:id/hotspot')
+  @Endpoint({
+    summary:
+      'New Hotspot on a free port: address, pool, DHCP, Hotspot with RADIUS and NAT over api-ssl, read back, undone when a step fails; a router the panel may only read gets commands to paste',
+    tags: ['nas'],
+    audit: 'nas.hotspot',
+    permission: 'nas.write',
+    params: idParams,
+    body: hotspotBody,
+    response: hotspotView,
+  })
+  createHotspot(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof hotspotBody>) {
+    return this.s.createHotspot(ctx, p.id, b);
   }
 }
