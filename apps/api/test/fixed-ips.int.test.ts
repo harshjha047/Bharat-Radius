@@ -255,7 +255,7 @@ describe('assign and release', () => {
 });
 
 describe('hand-typed static IPs', () => {
-  it('refused inside a public or fixed pool; inside a private pool saved with a warning; checked only when changed', async () => {
+  it('refused inside a public pool; a free one of a fixed pool is saved; in a private pool with a warning; checked only when changed', async () => {
     const s = (await seedSubscriber(h, tenant, `fx-hand-${n++}`)).toHexString();
     // dyn-a is a private pool on router a: allowed, with a warning naming the pool and router.
     const inPriv = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '100.64.40.9' } });
@@ -265,8 +265,9 @@ describe('hand-typed static IPs', () => {
     ]);
     // fx-a is a fixed (public) pool; pub-a a public dynamic pool.
     const inFixed = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '203.0.113.30' } });
-    expect(inFixed.status).toBe(400);
-    expect(inFixed.body.error.message).toContain('fixed pool fx-a');
+    expect(inFixed.status, JSON.stringify(inFixed.body)).toBe(200);
+    expect(inFixed.body.warnings).toBeUndefined();
+    expect(inFixed.body.network).toMatchObject({ staticIp: '203.0.113.30', fixedNasId: null });
     expect(
       (
         await admin.req('POST', `${N}/${id.a}/pools`, {
@@ -391,7 +392,7 @@ describe('moving onto a Public fixed plan', () => {
 });
 
 describe('the subscriber import', () => {
-  it('checks static IPs like the form: refused in a public or fixed pool, a warning in a private one', async () => {
+  it('checks static IPs like the form: refused in a public pool, a warning in a private one', async () => {
     const r = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
     const row = (k: number, static_ip: string) =>
       r({
@@ -416,13 +417,12 @@ describe('the subscriber import', () => {
       'x-file-name': 'list.xlsx',
     });
     expect(res.body.errors, JSON.stringify(res.body)).toEqual([
-      { row: 2, column: 'static_ip', message: expect.stringContaining('fixed pool fx-a') },
       { row: 3, column: 'static_ip', message: expect.stringContaining('public pool pub-a') },
     ]);
     expect(res.body.info).toEqual([
       { row: 4, message: expect.stringContaining('100.64.40.99 is inside private pool dyn-a') },
     ]);
-    expect(res.body.counts).toMatchObject({ read: 4, valid: 2 });
+    expect(res.body.counts).toMatchObject({ read: 4, valid: 3 });
   });
 });
 

@@ -303,12 +303,7 @@ export class IpPoolsService {
 
   /** The router would hand these addresses out to others. A fixed pool may hold them: they are skipped there. */
   private async assertNoStaticIps(tenantId: ObjectId, p: Block) {
-    const subs = await this.mongo.db
-      .collection<SubscriberDoc>('subscribers')
-      .find({ tenantId, 'network.staticIp': { $type: 'string' } })
-      .project<Pick<SubscriberDoc, 'network'>>({ 'network.staticIp': 1 })
-      .toArray();
-    const hits = subs.map((s) => s.network.staticIp!).filter((ip) => parseIp(ip) !== null && inPool(p, ip));
+    const hits = (await this.staticIpsOf(tenantId)).filter((ip) => inPool(p, ip));
     if (hits.length)
       throw refused(
         409,
@@ -349,6 +344,21 @@ export class IpPoolsService {
       default: true,
       _id: { $ne: p._id },
     });
+  }
+
+  /** How many addresses of a fixed pool customers have: assigned from it, or picked as an ordinary static IP. */
+  private async givenIn(tenantId: ObjectId, pools: IpPoolDoc[]) {
+    const ips = pools.some((p) => p.use === 'fixed') ? await this.staticIpsOf(tenantId) : [];
+    return (p: IpPoolDoc) => ips.filter((ip) => inPool(p, ip)).length;
+  }
+
+  private async staticIpsOf(tenantId: ObjectId) {
+    const subs = await this.mongo.db
+      .collection<SubscriberDoc>('subscribers')
+      .find({ tenantId, 'network.staticIp': { $type: 'string' } })
+      .project<Pick<SubscriberDoc, 'network'>>({ 'network.staticIp': 1 })
+      .toArray();
+    return subs.map((s) => s.network.staticIp!).filter((ip) => parseIp(ip) !== null);
   }
 
   /** A fixed pool with addresses given to subscribers cannot be deleted or resized (release them first). */
@@ -444,24 +454,14 @@ export class IpPoolsService {
           pools.map((p) => p.cidr),
         )
         .catch(() => null);
-    const assigned = new Map(
-      (
-        await this.mongo.db
-          .collection<SubscriberDoc>('subscribers')
-          .aggregate<{ _id: ObjectId; n: number }>([
-            { $match: { tenantId: n.tenantId, 'network.fixedNasId': n._id } },
-            { $group: { _id: '$network.fixedPoolId', n: { $sum: 1 } } },
-          ])
-          .toArray()
-      ).map((x) => [x._id.toHexString(), x.n]),
-    );
+    const given = await this.givenIn(n.tenantId, pools);
     const problem = IpPoolsService.pushProblem(n);
     return {
       items: pools.map((p) =>
         toView(
           p,
-          // Fixed pools: addresses assigned to subscribers; dynamic: live sessions holding one.
-          p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : use ? (use.get(p.cidr) ?? 0) : null,
+          // Fixed pools: addresses given to subscribers; dynamic: live sessions holding one.
+          p.use === 'fixed' ? given(p) : use ? (use.get(p.cidr) ?? 0) : null,
         ),
       ),
       canPush: !problem,
@@ -845,17 +845,7 @@ export class IpPoolsService {
       .find({ _id: { $in: [...new Set(pools.map((p) => p.nasId))] }, status: { $ne: 'deleted' } })
       .project<Pick<NasDeviceDoc, '_id' | 'name' | 'ip'>>({ name: 1, ip: 1 })
       .toArray();
-    const assigned = new Map(
-      (
-        await this.mongo.db
-          .collection<SubscriberDoc>('subscribers')
-          .aggregate<{ _id: ObjectId; n: number }>([
-            { $match: { tenantId, 'network.fixedPoolId': { $exists: true } } },
-            { $group: { _id: '$network.fixedPoolId', n: { $sum: 1 } } },
-          ])
-          .toArray()
-      ).map((x) => [x._id.toHexString(), x.n]),
-    );
+    const given = await this.givenIn(tenantId, pools);
     const out: { pool: string; router: string; used: number; total: number }[] = [];
     for (const r of routers) {
       const mine = pools.filter((p) => p.nasId.equals(r._id));
@@ -871,7 +861,7 @@ export class IpPoolsService {
               .catch(() => null)
           : null;
       for (const p of mine) {
-        const used = p.use === 'fixed' ? (assigned.get(p._id.toHexString()) ?? 0) : live?.get(p.cidr);
+        const used = p.use === 'fixed' ? given(p) : live?.get(p.cidr);
         const total = sizeOf(p);
         if (used !== undefined && total > 0 && used / total >= POOL_FULL_SHARE)
           out.push({ pool: p.name, router: r.name, used, total });

@@ -334,7 +334,7 @@ export class RechargesService {
     // Onto a Public fixed plan: the router of the last session gives the address (assigned inside the recharge
     // transaction); refused here, before any debit, when it cannot.
     const fixedNasId =
-      plan.addressType === 'public_fixed' && !s.network.fixedPoolId
+      plan.addressType === 'public_fixed' && !s.network.staticIp
         ? await this.fixedRouter.forSubscriber(ctx, s)
         : undefined;
     const tenant = (await this.db.collection<BillingTenant>('tenants').findOne({ _id: tenantId }))!;

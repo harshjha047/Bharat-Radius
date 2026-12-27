@@ -21,6 +21,7 @@ import { hexId, idParams } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
 import { parseIp } from '../network/ipv4.js';
 import { NasService } from '../network/nas.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { assertAdvancedAddressing } from '../features.js';
 import { subscriberView, SubscribersService } from './subscribers.js';
@@ -41,6 +42,8 @@ const assignBody = z.object({
 const freeQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) });
 const freeView = z.object({
   items: z.array(z.object({ address: z.string(), pool: z.string() })),
+  /** false: the router has no active fixed pool (true with no items: all given). */
+  hasPool: z.boolean(),
 });
 
 const bad = (path: string, message: string) =>
@@ -54,6 +57,7 @@ export class FixedIpService {
     @Inject(SubscribersService) private readonly subs: SubscribersService,
     @Inject(NasService) private readonly nas: NasService,
     @Inject(Outbox) private readonly outbox: Outbox,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
   ) {}
 
   private col() {
@@ -72,13 +76,22 @@ export class FixedIpService {
     nasId: ObjectId,
     q: z.output<typeof freeQuery>,
   ): Promise<z.output<typeof freeView>> {
-    const { n } = await this.routerPools(ctx, nasId);
+    const { n, pools } = await this.routerPools(ctx, nasId);
+    const live = new Set(
+      (
+        await this.sessions.liveAddresses(
+          n.tenantId,
+          pools.map((p) => p.cidr),
+        )
+      ).map((x) => x.ip),
+    );
     const items: z.output<typeof freeView>['items'] = [];
     for await (const c of fixedIpCandidates(this.mongo.db, n.tenantId, n._id)) {
+      if (live.has(c.ip)) continue;
       items.push({ address: c.ip, pool: c.pool.name });
       if (items.length >= q.limit) break;
     }
-    return { items };
+    return { items, hasPool: pools.length > 0 };
   }
 
   async assign(ctx: AuthContext, id: ObjectId, b: z.output<typeof assignBody>) {
@@ -171,7 +184,8 @@ export class FixedIpController {
 
   @Get('nas/:id/fixed-ips/free')
   @Endpoint({
-    summary: 'Next free addresses in a router’s fixed public pools (for Assign fixed IP)',
+    summary:
+      'Free addresses in a router’s fixed public pools: not a customer’s, a router’s or in a live session',
     tags: ['subscribers'],
     permission: 'subscribers.write',
     params: idParams,

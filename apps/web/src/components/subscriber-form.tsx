@@ -6,6 +6,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { CurrentSecret } from '@/components/current-secret';
 import { DeviceMac, normMac } from '@/components/device-mac';
+import { FreeIps } from '@/components/free-ips';
 import { ResellerPicker, type ResellerRef } from '@/components/reseller-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -278,7 +279,10 @@ export function SubscriberForm({
   const planDays = billingType === 'prepaid' ? (byId.get(planId)?.validityDays ?? 0) : 0;
   // A new customer on a Public fixed plan: pick the router; its next free fixed address is assigned on save.
   const advanced = useAdvancedAddressing();
-  const fixedPlan = advanced && !editing && byId.get(planId)?.addressType === 'public_fixed';
+  const onFixedPlan = byId.get(planId)?.addressType === 'public_fixed';
+  const fixedPlan = advanced && !editing && onFixedPlan;
+  // Any other plan: a free public address may be picked as an ordinary static IP.
+  const offerIps = advanced && !onFixedPlan && !subscriber?.network.fixedNasId;
   const routers = useQuery({
     queryKey: ['nas', 'all'],
     queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),
@@ -504,8 +508,10 @@ export function SubscriberForm({
               id="staticIp"
               inputMode="decimal"
               placeholder="e.g. 100.64.1.10"
+              list={offerIps ? 'free-ips' : undefined}
               {...register('staticIp')}
             />
+            {offerIps ? <FreeIps listId="free-ips" lastIp={subscriber?.nas?.ip ?? null} /> : null}
           </Field>
           <Field
             label={ui.macLabel}

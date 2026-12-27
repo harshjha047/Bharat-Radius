@@ -33858,7 +33858,7 @@
     },
     "/api/v1/nas/{id}/fixed-ips/free": {
       "get": {
-        "summary": "Next free addresses in a router’s fixed public pools (for Assign fixed IP)",
+        "summary": "Free addresses in a router’s fixed public pools: not a customer’s, a router’s or in a live session",
         "tags": ["subscribers"],
         "security": [
           {
@@ -33912,9 +33912,12 @@
                         "required": ["address", "pool"],
                         "additionalProperties": false
                       }
+                    },
+                    "hasPool": {
+                      "type": "boolean"
                     }
                   },
-                  "required": ["items"],
+                  "required": ["items", "hasPool"],
                   "additionalProperties": false
                 }
               }
@@ -58347,7 +58350,7 @@
     },
     "/api/v1/integrations/reseller/nas/{id}/fixed-ips/free": {
       "get": {
-        "summary": "Next free addresses in a router’s fixed public pools (for Assign fixed IP) (panel GET /nas/:id/fixed-ips/free)",
+        "summary": "Free addresses in a router’s fixed public pools: not a customer’s, a router’s or in a live session (panel GET /nas/:id/fixed-ips/free)",
         "tags": ["integrations-reseller"],
         "security": [
           {
@@ -58406,9 +58409,12 @@
                         "required": ["address", "pool"],
                         "additionalProperties": false
                       }
+                    },
+                    "hasPool": {
+                      "type": "boolean"
                     }
                   },
-                  "required": ["items"],
+                  "required": ["items", "hasPool"],
                   "additionalProperties": false
                 }
               }

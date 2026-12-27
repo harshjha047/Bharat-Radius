@@ -65,7 +65,7 @@ export function fixedPools(db: Db, tenantId: ObjectId, nasId: ObjectId, session?
     .toArray();
 }
 
-/** Free addresses of the router's fixed pools, in order (skips every static IP already given in the ISP). */
+/** Free addresses of the router's fixed pools, in order (skips every static IP given in the ISP and every router's). */
 export async function* fixedIpCandidates(
   db: Db,
   tenantId: ObjectId,
@@ -83,6 +83,7 @@ export async function* fixedIpCandidates(
         session ? { session } : {},
       )) as string[],
   );
+  for (const ip of (await routerAddresses(db, tenantId, session)).keys()) taken.add(ip);
   for (const pool of pools) {
     const [first, last] = hosts(pool.cidr, pool.allIps);
     for (let a = first; a <= last; a++) {
@@ -123,15 +124,19 @@ export interface StaticIpInPool {
 }
 
 /**
- * Read-only report: static IPs typed by hand (not assigned from a fixed pool) that lie inside one of the ISP's
- * pools, whole subnet included, with the pool and its router. `subs`: the subscribers to check (caller's scope).
+ * Read-only report: static IPs that lie inside a block one of the ISP's routers hands out (not a fixed pool: a free
+ * address there may be picked by hand), whole subnet included, with the pool and its router. `subs`: the subscribers
+ * to check (caller's scope).
  */
 export async function staticIpsInPools(
   db: Db,
   tenantId: ObjectId,
   subs: Pick<SubscriberDoc, '_id' | 'customerNo' | 'username' | 'network'>[],
 ): Promise<StaticIpInPool[]> {
-  const pools = await db.collection<IpPoolDoc>('ip_pools').find({ tenantId }).toArray();
+  const pools = await db
+    .collection<IpPoolDoc>('ip_pools')
+    .find({ tenantId, use: { $ne: 'fixed' } })
+    .toArray();
   if (!pools.length) return [];
   const routers = new Map(
     (

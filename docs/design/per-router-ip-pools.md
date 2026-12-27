@@ -73,8 +73,12 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
 - **Released** (fields unset in the same write as the change) when: the plan changes to a non-fixed type, the
   subscriber is deleted, or moved to another reseller/router; a pool with assigned addresses cannot be deleted or
   shrunk below them (409 listing the count).
-- Hand-typed static IPs that fall inside a **dynamic** pool are refused from now on (they would collide with the
+- Hand-typed static IPs that fall inside a **dynamic** public pool are refused from now on (they would collide with the
   router's own hand-out); existing ones are listed in a report, not changed.
+- A free address of a **fixed** pool may be an ordinary static IP on any other plan (2026-12-28): the subscriber form
+  lists them for the router of the last login. Free = not given to a customer, not in a live session, not an address a
+  router uses. It has no `fixedPoolId`, so it stays at renewals and plan changes until staff clears it. Only whoever
+  manages the pool's router may use one. Public fixed plans keep using the Fixed IP card.
 
 ## 4. Hotspot (feature flag per router)
 
@@ -155,7 +159,7 @@ their RADIUS replies do not change. A subscriber's hand-typed `staticIp` still w
 1. No default pool on the router: `private_dynamic` → no `Framed-Pool` (router's PPP profile pool, as today);
    `public_dynamic` → reject `No public address pool on this router`.
 2. Fixed-IP subscriber through another router → reject with a clear reason.
-3. Fixed addresses only from dedicated fixed pools.
+3. Fixed addresses only from dedicated fixed pools (a free one may also be an ordinary static IP, section 3).
 4. Overlap: public pools refused across the whole ISP; private pools refused only within the same router.
 5. Router default change: reconnect only through the Reconnect button.
 6. ISP staff and resellers on their own routers; defaults need `nas.write`, fixed IPs `subscribers.write`;

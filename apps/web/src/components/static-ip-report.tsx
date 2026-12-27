@@ -26,7 +26,7 @@ export function StaticIpReport() {
         <DialogContent
           wide
           title="Static IPs inside IP pools"
-          description="Typed by hand before the pool existed. Inside a public or fixed pool the router or the panel may give the same address to someone else: move these customers to a free address. Nothing here changes anything."
+          description="Typed by hand before the pool existed. The router may give the same address to someone else: move these customers to a free address. Nothing here changes anything."
         >
           {q.isError ? (
             <ErrorState error={q.error} onRetry={() => void q.refetch()} />
@@ -60,7 +60,7 @@ export function StaticIpReport() {
                     <span className="flex flex-wrap items-center gap-1.5">
                       {r.pool}
                       <Badge tone={r.tag === 'public' ? 'info' : 'neutral'}>
-                        {r.use === 'fixed' ? 'Fixed' : r.tag === 'public' ? 'Public' : 'Private'}
+                        {r.tag === 'public' ? 'Public' : 'Private'}
                       </Badge>
                     </span>
                   ),
