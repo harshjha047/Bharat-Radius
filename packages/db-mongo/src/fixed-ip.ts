@@ -21,6 +21,9 @@ function hosts(cidr: string, allIps: boolean): [number, number] {
   return all ? [network, network + size - 1] : [network + 1, network + size - 2];
 }
 
+/** The pool name the router is known to have ('' = none yet): the only one RADIUS may send. */
+export const liveNameOf = (p: Pick<IpPoolDoc, 'name' | 'liveName'>) => p.liveName ?? p.name;
+
 /** The router's active fixed public pools, in name order. */
 export function fixedPools(db: Db, tenantId: ObjectId, nasId: ObjectId, session?: ClientSession) {
   return db
@@ -52,7 +55,7 @@ export async function* fixedIpCandidates(
     const [first, last] = hosts(pool.cidr, pool.allIps);
     for (let a = first; a <= last; a++) {
       const ip = intToIp(a);
-      if (!taken.has(ip)) yield { ip, pool };
+      if (!taken.has(ip) && !pool.ownIps?.includes(ip)) yield { ip, pool };
     }
   }
 }

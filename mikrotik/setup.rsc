@@ -451,7 +451,7 @@
 }
 :if ($svcMissing) do={ :set errors ($errors . "api-service,") }
 
-# ---- API user for the panel: read-only, plus write only when the admin let the panel manage IP pools
+# ---- API user for the panel: it may write (IP pools, Hotspot, DHCP) only over api-ssl; otherwise read-only
 :if ($apiUser != "") do={
   :do {
     :local apiGroup "isp-radius-api"
@@ -470,7 +470,7 @@
       :foreach ip in=$apiIps do={ :set userAllow ($userAllow, "$ip/32") }
       /user set [find where name=$apiUser] address=$userAllow
     }
-    :put "API user $apiUser ready (api, read, test)"
+    :put "API user $apiUser ready"
   } on-error={ :set errors ($errors . "api-user,"); :put "isp-radius: API user FAILED" }
 }
 

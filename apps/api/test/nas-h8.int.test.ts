@@ -148,7 +148,8 @@ describe('IP pools', () => {
     const names = await admin.req('GET', '/api/v1/ip-pools/names');
     expect(names.body.find((x: { name: string }) => x.name === 'pppoe-1')).toMatchObject({
       tag: 'private',
-      routers: expect.arrayContaining(['ISP Tik']),
+      // Not offered from the MikroTik before the panel has read it back there.
+      routers: [expect.not.stringMatching('ISP Tik')],
     });
     // A reseller sees only pools of routers it manages.
     expect(

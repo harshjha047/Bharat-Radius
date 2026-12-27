@@ -38,9 +38,7 @@ export interface GuidedParams extends Partial<ServicePick> {
   /** Addresses the panel connects to the router API from. */
   apiIps: string[];
   apiPassword: string;
-  /** The panel's login may also write (admin chose to let the panel manage IP pools). Never with plainApi. */
-  writePolicy: boolean;
-  /** Unencrypted api: only with the admin's explicit consent. Otherwise api-ssl. */
+  /** Unencrypted api: only with the admin's explicit consent, and the panel's login is read-only. Otherwise api-ssl. */
   plainApi: boolean;
   /** Limit an api service that is open to every address to the panel's IPs (admin opt-in). */
   restrictApiService: boolean;
@@ -155,7 +153,7 @@ export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
   const coaAllow = [...new Set([...p.coaIps, ...(p.fallbackIp ? [p.fallbackIp] : [])])];
   const panel = p.apiIps.map((x) => `${x}/32`);
   // Write access only over api-ssl.
-  const write = p.writePolicy && !p.plainApi;
+  const write = !p.plainApi;
   const policy = write ? WRITE_POLICY : READ_POLICY;
 
   return [
@@ -255,7 +253,7 @@ export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
       key: 'api-group',
       title: write ? 'API group for the panel' : 'Read-only API group for the panel',
       detail: write
-        ? `Group ${GUIDED_GROUP} with policies ${policy}: write is included because the panel manages this router’s IP pools.`
+        ? `Group ${GUIDED_GROUP} with policies ${policy}: write is for the IP pools, Hotspots and DHCP servers you set in the panel, over api-ssl only.`
         : `Group ${GUIDED_GROUP} with policies api, read and test only (read-only).`,
       readOnly: false,
       command: block([

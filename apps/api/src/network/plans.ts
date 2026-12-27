@@ -19,6 +19,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { SessionsService } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { assertAdvancedAddressing } from '../features.js';
+import { IpPoolsService } from './ip-pools.js';
 
 /** Set by radius_reply() from plan and subscriber fields; a plan attribute must not override them. */
 const RESERVED_ATTRIBUTES = new Set(
@@ -152,6 +153,8 @@ export const planView = z.object({
   status: z.enum(['active', 'archived']),
   radiusId: z.number().nullable(),
   updatedAt: z.string(),
+  /** On save: things to know (no router has the IP pool this plan names). */
+  warnings: z.array(z.string()).optional(),
 });
 
 type OwnerRef = z.output<typeof ownerRef>;
@@ -402,7 +405,15 @@ export class PlansService {
 
 @Controller('plans')
 export class PlansController {
-  constructor(@Inject(PlansService) private readonly plans: PlansService) {}
+  constructor(
+    @Inject(PlansService) private readonly plans: PlansService,
+    @Inject(IpPoolsService) private readonly pools: IpPoolsService,
+  ) {}
+
+  private async warned(ctx: AuthContext, ipPool: string | null | undefined, v: z.output<typeof planView>) {
+    const warnings = ipPool ? [...(await this.pools.unknownNames(ctx.tenantId!, [ipPool])).values()] : [];
+    return warnings.length ? { ...v, warnings } : v;
+  }
 
   @Get()
   @Endpoint({
@@ -425,8 +436,8 @@ export class PlansController {
     body: createBody,
     response: planView,
   })
-  create(@Ctx() ctx: AuthContext, @Body() b: z.output<typeof createBody>) {
-    return this.plans.create(ctx, b);
+  async create(@Ctx() ctx: AuthContext, @Body() b: z.output<typeof createBody>) {
+    return this.warned(ctx, b.ipPool, await this.plans.create(ctx, b));
   }
 
   @Get(':id')
@@ -451,7 +462,11 @@ export class PlansController {
     body: updateBody,
     response: planView,
   })
-  update(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }, @Body() b: z.output<typeof updateBody>) {
-    return this.plans.update(ctx, p.id, b);
+  async update(
+    @Ctx() ctx: AuthContext,
+    @Param() p: { id: ObjectId },
+    @Body() b: z.output<typeof updateBody>,
+  ) {
+    return this.warned(ctx, b.ipPool, await this.plans.update(ctx, p.id, b));
   }
 }

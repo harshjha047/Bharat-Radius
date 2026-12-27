@@ -4,6 +4,7 @@ import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { describe, expect, it } from 'vitest';
 import type { PlanDoc } from '@isp/db-mongo';
 import { PLAN_COLUMNS, PlanExcel } from './plans-excel.js';
+import type { IpPoolsService } from './ip-pools.js';
 import type { PlansService } from './plans.js';
 
 const T = new ObjectId();
@@ -49,7 +50,8 @@ function setup() {
       return {};
     },
   } as unknown as PlansService;
-  return { calls, excel: new PlanExcel(mongo, plans) };
+  const pools = { unknownNames: async () => new Map() } as unknown as IpPoolsService;
+  return { calls, excel: new PlanExcel(mongo, plans, pools) };
 }
 
 const header = PLAN_COLUMNS.map((c) => c.key);

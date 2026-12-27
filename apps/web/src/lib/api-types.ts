@@ -3171,460 +3171,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/v1/plans': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Plans */
-    get: {
-      parameters: {
-        query?: {
-          cursor?: string;
-          limit?: number;
-          status?: 'active' | 'archived';
-          q?: string;
-        };
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              items: {
-                id: string;
-                reseller: {
-                  id: string;
-                  code: string;
-                  name: string;
-                } | null;
-                name: string;
-                description: string | null;
-                downloadKbps: number;
-                uploadKbps: number;
-                burst: {
-                  downloadKbps: number;
-                  uploadKbps: number;
-                  thresholdDownloadKbps: number;
-                  thresholdUploadKbps: number;
-                  timeSecs: number;
-                } | null;
-                rateLimit: string;
-                dataCapBytes: number | null;
-                fup: {
-                  downloadKbps: number;
-                  uploadKbps: number;
-                } | null;
-                fupRate: string | null;
-                fupCycle: ('billing_cycle' | 'calendar_month') | null;
-                validityDays: number;
-                ipPool: string | null;
-                addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
-                simUse: number;
-                billingTypes: ('prepaid' | 'postpaid')[];
-                pricePaise: number;
-                gstRatePercent: number;
-                hsnSac: string;
-                extraAttributes: {
-                  attribute: string;
-                  op: string;
-                  value: string;
-                }[];
-                /** @enum {string} */
-                status: 'active' | 'archived';
-                radiusId: number | null;
-                updatedAt: string;
-              }[];
-              nextCursor: string | null;
-            };
-          };
-        };
-        /** @description Error */
-        default: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              error?: {
-                code: string;
-                message: string;
-                details?: Record<string, never>;
-                requestId: string;
-              };
-            };
-          };
-        };
-      };
-    };
-    put?: never;
-    /** Create a plan */
-    post: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path?: never;
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          'application/json': {
-            downloadKbps: number;
-            uploadKbps: number;
-            name: string;
-            description?: string;
-            burst?: {
-              downloadKbps: number;
-              uploadKbps: number;
-              thresholdDownloadKbps: number;
-              thresholdUploadKbps: number;
-              timeSecs: number;
-            };
-            dataCapBytes?: number;
-            fup?: {
-              downloadKbps: number;
-              uploadKbps: number;
-            };
-            /** @enum {string} */
-            fupCycle?: 'billing_cycle' | 'calendar_month';
-            /** @default 30 */
-            validityDays?: number;
-            ipPool?: string;
-            /** @enum {string} */
-            addressType?: 'private_dynamic' | 'public_dynamic' | 'public_fixed';
-            /** @default 1 */
-            simUse?: number;
-            /**
-             * @default [
-             *       "prepaid"
-             *     ]
-             */
-            billingTypes?: ('prepaid' | 'postpaid')[];
-            pricePaise: number;
-            /** @default 18 */
-            gstRatePercent?: 0 | 5 | 12 | 18 | 28;
-            /** @default 998422 */
-            hsnSac?: string;
-            /** @default [] */
-            extraAttributes?: {
-              attribute: string;
-              /**
-               * @default :=
-               * @enum {string}
-               */
-              op?: ':=' | '=' | '+=';
-              value: string;
-            }[];
-          };
-        };
-      };
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              id: string;
-              reseller: {
-                id: string;
-                code: string;
-                name: string;
-              } | null;
-              name: string;
-              description: string | null;
-              downloadKbps: number;
-              uploadKbps: number;
-              burst: {
-                downloadKbps: number;
-                uploadKbps: number;
-                thresholdDownloadKbps: number;
-                thresholdUploadKbps: number;
-                timeSecs: number;
-              } | null;
-              rateLimit: string;
-              dataCapBytes: number | null;
-              fup: {
-                downloadKbps: number;
-                uploadKbps: number;
-              } | null;
-              fupRate: string | null;
-              fupCycle: ('billing_cycle' | 'calendar_month') | null;
-              validityDays: number;
-              ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
-              simUse: number;
-              billingTypes: ('prepaid' | 'postpaid')[];
-              pricePaise: number;
-              gstRatePercent: number;
-              hsnSac: string;
-              extraAttributes: {
-                attribute: string;
-                op: string;
-                value: string;
-              }[];
-              /** @enum {string} */
-              status: 'active' | 'archived';
-              radiusId: number | null;
-              updatedAt: string;
-            };
-          };
-        };
-        /** @description Error */
-        default: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              error?: {
-                code: string;
-                message: string;
-                details?: Record<string, never>;
-                requestId: string;
-              };
-            };
-          };
-        };
-      };
-    };
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/plans/{id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** One plan */
-    get: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          id: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              id: string;
-              reseller: {
-                id: string;
-                code: string;
-                name: string;
-              } | null;
-              name: string;
-              description: string | null;
-              downloadKbps: number;
-              uploadKbps: number;
-              burst: {
-                downloadKbps: number;
-                uploadKbps: number;
-                thresholdDownloadKbps: number;
-                thresholdUploadKbps: number;
-                timeSecs: number;
-              } | null;
-              rateLimit: string;
-              dataCapBytes: number | null;
-              fup: {
-                downloadKbps: number;
-                uploadKbps: number;
-              } | null;
-              fupRate: string | null;
-              fupCycle: ('billing_cycle' | 'calendar_month') | null;
-              validityDays: number;
-              ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
-              simUse: number;
-              billingTypes: ('prepaid' | 'postpaid')[];
-              pricePaise: number;
-              gstRatePercent: number;
-              hsnSac: string;
-              extraAttributes: {
-                attribute: string;
-                op: string;
-                value: string;
-              }[];
-              /** @enum {string} */
-              status: 'active' | 'archived';
-              radiusId: number | null;
-              updatedAt: string;
-            };
-          };
-        };
-        /** @description Error */
-        default: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              error?: {
-                code: string;
-                message: string;
-                details?: Record<string, never>;
-                requestId: string;
-              };
-            };
-          };
-        };
-      };
-    };
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    /** Edit or archive a plan (online users on it get the new speed by CoA) */
-    patch: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          id: string;
-        };
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          'application/json': {
-            name?: string;
-            description?: string | null;
-            downloadKbps?: number;
-            uploadKbps?: number;
-            burst?: {
-              downloadKbps: number;
-              uploadKbps: number;
-              thresholdDownloadKbps: number;
-              thresholdUploadKbps: number;
-              timeSecs: number;
-            } | null;
-            dataCapBytes?: number | null;
-            fup?: {
-              downloadKbps: number;
-              uploadKbps: number;
-            } | null;
-            fupCycle?: ('billing_cycle' | 'calendar_month') | null;
-            validityDays?: number;
-            ipPool?: string | null;
-            addressType?: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
-            simUse?: number;
-            billingTypes?: ('prepaid' | 'postpaid')[];
-            pricePaise?: number;
-            gstRatePercent?: 0 | 5 | 12 | 18 | 28;
-            hsnSac?: string;
-            extraAttributes?: {
-              attribute: string;
-              /**
-               * @default :=
-               * @enum {string}
-               */
-              op?: ':=' | '=' | '+=';
-              value: string;
-            }[];
-            /** @enum {string} */
-            status?: 'active' | 'archived';
-            /** @constant */
-            confirmDisconnect?: true;
-          };
-        };
-      };
-      responses: {
-        /** @description OK */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              id: string;
-              reseller: {
-                id: string;
-                code: string;
-                name: string;
-              } | null;
-              name: string;
-              description: string | null;
-              downloadKbps: number;
-              uploadKbps: number;
-              burst: {
-                downloadKbps: number;
-                uploadKbps: number;
-                thresholdDownloadKbps: number;
-                thresholdUploadKbps: number;
-                timeSecs: number;
-              } | null;
-              rateLimit: string;
-              dataCapBytes: number | null;
-              fup: {
-                downloadKbps: number;
-                uploadKbps: number;
-              } | null;
-              fupRate: string | null;
-              fupCycle: ('billing_cycle' | 'calendar_month') | null;
-              validityDays: number;
-              ipPool: string | null;
-              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
-              simUse: number;
-              billingTypes: ('prepaid' | 'postpaid')[];
-              pricePaise: number;
-              gstRatePercent: number;
-              hsnSac: string;
-              extraAttributes: {
-                attribute: string;
-                op: string;
-                value: string;
-              }[];
-              /** @enum {string} */
-              status: 'active' | 'archived';
-              radiusId: number | null;
-              updatedAt: string;
-            };
-          };
-        };
-        /** @description Error */
-        default: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            'application/json': {
-              error?: {
-                code: string;
-                message: string;
-                details?: Record<string, never>;
-                requestId: string;
-              };
-            };
-          };
-        };
-      };
-    };
-    trace?: never;
-  };
   '/api/v1/network/live-speed': {
     parameters: {
       query?: never;
@@ -4415,6 +3961,7 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                live: boolean;
                 /** @enum {string} */
                 use: 'dynamic' | 'fixed';
                 remark: string | null;
@@ -4478,7 +4025,6 @@ export interface paths {
             provisioning?: boolean;
             /** @default false */
             allIps?: boolean;
-            /** @default false */
             default?: boolean;
             remark?: string;
             /**
@@ -4514,6 +4060,7 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              live: boolean;
               /** @enum {string} */
               use: 'dynamic' | 'fixed';
               remark: string | null;
@@ -4658,6 +4205,7 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              live: boolean;
               /** @enum {string} */
               use: 'dynamic' | 'fixed';
               remark: string | null;
@@ -4701,7 +4249,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Push every active IP pool of a router to it again */
+    /** Check a router’s active IP pools: missing ones are created when the panel may write; the ones read back go live */
     post: {
       parameters: {
         query?: never;
@@ -4738,6 +4286,7 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                live: boolean;
                 /** @enum {string} */
                 use: 'dynamic' | 'fixed';
                 remark: string | null;
@@ -4952,7 +4501,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have */
+    /** Read-only: the pools on the router, pools RADIUS may name for it that it does not have, private pools without NAT */
     get: {
       parameters: {
         query?: never;
@@ -4977,6 +4526,12 @@ export interface paths {
                 name: string;
                 usedBy: string[];
               }[];
+              onRouter: {
+                name: string;
+                ranges: string;
+                panel: boolean;
+              }[];
+              noNat: string[];
             };
           };
         };
@@ -5069,6 +4624,464 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/api/v1/plans': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Plans */
+    get: {
+      parameters: {
+        query?: {
+          cursor?: string;
+          limit?: number;
+          status?: 'active' | 'archived';
+          q?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              items: {
+                id: string;
+                reseller: {
+                  id: string;
+                  code: string;
+                  name: string;
+                } | null;
+                name: string;
+                description: string | null;
+                downloadKbps: number;
+                uploadKbps: number;
+                burst: {
+                  downloadKbps: number;
+                  uploadKbps: number;
+                  thresholdDownloadKbps: number;
+                  thresholdUploadKbps: number;
+                  timeSecs: number;
+                } | null;
+                rateLimit: string;
+                dataCapBytes: number | null;
+                fup: {
+                  downloadKbps: number;
+                  uploadKbps: number;
+                } | null;
+                fupRate: string | null;
+                fupCycle: ('billing_cycle' | 'calendar_month') | null;
+                validityDays: number;
+                ipPool: string | null;
+                addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
+                simUse: number;
+                billingTypes: ('prepaid' | 'postpaid')[];
+                pricePaise: number;
+                gstRatePercent: number;
+                hsnSac: string;
+                extraAttributes: {
+                  attribute: string;
+                  op: string;
+                  value: string;
+                }[];
+                /** @enum {string} */
+                status: 'active' | 'archived';
+                radiusId: number | null;
+                updatedAt: string;
+                warnings?: string[];
+              }[];
+              nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** Create a plan */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            downloadKbps: number;
+            uploadKbps: number;
+            name: string;
+            description?: string;
+            burst?: {
+              downloadKbps: number;
+              uploadKbps: number;
+              thresholdDownloadKbps: number;
+              thresholdUploadKbps: number;
+              timeSecs: number;
+            };
+            dataCapBytes?: number;
+            fup?: {
+              downloadKbps: number;
+              uploadKbps: number;
+            };
+            /** @enum {string} */
+            fupCycle?: 'billing_cycle' | 'calendar_month';
+            /** @default 30 */
+            validityDays?: number;
+            ipPool?: string;
+            /** @enum {string} */
+            addressType?: 'private_dynamic' | 'public_dynamic' | 'public_fixed';
+            /** @default 1 */
+            simUse?: number;
+            /**
+             * @default [
+             *       "prepaid"
+             *     ]
+             */
+            billingTypes?: ('prepaid' | 'postpaid')[];
+            pricePaise: number;
+            /** @default 18 */
+            gstRatePercent?: 0 | 5 | 12 | 18 | 28;
+            /** @default 998422 */
+            hsnSac?: string;
+            /** @default [] */
+            extraAttributes?: {
+              attribute: string;
+              /**
+               * @default :=
+               * @enum {string}
+               */
+              op?: ':=' | '=' | '+=';
+              value: string;
+            }[];
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              name: string;
+              description: string | null;
+              downloadKbps: number;
+              uploadKbps: number;
+              burst: {
+                downloadKbps: number;
+                uploadKbps: number;
+                thresholdDownloadKbps: number;
+                thresholdUploadKbps: number;
+                timeSecs: number;
+              } | null;
+              rateLimit: string;
+              dataCapBytes: number | null;
+              fup: {
+                downloadKbps: number;
+                uploadKbps: number;
+              } | null;
+              fupRate: string | null;
+              fupCycle: ('billing_cycle' | 'calendar_month') | null;
+              validityDays: number;
+              ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
+              simUse: number;
+              billingTypes: ('prepaid' | 'postpaid')[];
+              pricePaise: number;
+              gstRatePercent: number;
+              hsnSac: string;
+              extraAttributes: {
+                attribute: string;
+                op: string;
+                value: string;
+              }[];
+              /** @enum {string} */
+              status: 'active' | 'archived';
+              radiusId: number | null;
+              updatedAt: string;
+              warnings?: string[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/plans/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One plan */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              name: string;
+              description: string | null;
+              downloadKbps: number;
+              uploadKbps: number;
+              burst: {
+                downloadKbps: number;
+                uploadKbps: number;
+                thresholdDownloadKbps: number;
+                thresholdUploadKbps: number;
+                timeSecs: number;
+              } | null;
+              rateLimit: string;
+              dataCapBytes: number | null;
+              fup: {
+                downloadKbps: number;
+                uploadKbps: number;
+              } | null;
+              fupRate: string | null;
+              fupCycle: ('billing_cycle' | 'calendar_month') | null;
+              validityDays: number;
+              ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
+              simUse: number;
+              billingTypes: ('prepaid' | 'postpaid')[];
+              pricePaise: number;
+              gstRatePercent: number;
+              hsnSac: string;
+              extraAttributes: {
+                attribute: string;
+                op: string;
+                value: string;
+              }[];
+              /** @enum {string} */
+              status: 'active' | 'archived';
+              radiusId: number | null;
+              updatedAt: string;
+              warnings?: string[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit or archive a plan (online users on it get the new speed by CoA) */
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name?: string;
+            description?: string | null;
+            downloadKbps?: number;
+            uploadKbps?: number;
+            burst?: {
+              downloadKbps: number;
+              uploadKbps: number;
+              thresholdDownloadKbps: number;
+              thresholdUploadKbps: number;
+              timeSecs: number;
+            } | null;
+            dataCapBytes?: number | null;
+            fup?: {
+              downloadKbps: number;
+              uploadKbps: number;
+            } | null;
+            fupCycle?: ('billing_cycle' | 'calendar_month') | null;
+            validityDays?: number;
+            ipPool?: string | null;
+            addressType?: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
+            simUse?: number;
+            billingTypes?: ('prepaid' | 'postpaid')[];
+            pricePaise?: number;
+            gstRatePercent?: 0 | 5 | 12 | 18 | 28;
+            hsnSac?: string;
+            extraAttributes?: {
+              attribute: string;
+              /**
+               * @default :=
+               * @enum {string}
+               */
+              op?: ':=' | '=' | '+=';
+              value: string;
+            }[];
+            /** @enum {string} */
+            status?: 'active' | 'archived';
+            /** @constant */
+            confirmDisconnect?: true;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              name: string;
+              description: string | null;
+              downloadKbps: number;
+              uploadKbps: number;
+              burst: {
+                downloadKbps: number;
+                uploadKbps: number;
+                thresholdDownloadKbps: number;
+                thresholdUploadKbps: number;
+                timeSecs: number;
+              } | null;
+              rateLimit: string;
+              dataCapBytes: number | null;
+              fup: {
+                downloadKbps: number;
+                uploadKbps: number;
+              } | null;
+              fupRate: string | null;
+              fupCycle: ('billing_cycle' | 'calendar_month') | null;
+              validityDays: number;
+              ipPool: string | null;
+              addressType: ('private_dynamic' | 'public_dynamic' | 'public_fixed') | null;
+              simUse: number;
+              billingTypes: ('prepaid' | 'postpaid')[];
+              pricePaise: number;
+              gstRatePercent: number;
+              hsnSac: string;
+              extraAttributes: {
+                attribute: string;
+                op: string;
+                value: string;
+              }[];
+              /** @enum {string} */
+              status: 'active' | 'archived';
+              radiusId: number | null;
+              updatedAt: string;
+              warnings?: string[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     trace?: never;
   };
   '/api/v1/reports/insights': {
@@ -10439,6 +10452,7 @@ export interface paths {
                 status: 'active' | 'archived';
                 radiusId: number | null;
                 updatedAt: string;
+                warnings?: string[];
               }[];
               nextCursor: string | null;
             };
@@ -10573,6 +10587,7 @@ export interface paths {
               status: 'active' | 'archived';
               radiusId: number | null;
               updatedAt: string;
+              warnings?: string[];
             };
           };
         };
@@ -14981,6 +14996,11 @@ export interface paths {
                 column?: string;
                 message: string;
               }[];
+              warnings: {
+                row: number;
+                column?: string;
+                message: string;
+              }[];
             };
           };
         };
@@ -15619,7 +15639,6 @@ export interface paths {
             apiTls?: boolean;
             allowPlainApi?: boolean;
             restrictApiService?: boolean;
-            managePools?: boolean;
             fallback?: {
               /** Format: ipv4 */
               ip: string;
@@ -15858,7 +15877,6 @@ export interface paths {
                 apiTls: boolean;
                 allowPlainApi: boolean;
                 restrictApiService: boolean;
-                managePools: boolean;
                 fallbackIp: string | null;
                 fallbackAuthPort: number | null;
                 fallbackAcctPort: number | null;
@@ -23011,6 +23029,7 @@ export interface paths {
               status: 'active' | 'archived';
               radiusId: number | null;
               updatedAt: string;
+              warnings?: string[];
             };
           };
         };
@@ -23141,6 +23160,7 @@ export interface paths {
               status: 'active' | 'archived';
               radiusId: number | null;
               updatedAt: string;
+              warnings?: string[];
             };
           };
         };
@@ -23267,6 +23287,11 @@ export interface paths {
                 result: ('created' | 'updated' | 'failed') | null;
               }[];
               errors: {
+                row: number;
+                column?: string;
+                message: string;
+              }[];
+              warnings: {
                 row: number;
                 column?: string;
                 message: string;
@@ -25585,6 +25610,7 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                live: boolean;
                 /** @enum {string} */
                 use: 'dynamic' | 'fixed';
                 remark: string | null;
@@ -25648,7 +25674,6 @@ export interface paths {
             provisioning?: boolean;
             /** @default false */
             allIps?: boolean;
-            /** @default false */
             default?: boolean;
             remark?: string;
             /**
@@ -25684,6 +25709,7 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              live: boolean;
               /** @enum {string} */
               use: 'dynamic' | 'fixed';
               remark: string | null;
@@ -25783,7 +25809,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Push every active IP pool of a router to it again (panel POST /nas/:id/pools/sync) */
+    /** Check a router’s active IP pools: missing ones are created when the panel may write; the ones read back go live (panel POST /nas/:id/pools/sync) */
     post: {
       parameters: {
         query?: never;
@@ -25820,6 +25846,7 @@ export interface paths {
                 status: 'active' | 'inactive';
                 provisioning: boolean;
                 default: boolean;
+                live: boolean;
                 /** @enum {string} */
                 use: 'dynamic' | 'fixed';
                 remark: string | null;
@@ -26315,7 +26342,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Read-only: pools RADIUS may name for this router (its defaults, plan pool names) that the router does not have (panel GET /nas/:id/pools/check) */
+    /** Read-only: the pools on the router, pools RADIUS may name for it that it does not have, private pools without NAT (panel GET /nas/:id/pools/check) */
     get: {
       parameters: {
         query?: never;
@@ -26340,6 +26367,12 @@ export interface paths {
                 name: string;
                 usedBy: string[];
               }[];
+              onRouter: {
+                name: string;
+                ranges: string;
+                panel: boolean;
+              }[];
+              noNat: string[];
             };
           };
         };
@@ -26475,6 +26508,7 @@ export interface paths {
               status: 'active' | 'inactive';
               provisioning: boolean;
               default: boolean;
+              live: boolean;
               /** @enum {string} */
               use: 'dynamic' | 'fixed';
               remark: string | null;
@@ -26538,7 +26572,6 @@ export interface paths {
             apiTls?: boolean;
             allowPlainApi?: boolean;
             restrictApiService?: boolean;
-            managePools?: boolean;
             fallback?: {
               /** Format: ipv4 */
               ip: string;
@@ -27147,7 +27180,6 @@ export interface paths {
                 apiTls: boolean;
                 allowPlainApi: boolean;
                 restrictApiService: boolean;
-                managePools: boolean;
                 fallbackIp: string | null;
                 fallbackAuthPort: number | null;
                 fallbackAcctPort: number | null;

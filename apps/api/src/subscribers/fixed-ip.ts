@@ -99,6 +99,7 @@ export class FixedIpService {
     if (b.address) {
       const pool = pools.find((p) => inPool(p, b.address!));
       if (!pool) throw bad('address', 'Not in one of this router’s fixed pools');
+      if (pool.ownIps?.includes(b.address)) throw bad('address', 'The router uses this address itself');
       const u = await this.write(ctx, cur, b.address, pool);
       if (!u) {
         const holder = await this.col().findOne(

@@ -183,7 +183,15 @@ export function PlanImport({ onImported, onClose }: { onImported: () => void; on
                         {errs.map((e) => (e.column ? `${e.column}: ${e.message}` : e.message)).join('; ')}
                       </span>
                     );
-                  return r.changes.length ? r.changes.map((k) => FIELD[k] ?? k).join(', ') : '—';
+                  const warns = shown.warnings.filter((w) => w.row === r.row).map((w) => w.message);
+                  const changes = r.changes.map((k) => FIELD[k] ?? k).join(', ');
+                  if (warns.length)
+                    return (
+                      <span className="text-warning-text">
+                        {[changes, ...warns].filter(Boolean).join('. ')}
+                      </span>
+                    );
+                  return changes || '—';
                 },
               },
             ]}

@@ -15,7 +15,6 @@ const base: GuidedParams = {
   dnsName: 'panel.example.net',
   apiIps: ['43.227.186.101', '151.158.118.179'],
   apiPassword: 'fakepw',
-  writePolicy: false,
   plainApi: false,
   restrictApiService: false,
   certName: 'isp-radius-api-0a1b2c3d4e5f',
@@ -133,12 +132,10 @@ describe('RouterOS v6 guided setup commands', () => {
     );
   });
 
-  it('API group is read-only unless the admin let the panel manage pools; user and group only created when missing', () => {
-    expect(cmd('api-group')).toContain('policy=api,read,test,!write ');
-    expect(cmd('api-group')).not.toContain('read,write');
-    expect(cmd('api-group', { writePolicy: true })).toContain('policy=api,read,write,test');
-    // write only over api-ssl
-    expect(cmd('api-group', { writePolicy: true, plainApi: true })).toContain('policy=api,read,test,!write ');
+  it('API group may write only over api-ssl; user and group only created when missing', () => {
+    expect(cmd('api-group')).toContain('policy=api,read,write,test');
+    expect(cmd('api-group', { plainApi: true })).toContain('policy=api,read,test,!write ');
+    expect(cmd('api-group', { plainApi: true })).not.toContain('read,write');
     expect(cmd('api-group')).toMatch(
       /:if \(\[:len \[\/user group find where name=\$g\]\] = 0\) do=\{ \/user group add/,
     );

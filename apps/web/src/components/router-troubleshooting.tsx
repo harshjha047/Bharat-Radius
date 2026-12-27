@@ -323,7 +323,7 @@ const poolState = (p: Pool): [string, Tone] =>
         ? ['Push failed', 'danger']
         : p.sync.state === 'manual'
           ? ['Not pushed by panel', 'warning']
-          : ['Pushed', 'success'];
+          : ['On the router', 'success'];
 
 function Pools({ router }: { router: Router }) {
   const q = useQuery({

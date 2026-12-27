@@ -134,7 +134,7 @@ const issueBody = z.object({
   hotspotProfiles: z.array(rosName).max(20).optional(),
   dhcpServers: z.array(rosName).max(20).optional(),
   strictExpired: z.boolean().optional(),
-  /** Create the read-only API user isp-radius-api and use it for live graphs (default: yes). */
+  /** Create the API user isp-radius-api for the panel (default: yes); it may write only over api-ssl. */
   createApiUser: z.boolean().optional(),
   /** Encrypted API: api-ssl gets a self-signed certificate if it has none and is turned on for the panel (default: yes). */
   apiTls: z.boolean().optional(),
@@ -145,8 +145,6 @@ const issueBody = z.object({
    * (Winbox is not affected) then stop working from elsewhere. Default: no (only the panel's own login is limited).
    */
   restrictApiService: z.boolean().optional(),
-  /** Admin decision: let the panel's API login write, so IP pools saved in the panel are created on the router. */
-  managePools: z.boolean().optional(),
   /** Old RADIUS as fallback during migration; null removes it. The secret may be left out only to keep the saved one for the same IP. */
   fallback: z
     .object({
@@ -398,7 +396,6 @@ const statusView = z.object({
     apiTls: z.boolean(),
     allowPlainApi: z.boolean(),
     restrictApiService: z.boolean(),
-    managePools: z.boolean(),
     fallbackIp: z.string().nullable(),
     fallbackAuthPort: z.number().nullable(),
     fallbackAcctPort: z.number().nullable(),
@@ -567,7 +564,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       apiTls: b.apiTls ?? prev?.apiTls ?? true,
       allowPlainApi: b.allowPlainApi ?? prev?.allowPlainApi ?? legacyPlain,
       restrictApiService: b.restrictApiService ?? prev?.restrictApiService ?? false,
-      managePools: b.managePools ?? prev?.managePools ?? false,
       ...(fallback ? { fallback } : {}),
     };
   }
@@ -618,7 +614,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       attemptId: n.setup!.attemptId ?? '',
       enablePlainApi: o.allowPlainApi ?? false,
       restrictApiService: o.restrictApiService ?? false,
-      managePools: o.managePools ?? false,
       apiUser: apiPassword ? API_USER : '',
       apiPassword: apiPassword ?? '',
       strictExpired: o.strictExpired,
@@ -691,7 +686,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
       dnsName: new URL(this.base()).hostname,
       apiIps: t.apiSourceIps,
       apiPassword: password,
-      writePolicy: o.managePools ?? false,
       plainApi: plain,
       restrictApiService: restrict,
       certName: `isp-radius-api-${certMarker}`,
@@ -837,7 +831,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
           apiTls: options.apiTls,
           allowPlainApi: options.allowPlainApi,
           restrictApiService: options.restrictApiService ?? false,
-          managePools: options.managePools ?? false,
           fallbackIp: options.fallback?.ip ?? null,
           fallbackAuthPort: options.fallback?.authPort ?? null,
           fallbackAcctPort: options.fallback?.acctPort ?? null,
@@ -1749,8 +1742,8 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         label,
         detail: pending
           ? n.setup?.autoVerify?.state === 'failed'
-            ? `The script’s read-only login could not be used: ${n.setup.autoVerify.message ?? 'see Re-test'}`
-            : 'The script creates a read-only login; the panel tests it and takes it into use automatically.'
+            ? `The script’s login could not be used: ${n.setup.autoVerify.message ?? 'see Re-test'}`
+            : 'The script creates a login; the panel tests it and takes it into use automatically.'
           : 'No API login (live graphs off).',
       };
     if (!n.api.enabled) return { key: 'api', state: 'skip', label, detail: 'Live graphs are turned off.' };
@@ -2149,7 +2142,6 @@ export class RouterSetupService implements OnModuleInit, OnModuleDestroy {
         apiTls: o?.apiTls ?? true,
         allowPlainApi: o?.allowPlainApi ?? (n.api?.enabled === true && n.api.tls === false),
         restrictApiService: o?.restrictApiService ?? false,
-        managePools: o?.managePools ?? false,
         fallbackIp: o?.fallback?.ip ?? null,
         fallbackAuthPort: o?.fallback?.authPort ?? null,
         fallbackAcctPort: o?.fallback?.acctPort ?? null,

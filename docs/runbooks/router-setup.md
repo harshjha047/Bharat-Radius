@@ -234,8 +234,8 @@ version saved can switch to it; v7 keeps the one-line install (`POST /nas/:id/se
 - `POST /nas/:id/setup/guided` (`nas.write`, audited `nas.setup_guided`, tenant- and reseller-scoped like every router
   route: a reseller sets up only routers it manages) returns nine blocks to paste one at a time (plus one each for
   named Hotspot profiles and DHCP servers): read-only preflight (version, DNS, ping RADIUS, current settings), RADIUS
-  server, PPP AAA, CoA listener, CoA firewall (accept from `RADIUS_PUBLIC_HOST`, drop others), API group (read-only;
-  write only when the admin let the panel manage pools, over api-ssl), API user `isp-radius-api` (password generated
+  server, PPP AAA, CoA listener, CoA firewall (accept from `RADIUS_PUBLIC_HOST`, drop others), API group (write
+  only over api-ssl; read-only with the unencrypted api), API user `isp-radius-api` (password generated
   per router, limited to `ROUTER_API_SOURCE_IPS`), API service (api-ssl with a self-signed certificate when it has
   none, an existing certificate kept; plain api only with the admin's explicit consent), read-only readback. Values
   come from the tenant and router (RADIUS host and ports, secret, router IP, CoA port, ISP interim interval); nothing
@@ -272,10 +272,26 @@ read-only). Each needs its own tick; nothing is switched without one (`POST /nas
 - The setup script also keeps `hotspot` / `dhcp` that its RADIUS entry for this server already serves (pasted commands,
   or a run that stopped half-way). It switches only the profiles and DHCP servers named in it.
 
-**Write access only over api-ssl.** The panel's user gets the write policy from a one-click setup over api-ssl, or from
-"Let the panel manage IP pools" with api-ssl on and the unencrypted api not allowed. Otherwise it is read-only, and the
-panel refuses to send any change over the unencrypted api (IP pools included: paste the commands). RouterOS merges a
-group's policies, so read-only is set as `api,read,test,!write`.
+**Write access only over api-ssl.** Every setup (one-click, one-line, guided) gives the panel's user the write policy when api-ssl is
+on and the unencrypted api is not allowed, so running a setup again over api-ssl keeps it. Otherwise it is read-only,
+and the panel refuses to send any change over the unencrypted api (IP pools included: paste the commands). RouterOS
+merges a group's policies, so read-only is set as `api,read,test,!write`. A login made read-only by an earlier setup
+gets write access when the setup is run again over api-ssl.
+
+## IP pools
+
+**Routers → the router → IP pools** lists the panel's pools and the pools already on the router. The panel changes or
+removes only pools with its own comment (`isp-radius pool`).
+
+- **Live** means read back: a new pool is created over api-ssl (or by the pasted **Router commands**) and is given to
+  customers only after the panel has read it from the router with the same addresses. After pasting, press **Check the
+  router**. A renamed pool keeps its old name in RADIUS until the new one is read back. Pools saved before this check,
+  and pools of routers that are not MikroTik (the panel cannot read them), count as live.
+- The router's own addresses (interfaces and PPP profile local addresses) are left out of the ranges.
+- Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
+  Public, and renaming or deleting a pool that an active plan names.
+- Warnings only: a private pool no source NAT rule covers, and a plan that names a pool no router has.
+- With advanced IP addressing on, the first pool of a kind (private, public) becomes the router's default.
 
 ## Operational means ready
 

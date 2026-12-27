@@ -90,29 +90,40 @@ describe('pool check (read-only)', () => {
     const words: string[][] = [];
     vi.spyOn(h.app.get(RouterLiveService), 'command').mockImplementation(async (_n, w) => {
       words.push(w);
-      return { re: [{ name: 'home-priv' }, { name: 'dhcp' }] } as never;
+      return {
+        re: w[0] === '/ip/pool/print' ? [{ name: 'home-priv' }, { name: 'dhcp', ranges: '10.5.0.2' }] : [],
+      } as never;
     });
     const r = await admin.req('GET', `${N}/${id.a}/pools/check`);
     expect(r.body).toEqual({
       checked: true,
       problem: null,
       missing: [{ name: 'old-pool', usedBy: ['plan Legacy'] }],
+      onRouter: [
+        { name: 'home-priv', ranges: '', panel: false },
+        { name: 'dhcp', ranges: '10.5.0.2', panel: false },
+      ],
+      noNat: ['home-priv'],
     });
-    // Read-only: one print, nothing else.
-    expect(words).toEqual([['/ip/pool/print', '=.proplist=name']]);
+    // Read-only: prints, nothing else.
+    expect(words.map((w) => w[0])).toEqual(['/ip/pool/print', '/ip/firewall/nat/print']);
   });
 
   it('a router that does not answer: not checked, with the reason (never an error for the page)', async () => {
     vi.spyOn(h.app.get(RouterLiveService), 'command').mockRejectedValue(new Error('Router API timed out'));
     const r = await admin.req('GET', `${N}/${id.a}/pools/check`);
-    expect(r.body).toEqual({ checked: false, problem: 'Router API timed out', missing: [] });
+    expect(r.body).toEqual({
+      checked: false,
+      problem: 'Router API timed out',
+      missing: [],
+      onRouter: [],
+      noNat: [],
+    });
   });
 
-  it('flag off: refused', async () => {
+  it('works without advanced addressing too: plans name pools there', async () => {
     await flag(false);
-    const r = await admin.req('GET', `${N}/${id.a}/pools/check`);
-    expect(r.status).toBe(403);
-    expect(r.body.error.code).toBe('FEATURE_OFF');
+    expect((await admin.req('GET', `${N}/${id.a}/pools/check`)).status).toBe(200);
     await flag(true);
   });
 });

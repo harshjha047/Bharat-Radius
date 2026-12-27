@@ -56,7 +56,7 @@ describe('router setup script', () => {
     expect(s).toContain(':local coaIps {"151.158.118.179";"43.227.186.101"}');
     expect(s).toContain(':local apiPassword "pw\\$1"');
     expect(s).toContain(':local hotspotProfiles {"hsprof1"}');
-    expect(s).toContain('/user group add name=$apiGroup policy=api,read,test');
+    expect(s).toContain('/user group add name=$apiGroup policy=api,read,write,test');
     // Existing user / group are updated in place, never removed first (F3).
     expect(s).not.toContain('/user remove');
     expect(s).not.toContain('/user group remove');
@@ -238,16 +238,8 @@ describe('CHR round 2', () => {
     expect(LEFTOVER_CLEANUP).toBe('/file remove [find where name~"isp-radius-setup"]');
   });
 
-  it('managed API user keeps exactly api,read,test; an earlier write right is taken away', () => {
+  it('over api-ssl the panel login may write, so a later one-line setup keeps what one-click gave', () => {
     const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x' });
-    expect(s.match(/policy=[\w,!]+/g)).toEqual([
-      'policy=api,read,test,!write',
-      'policy=api,read,test,!write',
-    ]);
-  });
-
-  it('adds write only when the admin let the panel manage IP pools', () => {
-    const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', managePools: true });
     expect(s.match(/policy=[\w,!]+/g)).toEqual(['policy=api,read,write,test', 'policy=api,read,write,test']);
   });
 
@@ -258,7 +250,7 @@ describe('CHR round 2', () => {
 
   it('write only over api-ssl: a router that may use the unencrypted api keeps a read-only login', () => {
     for (const plain of [{ enablePlainApi: true }, { apiTls: false }]) {
-      const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', managePools: true, ...plain });
+      const s = tls({ apiUser: 'isp-radius-api', apiPassword: 'x', ...plain });
       expect(s.match(/policy=[\w,!]+/g)).toEqual([
         'policy=api,read,test,!write',
         'policy=api,read,test,!write',

@@ -154,6 +154,13 @@ export interface IpPoolDoc extends Standard {
   /** fixed: public addresses assigned one per subscriber (public_fixed plans); never pushed to the router. */
   use?: 'dynamic' | 'fixed';
   remark?: string;
+  /**
+   * The name the router was last read back with: what RADIUS sends. '' = never read back, so not given to customers.
+   * Absent = in use as saved (added before this check, not a MikroTik router, or a fixed pool).
+   */
+  liveName?: string;
+  /** The router's own addresses inside the block: never handed out. */
+  ownIps?: string[];
   /** Last push to the router. manual: the panel cannot write there (paste the commands). */
   sync?: { state: 'synced' | 'manual' | 'failed'; at: Date; message?: string };
 }
@@ -346,8 +353,6 @@ export interface NasSetupOptions {
   allowPlainApi: boolean;
   /** Admin opted in to limiting api / api-ssl services open to every address to the panel's IPs. */
   restrictApiService?: boolean;
-  /** Admin opted in to giving the panel's API login write access, so it can create and update IP pools. */
-  managePools?: boolean;
   fallback?: { ip: string; secret: EncryptedField; authPort: number; acctPort: number };
 }
 

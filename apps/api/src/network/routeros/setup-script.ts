@@ -37,8 +37,6 @@ export interface SetupParams {
   restrictApiService: boolean;
   /** Turn on a disabled plain (unencrypted) api service for apiIps. Explicit opt-in. */
   enablePlainApi: boolean;
-  /** The panel's API user may also write (IP pools defined in the panel); only with api-ssl and no plain api. */
-  managePools: boolean;
   /** RouterOS user the panel logs in with ("" = do not create one). */
   apiUser: string;
   apiPassword: string;
@@ -94,7 +92,6 @@ export const MANUAL_DEFAULTS: SetupParams = {
   attemptId: '',
   enablePlainApi: false,
   restrictApiService: false,
-  managePools: false,
   apiUser: '',
   apiPassword: '',
   strictExpired: false,
@@ -200,8 +197,8 @@ const jsonNames = (v: string, path: string, prop: string, where = '') =>
     .join('\n');
 
 export function renderSetupScript(p: SetupParams): string {
-  // Write access only over api-ssl.
-  const apiPolicy = p.managePools && p.apiTls && !p.enablePlainApi ? WRITE_POLICY : READ_POLICY;
+  // Write access over api-ssl, never over plain api; the one-click setup gives the same.
+  const apiPolicy = p.apiTls && !p.enablePlainApi ? WRITE_POLICY : READ_POLICY;
   return `${p.header.map((l) => `# ${l}`).join('\n')}
 {
 :local radiusIp ${rosString(p.radiusIp)}
@@ -610,7 +607,7 @@ ${inUseFn('    ')}
 }
 :if ($svcMissing) do={ :set errors ($errors . "api-service,") }
 
-# ---- API user for the panel: read-only, plus write only when the admin let the panel manage IP pools
+# ---- API user for the panel: it may write (IP pools, Hotspot, DHCP) only over api-ssl; otherwise read-only
 :if ($apiUser != "") do={
   :do {
     :local apiGroup "isp-radius-api"
@@ -629,7 +626,7 @@ ${inUseFn('    ')}
       :foreach ip in=$apiIps do={ :set userAllow ($userAllow, "$ip/32") }
       /user set [find where name=$apiUser] address=$userAllow
     }
-    :put "API user $apiUser ready (api, read, test)"
+    :put "API user $apiUser ready"
   } on-error={ :set errors ($errors . "api-user,"); :put "isp-radius: API user FAILED" }
 }
 
@@ -775,7 +772,7 @@ export function renderRemoveScript(): string {
 /ip firewall filter remove [find where comment~$tag]
 /ip firewall nat remove [find where comment~$tag]
 /ip firewall address-list remove [find where comment~$tag]
-# the panel's read-only API user
+# the panel's API user
 /user remove [find where name="${API_USER}"]
 :do { /user group remove [find where name="${API_USER}"] } on-error={}
 # Our api-ssl certificates (name isp-radius-{api,ca}-<marker>-..., common-name isp-radius-{api,ca}.<marker>) go only when
