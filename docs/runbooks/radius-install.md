@@ -23,7 +23,7 @@ The installer backs up `/etc/freeradius` and `/etc/postgresql` to `/var/backups/
 
 | Timer | Every | Does |
 |---|---|---|
-| `isp-radius-nas-watch@<inst>` | 30 s | when the `nas` table changed: syncs the firewall allow-list (`nas-allow.sh <inst> sync`), then restarts FreeRADIUS after `freeradius -XC` passes |
+| `isp-radius-nas-watch@<inst>` | 30 s | when a router was added or removed, or its IP or secret changed (not its name): syncs the firewall allow-list (`nas-allow.sh <inst> sync`), then restarts FreeRADIUS after `freeradius -XC` passes |
 | `isp-radius-stale@<inst>` | 5 min | closes sessions silent for 3 interim periods |
 | `isp-radius-partitions@<inst>` | daily | creates the next month's partitions; drops `radpostauth` (login attempts) older than `POSTAUTH_KEEP_DAYS` (default 1100 days ≈ 3 years) |
 

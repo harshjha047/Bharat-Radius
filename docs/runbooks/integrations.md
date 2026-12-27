@@ -181,7 +181,7 @@ note); payments (list, one, cash entry, link); recharges (list, quote, one, crea
 one, ledger, report, settings, transfer, rates); top-up requests (list, ask, approve, reject, cancel); plans (one,
 create, edit, Excel import and template: level 1 only); resellers (activity, suspend, activate, move, delete, logo);
 panel users of the branch (list, one, add, edit) and roles; GSTR-1 and insights reports; routers (delete, history,
-RADIUS target, API login, live info, interfaces, online, ping, traffic, live speed, IP pools, Hotspots and DHCP servers, setup, remove script,
+RADIUS target, API login, live info, interfaces, online, ping, traffic, live speed, IP pools, Hotspots and DHCP servers, RADIUS order, setup, remove script,
 status, verify, auto-add); RADIUS log, summary, why, tail, router problems and address check.
 
 Left out on purpose: tickets (Samadhan owns them); panel users' sign-in password, two-factor reset and unlock

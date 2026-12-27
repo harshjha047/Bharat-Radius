@@ -4390,7 +4390,40 @@
                           },
                           "oneClick": {
                             "type": "string",
-                            "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                            "enum": [
+                              "none",
+                              "confirming",
+                              "operational",
+                              "not_ready",
+                              "failed",
+                              "unconfirmed"
+                            ]
+                          },
+                          "ready": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "ok": {
+                                    "type": "boolean"
+                                  },
+                                  "at": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "otherFirst": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": ["ok", "at", "reason", "otherFirst"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "apiUnencrypted": {
                             "type": "boolean"
@@ -4517,6 +4550,7 @@
                           "configMethod",
                           "manualVerification",
                           "oneClick",
+                          "ready",
                           "apiUnencrypted",
                           "routerOsBuild",
                           "monitorPorts",
@@ -4794,7 +4828,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -4921,6 +4981,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -5121,7 +5182,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -5248,6 +5335,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -5540,7 +5628,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -5667,6 +5781,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -21910,7 +22025,40 @@
                           },
                           "oneClick": {
                             "type": "string",
-                            "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                            "enum": [
+                              "none",
+                              "confirming",
+                              "operational",
+                              "not_ready",
+                              "failed",
+                              "unconfirmed"
+                            ]
+                          },
+                          "ready": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "ok": {
+                                    "type": "boolean"
+                                  },
+                                  "at": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "otherFirst": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": ["ok", "at", "reason", "otherFirst"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "apiUnencrypted": {
                             "type": "boolean"
@@ -22037,6 +22185,7 @@
                           "configMethod",
                           "manualVerification",
                           "oneClick",
+                          "ready",
                           "apiUnencrypted",
                           "routerOsBuild",
                           "monitorPorts",
@@ -22319,7 +22468,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -22446,6 +22621,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -22651,7 +22827,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -22778,6 +22980,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -23075,7 +23278,33 @@
                     },
                     "oneClick": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "apiUnencrypted": {
                       "type": "boolean"
@@ -23202,6 +23431,7 @@
                     "configMethod",
                     "manualVerification",
                     "oneClick",
+                    "ready",
                     "apiUnencrypted",
                     "routerOsBuild",
                     "monitorPorts",
@@ -35487,6 +35717,105 @@
         }
       }
     },
+    "/api/v1/nas/{id}/radius-first": {
+      "post": {
+        "summary": "Put our RADIUS server before the others on the router, over api-ssl, and read it back; a router the panel may only read gets a command to paste",
+        "tags": ["nas"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "command": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["ready", "command"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nas/{id}/setup": {
       "post": {
         "summary": "One-line router install: single-use link (15 min) to a setup script with every value filled in",
@@ -36149,7 +36478,14 @@
                             },
                             "outcome": {
                               "type": "string",
-                              "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                              "enum": [
+                                "none",
+                                "confirming",
+                                "operational",
+                                "not_ready",
+                                "failed",
+                                "unconfirmed"
+                              ]
                             },
                             "operational": {
                               "type": "boolean"
@@ -36173,6 +36509,32 @@
                             "outcome",
                             "operational"
                           ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
                           "additionalProperties": false
                         },
                         {
@@ -36363,6 +36725,7 @@
                     "guided",
                     "manual",
                     "push",
+                    "ready",
                     "coa",
                     "discovered",
                     "options"
@@ -37062,7 +37425,7 @@
                     },
                     "outcome": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
                     },
                     "operational": {
                       "type": "boolean"
@@ -56732,6 +57095,111 @@
         }
       }
     },
+    "/api/v1/integrations/reseller/nas/{id}/radius-first": {
+      "post": {
+        "summary": "Put our RADIUS server before the others on the router, over api-ssl, and read it back; a router the panel may only read gets a command to paste (panel POST /nas/:id/radius-first)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "nas.write",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write",
+          "highImpact": true
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "command": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["ready", "command"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/integrations/reseller/nas/{id}/pools": {
       "get": {
         "summary": "IP pools of a router, with live usage and whether the panel can push them (panel GET /nas/:id/pools)",
@@ -59572,7 +60040,7 @@
                     },
                     "outcome": {
                       "type": "string",
-                      "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                      "enum": ["none", "confirming", "operational", "not_ready", "failed", "unconfirmed"]
                     },
                     "operational": {
                       "type": "boolean"
@@ -60192,7 +60660,14 @@
                             },
                             "outcome": {
                               "type": "string",
-                              "enum": ["none", "confirming", "operational", "failed", "unconfirmed"]
+                              "enum": [
+                                "none",
+                                "confirming",
+                                "operational",
+                                "not_ready",
+                                "failed",
+                                "unconfirmed"
+                              ]
                             },
                             "operational": {
                               "type": "boolean"
@@ -60216,6 +60691,32 @@
                             "outcome",
                             "operational"
                           ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ready": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ok": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": ["string", "null"]
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "otherFirst": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ok", "at", "reason", "otherFirst"],
                           "additionalProperties": false
                         },
                         {
@@ -60406,6 +60907,7 @@
                     "guided",
                     "manual",
                     "push",
+                    "ready",
                     "coa",
                     "discovered",
                     "options"

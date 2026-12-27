@@ -591,10 +591,11 @@ BEGIN
   RETURN v_dropped;
 END $$;
 
--- Stable hash of everything FreeRADIUS loads as clients; the NAS watcher restarts FreeRADIUS when it changes.
+-- Stable hash of what FreeRADIUS needs to know its clients; the NAS watcher restarts FreeRADIUS when it changes. Not
+-- the router's name: it is only a label in FreeRADIUS's own log, so a rename restarts nothing.
 CREATE OR REPLACE FUNCTION radius_nas_hash()
 RETURNS text LANGUAGE sql STABLE AS $$
-  SELECT md5(coalesce(string_agg(concat_ws('|', id, host(nasname), shortname, type, secret), ',' ORDER BY id), ''))
+  SELECT md5(coalesce(string_agg(concat_ws('|', id, host(nasname), type, secret), ',' ORDER BY id), ''))
     FROM nas;
 $$;
 

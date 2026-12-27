@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { useRadiusTarget } from '@/components/radius-target';
+import { RouterNotReady } from '@/components/router-ready';
 import { RouterServices } from '@/components/router-services';
 import { OneClickResult, StepIcon, useManualVerify, useStatus } from '@/components/router-setup';
 import { Button } from '@/components/ui/button';
@@ -273,7 +274,12 @@ export function RouterOnboard({
           }}
         />
       ) : null}
-      {routerId && configured && !busy ? <RouterServices id={routerId} /> : null}
+      {routerId && configured && !busy ? (
+        <>
+          <RouterNotReady id={routerId} ready={s?.ready ?? null} canWrite />
+          <RouterServices id={routerId} />
+        </>
+      ) : null}
       <div className={dialogActions}>
         <Button type="button" variant="ghost" onClick={onClassic} disabled={!!routerId || !!busy}>
           Other vendor, or add without connecting

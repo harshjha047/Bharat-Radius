@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CurrentSecret, useRouterSecrets } from '@/components/current-secret';
+import { RouterNotReady } from '@/components/router-ready';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -166,6 +167,8 @@ export function OneClickResult({
       <div className="flex flex-wrap items-center gap-2">
         {p.outcome === 'operational' ? (
           <Badge tone="success">Set up by the panel — Operational</Badge>
+        ) : p.outcome === 'not_ready' ? (
+          <Badge tone="warning">Set up by the panel — Not ready</Badge>
         ) : p.outcome === 'failed' ? (
           <Badge tone="danger">One-click setup failed</Badge>
         ) : p.outcome === 'unconfirmed' ? (
@@ -225,7 +228,7 @@ export function OneClickResult({
 }
 
 /** The manual verification result: method, verification status and each check, apart from automatic setup. */
-function ManualVerification({ m }: { m: ManualResult }) {
+function ManualVerification({ m, ready }: { m: ManualResult; ready: boolean }) {
   return (
     <div className="space-y-2 rounded-lg border p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -234,7 +237,7 @@ function ManualVerification({ m }: { m: ManualResult }) {
         </span>
         {m.state === 'verified' ? (
           <Badge tone="success">
-            {m.source === 'api-push' ? 'Verified' : 'Manually configured — Operational'}
+            {m.source === 'api-push' || !ready ? 'Verified' : 'Manually configured — Operational'}
           </Badge>
         ) : m.state === 'checking' ? (
           <Badge tone="info">Verifying</Badge>
@@ -295,6 +298,7 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
   const d = s.discovered;
   return (
     <div className="space-y-3">
+      <RouterNotReady id={id} ready={s.ready} canWrite={can('nas.write')} />
       <ol className="space-y-2">
         {s.steps.map((st) => (
           <li key={st.key} className="flex items-start gap-2.5 text-sm">
@@ -334,7 +338,7 @@ export function SetupChecklist({ id, live = false }: { id: string; live?: boolea
           />
         </div>
       ) : null}
-      {s.manual ? <ManualVerification m={s.manual} /> : null}
+      {s.manual ? <ManualVerification m={s.manual} ready={s.ready?.ok !== false} /> : null}
       {s.configured && !s.done ? (
         <p className="text-sm text-success-text">
           The router is set up. Radius readiness shows once the first customer connects.
@@ -1051,18 +1055,24 @@ export function SetupBadge({
     setupAttemptSuperseded: boolean;
     configMethod: 'automatic' | 'manual' | 'none';
     manualVerification: 'none' | 'checking' | 'verified' | 'failed';
-    oneClick: 'none' | 'confirming' | 'operational' | 'failed' | 'unconfirmed';
+    oneClick: 'none' | 'confirming' | 'operational' | 'not_ready' | 'failed' | 'unconfirmed';
+    ready: { ok: boolean; reason: string } | null;
     apiUnencrypted: boolean;
     lastSeenAt: string | null;
     apiHealth: { ok: boolean } | null;
   };
 }) {
   const manual = n.configMethod === 'manual' || n.manualVerification !== 'none';
+  const notReady = n.ready?.ok === false ? n.ready : null;
   const op =
     n.status === 'disabled' ? (
       <Badge tone="danger">Disabled</Badge>
     ) : n.radiusId == null ? (
       <Badge title="Waiting for the sync worker">Syncing</Badge>
+    ) : notReady ? (
+      <Badge tone="danger" title={notReady.reason}>
+        Not ready
+      </Badge>
     ) : n.lastSeenAt ? (
       <Badge tone="success">Active</Badge>
     ) : n.setupCompletedAt || n.configMethod === 'manual' ? (
@@ -1102,6 +1112,8 @@ export function SetupBadge({
     [string, 'success' | 'info' | 'warning' | 'danger', string] | null
   > = {
     none: null,
+    // The first badge says it, with the reason.
+    not_ready: null,
     operational: [
       'Set up by the panel — Operational',
       'success',
@@ -1127,11 +1139,13 @@ export function SetupBadge({
         : !manual
           ? null
           : n.manualVerification === 'verified'
-            ? [
-                'Manually configured — Operational',
-                'success',
-                'Configured by hand; RADIUS, PPP AAA and CoA settings read back and an authenticated test CoA answered',
-              ]
+            ? notReady
+              ? null
+              : [
+                  'Manually configured — Operational',
+                  'success',
+                  'Configured by hand; RADIUS, PPP AAA and CoA settings read back and an authenticated test CoA answered',
+                ]
             : n.manualVerification === 'checking'
               ? ['Verifying manual configuration', 'info', 'Waiting for the router to answer the test CoA']
               : ['Manual verification failed', 'danger', 'Open the router to see which check failed'];

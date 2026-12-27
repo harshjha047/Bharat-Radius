@@ -41,6 +41,16 @@ export class MemRouter {
     this.tables.set('/ip/hotspot', []);
     this.tables.set('/ip/hotspot/profile', []);
     this.tables.set('/ip/dhcp-server', []);
+    // PPPoE as an operator has it before "Add router".
+    this.tables.set('/interface/pppoe-server/server', []);
+    this.add('/interface/pppoe-server/server', {
+      'service-name': 'home',
+      interface: 'ether2',
+      'default-profile': 'default',
+      disabled: 'false',
+    });
+    this.tables.set('/ppp/profile', []);
+    this.add('/ppp/profile', { name: 'default', 'local-address': '100.64.0.1' });
     this.add('/user/group', {
       name: 'full',
       policy: 'local,telnet,ssh,read,write,policy,test,api,sensitive',
@@ -174,7 +184,7 @@ export class MemRouter {
 
   /** Serves this router's API on a real socket (plain, or TLS with the given key and certificate). */
   serve(
-    opts: { tls?: { key: string; cert: string }; host?: string } = {},
+    opts: { tls?: { key: string; cert: string }; host?: string; port?: number } = {},
   ): Promise<{ port: number; close: () => Promise<void> }> {
     const sockets = new Set<net.Socket>();
     const handle = (sock: net.Socket) => {
@@ -223,7 +233,7 @@ export class MemRouter {
     };
     const server = opts.tls ? tls.createServer(opts.tls, handle) : net.createServer(handle);
     return new Promise((resolve) =>
-      server.listen(0, opts.host ?? '127.0.0.1', () =>
+      server.listen(opts.port ?? 0, opts.host ?? '127.0.0.1', () =>
         resolve({
           port: (server.address() as net.AddressInfo).port,
           close: () =>

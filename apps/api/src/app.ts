@@ -70,6 +70,7 @@ import { EgressService } from './network/egress.js';
 import { RouterLiveController, RouterLiveService } from './network/router-live.js';
 import { RouterSetupController, RouterSetupService } from './network/router-setup.js';
 import { IpPoolsController, IpPoolsService } from './network/ip-pools.js';
+import { RouterReadyController, RouterReadyService } from './network/router-ready.js';
 import { RouterServicesController, RouterServicesService } from './network/router-services.js';
 import { RadiusLogController, RadiusLogService } from './sessions/radius-log.js';
 import { SessionsController, SessionsService } from './sessions/sessions.js';
@@ -148,6 +149,7 @@ class AppModule {
         RouterSetupController,
         IpPoolsController,
         RouterServicesController,
+        RouterReadyController,
         FixedIpController,
         ComplianceController,
         ComplianceLogsController,
@@ -199,6 +201,7 @@ class AppModule {
         RouterSetupService,
         IpPoolsService,
         RouterServicesService,
+        RouterReadyService,
         FixedIpService,
         FixedIpRouter,
         EgressService,

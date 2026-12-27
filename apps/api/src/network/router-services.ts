@@ -102,12 +102,18 @@ export class RouterServicesService {
       [`${path}.hotspotProfiles`]: { $each: pick.hotspotProfiles },
       [`${path}.dhcpServers`]: { $each: pick.dhcpServers },
     });
-    const u = await this.nas
-      .raw()
-      .updateOne(
-        { _id: n._id, tenantId: n.tenantId, status: { $ne: 'deleted' } },
-        { $addToSet: { ...add('radiusServices'), ...(n.setup ? add('setup.options') : {}) } as never },
-      );
+    const u = await this.nas.raw().updateOne(
+      { _id: n._id, tenantId: n.tenantId, status: { $ne: 'deleted' } },
+      {
+        $addToSet: {
+          ...add('radiusServices'),
+          ...(n.setup ? add('setup.options') : {}),
+          ...(n.ready?.services ? add('ready.services') : {}),
+        } as never,
+        // Looked at again right away (ready.ts).
+        $set: { 'ready.nextAt': new Date() },
+      },
+    );
     if (!u.matchedCount) throw notFound('Router');
   }
 }

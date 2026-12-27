@@ -647,14 +647,13 @@ ${inUseFn('    ')}
   }
 } on-error={ :set errors ($errors . "walled-garden,") }
 
+# Our rule goes above the first rule that is not dynamic (a Hotspot adds dynamic ones on top), by its ID as above:
+# place-before=0 can point to a rule that is gone, and then a repeat setup fails.
 :local oldNat [/ip firewall nat find where comment~$tag]
-:local hasNat ([:len [/ip firewall nat find where chain=dstnat]] > [:len $oldNat])
 :do {
-  :if ($hasNat) do={
-    /ip firewall nat add chain=dstnat src-address-list=expired protocol=tcp dst-port=80 dst-address-list=!isp-pay-allow action=dst-nat to-addresses=$appIp to-ports=$payPort comment="$tag: expired -> pay page" place-before=0
-  } else={
-    /ip firewall nat add chain=dstnat src-address-list=expired protocol=tcp dst-port=80 dst-address-list=!isp-pay-allow action=dst-nat to-addresses=$appIp to-ports=$payPort comment="$tag: expired -> pay page"
-  }
+  :local first [/ip firewall nat find where dynamic=no]
+  :local newNat [/ip firewall nat add chain=dstnat src-address-list=expired protocol=tcp dst-port=80 dst-address-list=!isp-pay-allow action=dst-nat to-addresses=$appIp to-ports=$payPort comment="$tag: expired -> pay page"]
+  :if ([:len $first] > 0) do={ /ip firewall nat move numbers=$newNat destination=[:pick $first 0] }
   /ip firewall nat remove $oldNat
 } on-error={
   ${undoNew('/ip firewall nat', 'oldNat')}
