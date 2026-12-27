@@ -13,10 +13,14 @@ export const readPools = async (run: Run) =>
   (await run(['/ip/pool/print', '=.proplist=.id,name,ranges,comment'])).re;
 
 /** Addresses the router uses itself: on its interfaces, and as the local address of its PPP profiles. */
-export async function readOwnIps(run: Run): Promise<string[]> {
-  const a = (await run(['/ip/address/print', '=.proplist=address'])).re.map((r) => r.address);
-  const p = (await run(['/ppp/profile/print', '=.proplist=local-address'])).re.map((r) => r['local-address']);
-  return [...new Set([...a, ...p].map((x) => (x ?? '').split('/')[0]!))].filter((x) => parseIp(x) !== null);
+export const readOwnIps = async (run: Run) =>
+  ownIps(
+    (await run(['/ip/address/print', '=.proplist=address'])).re,
+    (await run(['/ppp/profile/print', '=.proplist=local-address'])).re,
+  );
+export function ownIps(addresses: Row[], pppProfiles: Row[]): string[] {
+  const all = [...addresses.map((r) => r.address), ...pppProfiles.map((r) => r['local-address'])];
+  return [...new Set(all.map((x) => (x ?? '').split('/')[0]!))].filter((x) => parseIp(x) !== null);
 }
 
 /** "a-b,c,d/nn" as sorted [first, last] pairs, neighbours joined. Anything else (IPv6) is left out. */

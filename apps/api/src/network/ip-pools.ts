@@ -666,15 +666,15 @@ export class IpPoolsService {
     const n = await this.nas.doc(ctx, nasId, 'manage');
     const pools = await this.col().find({ tenantId: n.tenantId, nasId: n._id, status: 'active' }).toArray();
     const router = pools.length ? await this.readRouter(n) : null;
-    for (const p of pools)
-      if (p.use !== 'fixed') await this.push(n, p, router!);
-      // Fixed pools are not on the router; only its own addresses matter there.
-      else if (router!.own)
-        await this.col().updateOne(
-          { _id: p._id },
-          { $set: { ownIps: router!.own.filter((ip) => inPool(p, ip)) } },
-        );
+    for (const p of pools) if (p.use !== 'fixed') await this.push(n, p, router!);
+    if (router?.own) await this.learnOwnIps(n, router.own);
     return this.list(ctx, nasId);
+  }
+
+  /** Fixed pools are not on the router; only its own addresses matter there: never given to a customer. */
+  async learnOwnIps(n: Pick<NasDeviceDoc, '_id' | 'tenantId'>, own: string[]) {
+    for (const p of await this.col().find({ tenantId: n.tenantId, nasId: n._id, use: 'fixed' }).toArray())
+      await this.col().updateOne({ _id: p._id }, { $set: { ownIps: own.filter((ip) => inPool(p, ip)) } });
   }
 
   async script(ctx: AuthContext, nasId: ObjectId) {

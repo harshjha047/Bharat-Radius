@@ -288,6 +288,8 @@ removes only pools with its own comment (`isp-radius pool`).
   router**. A renamed pool keeps its old name in RADIUS until the new one is read back. Pools saved before this check,
   and pools of routers that are not MikroTik (the panel cannot read them), count as live.
 - The router's own addresses (interfaces and PPP profile local addresses) are left out of the ranges.
+  Fixed pools learn them at **Check the router** and at every hourly check, so a pool saved while the router was
+  offline does not give them to a customer after that.
 - Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
   Public, and renaming or deleting a pool that an active plan names.
 - Warnings only: a private pool no source NAT rule covers, and a plan that names a pool no router has.
