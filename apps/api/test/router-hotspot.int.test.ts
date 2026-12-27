@@ -446,3 +446,55 @@ describe('a router the panel only reads', () => {
     expect(writes(r)).toEqual([]);
   });
 });
+
+describe('the pool of a new Hotspot', () => {
+  const edit = (id: string, body: object) => admin.req('PATCH', `/api/v1/ip-pools/${id}`, body);
+  const del = (id: string) => admin.req('DELETE', `/api/v1/ip-pools/${id}`);
+  const made = async (opts: Parameters<typeof router>[0] = {}) => {
+    const x = await router(opts);
+    expect((await create(x.id)).body).toMatchObject({ done: true });
+    const [pool] = await poolsOf(x.id);
+    return { ...x, pool: pool!._id.toHexString() };
+  };
+
+  it('stays while the router uses it; once the Hotspot is gone from the router it can be deleted', async () => {
+    const { r, id, pool } = await made();
+    const before = config(r);
+    const saved = await poolsOf(id);
+    const n = writes(r).length;
+    const refusals = [
+      await del(pool),
+      await edit(pool, { cidr: '10.51.0.0/24' }),
+      await edit(pool, { allIps: true }),
+    ];
+    for (const c of refusals) {
+      expect(c.status, JSON.stringify(c.body)).toBe(409);
+      expect(c.body.error.message).toContain('DHCP server hs-ether5');
+    }
+    const renamed = await edit(pool, { name: 'other' });
+    expect(renamed.status).toBe(409);
+    expect(renamed.body.error.message).toMatch(/New Hotspot/);
+    expect(writes(r).length).toBe(n);
+    expect(config(r)).toEqual(before);
+    expect(await poolsOf(id)).toEqual(saved);
+    // What does not touch the addresses still works.
+    expect((await edit(pool, { remark: 'cafe' })).status).toBe(200);
+
+    r.t('/ip/hotspot').splice(0);
+    r.t('/ip/dhcp-server').splice(0);
+    expect((await edit(pool, { name: 'other' })).status).toBe(409);
+    expect((await del(pool)).status).toBe(200);
+    expect(await poolsOf(id)).toEqual([]);
+    expect(r.t('/ip/pool')).toEqual([]);
+  });
+
+  it('is not deleted or moved while the router cannot be read', async () => {
+    const { id, pool } = await made();
+    for (const c of closers.splice(0)) await c();
+    for (const c of [await del(pool), await edit(pool, { cidr: '10.51.0.0/24' })]) {
+      expect(c.status, JSON.stringify(c.body)).toBe(409);
+      expect(c.body.error.message).toMatch(/could not be read/);
+    }
+    expect(await poolsOf(id)).toMatchObject([{ name: 'hs-ether5', cidr: '10.50.0.0/24' }]);
+  });
+});

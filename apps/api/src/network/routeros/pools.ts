@@ -12,6 +12,23 @@ export const isPanelPool = (r: Row) => r.comment === POOL_COMMENT;
 export const readPools = async (run: Run) =>
   (await run(['/ip/pool/print', '=.proplist=.id,name,ranges,comment'])).re;
 
+/** The Hotspots and DHCP servers that hand out one of these pools, in words. `unread`: a menu did not answer. */
+export async function readPoolUsers(run: Run, names: string[]): Promise<{ by: string[]; unread?: unknown }> {
+  const out: { by: string[]; unread?: unknown } = { by: [] };
+  for (const [menu, what] of [
+    ['/ip/dhcp-server', 'DHCP server'],
+    ['/ip/hotspot', 'Hotspot'],
+    ['/ip/hotspot/user/profile', 'Hotspot user profile'],
+  ])
+    try {
+      for (const r of (await run([`${menu}/print`, '=.proplist=name,address-pool'])).re)
+        if (names.includes(r['address-pool'] ?? '')) out.by.push(`${what} ${r.name}`);
+    } catch (e) {
+      out.unread = e;
+    }
+  return out;
+}
+
 /** Addresses the router uses itself: on its interfaces, and as the local address of its PPP profiles. */
 export const readOwnIps = async (run: Run) =>
   ownIps(

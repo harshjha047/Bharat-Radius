@@ -40,6 +40,7 @@ export class MemRouter {
     this.tables.set('/ip/address', []);
     this.tables.set('/ip/hotspot', []);
     this.tables.set('/ip/hotspot/profile', []);
+    this.tables.set('/ip/hotspot/user/profile', []);
     this.tables.set('/ip/dhcp-server', []);
     this.tables.set('/ip/pool', []);
     this.tables.set('/ip/firewall/nat', []);

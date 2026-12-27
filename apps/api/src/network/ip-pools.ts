@@ -34,6 +34,7 @@ import {
   rangesWithout,
   readNat,
   readOwnIps,
+  readPoolUsers,
   readPools,
   sameRanges,
 } from './routeros/pools.js';
@@ -361,6 +362,27 @@ export class IpPoolsService {
       );
   }
 
+  /** Without the pool (or with other addresses in it) the customers of that Hotspot or DHCP server go offline. */
+  private async assertUnused(n: NasDeviceDoc, p: IpPoolDoc, what: string) {
+    if (p.use === 'fixed') return;
+    const router = await this.readRouter(n);
+    // Only our pool is ever changed there; one of the operator's with the same name stays.
+    const names = (router.rows ?? [])
+      .filter((x) => isPanelPool(x) && [p.name, liveNameOf(p)].includes(x.name ?? ''))
+      .map((x) => x.name!);
+    const { by, unread } = router.rows
+      ? await readPoolUsers((w) => this.live.command(n, w), names)
+      : { by: [], unread: router.unread };
+    if (by.length)
+      throw conflict(
+        `The router uses pool ${p.name}: ${by.join(', ')}. Remove ${by.length === 1 ? 'it' : 'them'} on the router first, then ${what}`,
+      );
+    if (unread && p.hotspot)
+      throw conflict(
+        `Pool ${p.name} belongs to a Hotspot, and the router could not be read (${typeof unread === 'string' ? unread : messageOf(unread)}): try again when it answers`,
+      );
+  }
+
   private static assertDefaultUsable(
     p: Pick<IpPoolDoc, 'default' | 'status' | 'provisioning' | 'use' | 'tag'>,
   ) {
@@ -490,8 +512,9 @@ export class IpPoolsService {
     return { n, doc, router };
   }
 
-  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>) {
+  async create(ctx: AuthContext, nasId: ObjectId, b: z.output<typeof createBody>, hotspot = false) {
     const { n, doc, router } = await this.prepare(ctx, nasId, b);
+    if (hotspot) doc.hotspot = true;
     const fixed = b.use === 'fixed';
     const now = doc.createdAt;
     const makeDefault = b.default ?? (await this.firstOfKind(doc));
@@ -541,7 +564,7 @@ export class IpPoolsService {
     const cur = await this.saved(n, name);
     const p = cur
       ? toView(await this.push(n, cur, await this.readRouter(n)), null)
-      : await this.create(ctx, n._id, this.hotspotPool(name, cidr));
+      : await this.create(ctx, n._id, this.hotspotPool(name, cidr), true);
     const made = cur ? null : new ObjectId(p.id);
     if (p.live) return made;
     await this.forget(made);
@@ -584,6 +607,8 @@ export class IpPoolsService {
     const name = b.name ?? cur.name;
     const tag = b.tag ?? cur.tag;
     const moved = s.cidr !== cur.cidr || allIps !== cur.allIps;
+    if (name !== cur.name && cur.hotspot)
+      throw refused(409, 'name', 'Made by New Hotspot: the pool keeps the name of its Hotspot');
     if (name !== cur.name) await this.assertNotNamed(cur, 'rename');
     if (moved || tag !== cur.tag) IpPoolsService.assertTag(tag, s.cidr);
     if (name !== cur.name || s.cidr !== cur.cidr || tag !== cur.tag)
@@ -633,6 +658,7 @@ export class IpPoolsService {
     });
     if (cur.use === 'fixed' && (s.cidr !== cur.cidr || allIps !== cur.allIps))
       await this.assertUnassigned(cur);
+    if (moved) await this.assertUnused(n, cur, 'change its block');
     const affectsDefault =
       isDefault !== (cur.default ?? false) || (isDefault && (name !== cur.name || tag !== cur.tag));
     const after = await this.save(
@@ -658,6 +684,7 @@ export class IpPoolsService {
     const { n, cur } = await this.load(ctx, poolId);
     if (cur.use === 'fixed') await this.assertUnassigned(cur);
     await this.assertNotNamed(cur, 'delete');
+    await this.assertUnused(n, cur, 'delete the pool');
     await this.save(
       async (session) => {
         await this.col().deleteOne({ _id: cur._id }, { session });

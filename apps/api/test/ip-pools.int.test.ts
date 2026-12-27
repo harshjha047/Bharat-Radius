@@ -318,3 +318,38 @@ describe('warnings', () => {
     expect((await check(id)).body.noNat).toEqual([]);
   });
 });
+
+describe('a pool a Hotspot or DHCP server on the router uses', () => {
+  it.each([
+    ['/ip/dhcp-server', 'DHCP server cafe'],
+    ['/ip/hotspot', 'Hotspot cafe'],
+    ['/ip/hotspot/user/profile', 'Hotspot user profile cafe'],
+  ])('%s: not deleted or moved, and says what uses it; renaming stays allowed', async (menu, by) => {
+    const { r, id } = await router();
+    const p = (await add(id, { name: 'cafe-pool', cidr: '10.60.0.0/24' })).body;
+    expect(p).toMatchObject({ live: true });
+    const row = r.add(menu, { name: 'cafe', 'address-pool': 'cafe-pool' });
+    // A menu that is not there (package off) hides nothing in the others.
+    if (menu === '/ip/dhcp-server') r.tables.delete('/ip/hotspot');
+    const n = poolWrites(r).length;
+    for (const c of [await del(p.id), await edit(p.id, { cidr: '10.61.0.0/24' })]) {
+      expect(c.status, JSON.stringify(c.body)).toBe(409);
+      expect(c.body.error.message).toContain(by);
+    }
+    expect(poolWrites(r)).toHaveLength(n);
+    expect(await doc(p.id)).toMatchObject({ cidr: '10.60.0.0/24' });
+    expect((await edit(p.id, { name: 'cafe-2' })).body).toMatchObject({ name: 'cafe-2', live: true });
+    r.t(menu).splice(
+      r.t(menu).findIndex((x) => x['.id'] === row),
+      1,
+    );
+    expect((await del(p.id)).status).toBe(200);
+  });
+
+  it('a router that cannot be read does not hold up other pools', async () => {
+    const { id } = await router();
+    const p = (await add(id, { name: 'home', cidr: '10.62.0.0/24' })).body;
+    for (const c of closers.splice(0)) await c();
+    expect((await del(p.id)).status).toBe(200);
+  });
+});

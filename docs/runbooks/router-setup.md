@@ -311,6 +311,9 @@ removes only pools with its own comment (`isp-radius pool`).
   offline does not give them to a customer after that.
 - Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
   Public, and renaming or deleting a pool that an active plan names.
+- Also refused: deleting a pool, or changing its block, while a Hotspot or DHCP server on the router hands it out (the
+  message names it: remove it on the router first). A pool made by **New Hotspot** is also never renamed, and stays as it
+  is while the router cannot be read.
 - Warnings only: a private pool no source NAT rule covers, and a plan that names a pool no router has.
 - With advanced IP addressing on, the first pool of a kind (private, public) becomes the router's default.
 
