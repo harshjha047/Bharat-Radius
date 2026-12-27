@@ -708,8 +708,8 @@ export class SubscribersService {
   get = async (ctx: AuthContext, id: ObjectId) => this.view(ctx, await this.find(ctx, id));
 
   /** A static IP typed by hand (checked only when it is set or changed): 400 when refused, else the warning or null. */
-  private async staticIpCheck(tenantId: ObjectId, ip: string): Promise<string | null> {
-    const { refuse, warn } = (await staticIpCheck(this.mongo.db, tenantId))(ip);
+  private async staticIpCheck(ctx: AuthContext, tenantId: ObjectId, ip: string): Promise<string | null> {
+    const { refuse, warn } = (await staticIpCheck(this.mongo.db, ctx, tenantId))(ip);
     if (refuse)
       throw new AppError(400, 'VALIDATION_FAILED', refuse, {
         issues: [{ in: 'body', path: 'network.staticIp', message: refuse }],
@@ -722,7 +722,9 @@ export class SubscribersService {
       throw new AppError(400, 'VALIDATION_FAILED', 'Subscribers belong to an ISP; sign in as its staff');
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
-    const warning = b.network?.staticIp ? await this.staticIpCheck(ctx.tenantId, b.network.staticIp) : null;
+    const warning = b.network?.staticIp
+      ? await this.staticIpCheck(ctx, ctx.tenantId, b.network.staticIp)
+      : null;
     // Public fixed plan: the next free address of the chosen router, taken in the same transaction as the insert.
     let fixedOn: NasDeviceDoc | null = null;
     const plan = b.planId
@@ -877,7 +879,7 @@ export class SubscribersService {
       );
     const warning =
       !fixed && ipChanged && b.network?.staticIp
-        ? await this.staticIpCheck(cur.tenantId, b.network.staticIp)
+        ? await this.staticIpCheck(ctx, cur.tenantId, b.network.staticIp)
         : null;
     const planChanged = b.planId !== undefined && String(b.planId) !== String(cur.planId);
     const [prev, next] = planChanged

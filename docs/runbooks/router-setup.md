@@ -313,6 +313,8 @@ removes only pools with its own comment (`isp-radius pool`).
 - The router's own addresses (interfaces and PPP profile local addresses) are left out of the ranges.
   Fixed pools learn them at **Check the router** and at every hourly check, so a pool saved while the router was
   offline does not give them to a customer after that.
+- A customer's static IP can never be an address a router of the ISP uses itself, as far as the panel knows: its RADIUS,
+  API and gateway address, and the ones read on the router inside its pools. The form and the Excel import refuse it.
 - Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
   Public, and renaming or deleting a pool that an active plan names.
 - Also refused: deleting a pool, or changing its block, while a Hotspot or DHCP server on the router hands it out (the

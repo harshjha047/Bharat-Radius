@@ -629,7 +629,7 @@ export class SubscriberExcel {
     }
 
     // The same static IP check as the form.
-    const ipCheck = await staticIpCheck(this.mongo.db, tenantId);
+    const ipCheck = await staticIpCheck(this.mongo.db, ctx, tenantId);
     for (const { row, input } of valid) {
       const { refuse, warn } = input.network?.staticIp ? ipCheck(input.network.staticIp) : {};
       if (refuse) issues.push({ row, column: 'static_ip', message: refuse });

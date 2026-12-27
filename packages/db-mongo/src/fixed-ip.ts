@@ -1,5 +1,5 @@
 import type { ClientSession, Db, ObjectId } from 'mongodb';
-import type { IpPoolDoc, PlanDoc, SubscriberDoc } from './types.js';
+import type { IpPoolDoc, NasDeviceDoc, PlanDoc, SubscriberDoc } from './types.js';
 
 /**
  * How a plan gives addresses: its address type, or its pool name (legacy; '' = the router's own pool). A subscriber
@@ -23,6 +23,38 @@ function hosts(cidr: string, allIps: boolean): [number, number] {
 
 /** The pool name the router is known to have ('' = none yet): the only one RADIUS may send. */
 export const liveNameOf = (p: Pick<IpPoolDoc, 'name' | 'liveName'>) => p.liveName ?? p.name;
+
+export type AddressRouter = Pick<NasDeviceDoc, '_id' | 'name' | 'resellerId' | 'ancestors'>;
+
+/** Addresses the panel knows the ISP's routers use themselves (never a customer's), with the router. */
+export async function routerAddresses(
+  db: Db,
+  tenantId: ObjectId,
+  session?: ClientSession,
+): Promise<Map<string, AddressRouter>> {
+  const s = session ? { session } : {};
+  const routers = await db
+    .collection<NasDeviceDoc>('nas_devices')
+    .find(
+      { tenantId, status: { $ne: 'deleted' } },
+      { ...s, projection: { name: 1, resellerId: 1, ancestors: 1, ip: 1, gatewayIp: 1, 'api.host': 1 } },
+    )
+    .toArray();
+  const pools = await db
+    .collection<IpPoolDoc>('ip_pools')
+    .find({ tenantId, 'ownIps.0': { $exists: true } }, { ...s, projection: { nasId: 1, ownIps: 1 } })
+    .toArray();
+  const out = new Map<string, AddressRouter>();
+  for (const n of routers)
+    for (const ip of [
+      n.ip,
+      n.gatewayIp,
+      n.api?.host,
+      ...pools.filter((p) => p.nasId.equals(n._id)).flatMap((p) => p.ownIps ?? []),
+    ])
+      if (ip) out.set(ip, n);
+  return out;
+}
 
 /** The router's active fixed public pools, in name order. */
 export function fixedPools(db: Db, tenantId: ObjectId, nasId: ObjectId, session?: ClientSession) {
