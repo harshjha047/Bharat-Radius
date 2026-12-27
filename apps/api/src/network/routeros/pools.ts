@@ -116,7 +116,7 @@ export async function readNat(run: Run): Promise<{ rules: Row[]; lists: Row[] }>
     await run([
       '/ip/firewall/nat/print',
       '?chain=srcnat',
-      '=.proplist=chain,action,disabled,src-address,src-address-list,dst-address,dst-address-list,protocol,comment',
+      '=.proplist=chain,action,disabled,out-interface,out-interface-list,src-address,src-address-list,dst-address,dst-address-list,protocol,comment',
     ])
   ).re;
   const lists: Row[] = [];

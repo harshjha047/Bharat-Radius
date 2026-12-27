@@ -284,7 +284,8 @@ Router page → **New Hotspot**: a port and a private address block (`POST /nas/
 `nas.hotspot`). The router takes the first address of the block; everything is named `hs-<port>`:
 
 - made: address, pool, DHCP server and network, Hotspot and its profile (RADIUS, accounting every 5 minutes), `hotspot`
-  on the panel's RADIUS entry, and NAT for the block. A NAT rule that already covers the block is used. When the router
+  on the panel's RADIUS entry, and NAT for the block. A NAT rule that already covers the block is used, unless
+  it is for an interface list or for a port that is not an internet port. When the router
   has no pay-page rule (only the one-line setup makes one), the block gets its own: expired customers reach the pay page.
 - refused, before anything is written: an internet port (any default route or PPPoE / DHCP client, down to the physical
   port), a bridged port, a port with a PPPoE server, DHCP server, Hotspot or address, a router without a default route or

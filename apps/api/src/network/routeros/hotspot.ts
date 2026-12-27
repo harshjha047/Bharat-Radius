@@ -95,8 +95,15 @@ export function planHotspot(
   const payMark = `${mark}: expired -> pay page`;
   const nat = state.menus['/ip/firewall/nat']!;
   const part = (menu: string, key: Part['key'], row: Row): Part => ({ menu, key, row });
+  // Where the default route leaves: the port under a PPPoE or VLAN uplink never matches customer traffic.
+  const uplinks = uplinksOf(state.routes);
   const hasNat = natCovers(
-    state.nat.rules.filter((r) => r.comment !== mark),
+    state.nat.rules.filter(
+      (r) =>
+        r.comment !== mark &&
+        !r['out-interface-list'] &&
+        (!r['out-interface'] || uplinks.includes(r['out-interface'])),
+    ),
     state.nat.lists,
     s.cidr,
   );

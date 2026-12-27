@@ -43,6 +43,8 @@ const writes = (r: MemRouter) =>
 const config = (r: MemRouter) =>
   Object.fromEntries([...r.tables].map(([m, rows]) => [m, rows.map(({ '.id': _id, ...x }) => x)]));
 let nextIp = 200;
+const nat = (r: MemRouter, row: Record<string, string>) =>
+  r.add('/ip/firewall/nat', { chain: 'srcnat', action: 'masquerade', ...row });
 
 /** Set up with one click; ether1 is the internet port, ether5 is free, the others are in use. */
 async function router({
@@ -228,6 +230,35 @@ describe('a new Hotspot over api-ssl', () => {
     });
     expect((await create(id)).body).toMatchObject({ done: true });
     expect(r.t('/ip/firewall/nat')).toHaveLength(2);
+  });
+
+  it.each<[string, (r: MemRouter) => void, boolean]>([
+    ['for another port', (r) => void nat(r, { 'out-interface': 'ether6' }), false],
+    ['for every port but one', (r) => void nat(r, { 'out-interface': '!ether6' }), false],
+    ['for an interface list', (r) => void nat(r, { 'out-interface-list': 'WAN' }), false],
+    [
+      'for the port under a PPPoE internet connection',
+      (r) => {
+        r.t('/ip/route')[0]!['immediate-gw'] = 'pppoe-out1';
+        r.add('/interface/pppoe-client', { name: 'pppoe-out1', interface: 'ether1' });
+        nat(r, { 'out-interface': 'ether1' });
+      },
+      false,
+    ],
+    ['for the internet port', (r) => void nat(r, { 'out-interface': 'ether1' }), true],
+    ['for every port', (r) => void nat(r, {}), true],
+  ])('an existing NAT rule %s', async (_name, prepare, enough) => {
+    const { r, id } = await router({ prepare });
+    const theirs = structuredClone(r.t('/ip/firewall/nat')[0]);
+    expect((await create(id)).body).toMatchObject({ done: true });
+    const ours = r.t('/ip/firewall/nat').filter((x) => x.chain === 'srcnat' && x['src-address']);
+    expect(ours).toHaveLength(enough ? 0 : 1);
+    if (!enough) expect(ours[0]).toMatchObject({ action: 'masquerade', 'src-address': '10.50.0.0/24' });
+    expect(r.t('/ip/firewall/nat')).toContainEqual(theirs);
+    // Our own rule is known again: a second run adds nothing.
+    const n = writes(r).length;
+    expect((await create(id)).body).toMatchObject({ done: true });
+    expect(writes(r).length).toBe(n);
   });
 
   it('a failure at any step, said or not answered: the router is as before, and a new try works', async () => {
