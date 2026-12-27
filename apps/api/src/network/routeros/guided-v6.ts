@@ -11,6 +11,7 @@ import {
   API_USER,
   DHCP_SECTION,
   HOTSPOT_SECTION,
+  PAY_SECTION,
   READ_POLICY,
   rosList,
   rosString,
@@ -44,6 +45,10 @@ export interface GuidedParams extends Partial<ServicePick> {
   restrictApiService: boolean;
   /** Name (and common name) of the self-signed api-ssl certificate made when api-ssl has none. */
   certName: string;
+  /** The pay page, and what expired customers may reach besides it. */
+  appIp: string;
+  payPort: number;
+  payDomains: string[];
 }
 
 export interface GuidedStep {
@@ -53,6 +58,7 @@ export interface GuidedStep {
     | 'ppp-aaa'
     | 'coa-listener'
     | 'coa-firewall'
+    | 'pay-page'
     | 'hotspot'
     | 'dhcp'
     | 'api-group'
@@ -248,6 +254,22 @@ export function renderGuidedV6(p: GuidedParams): GuidedStep[] {
         '  /ip firewall filter remove $old',
         '  :put "isp-radius: CoA firewall rules set"',
         '}',
+      ]),
+    },
+    {
+      key: 'pay-page',
+      title: 'Pay page for expired customers',
+      detail: `Web traffic (port 80) of customers in address list "expired" goes to the pay page ${p.appIp}:${p.payPort}; they still reach the payment sites (address list isp-pay-allow). The rule goes above your own NAT rules; your rules are not changed.`,
+      readOnly: false,
+      command: block([
+        V6_ONLY,
+        ':local errors ""',
+        ':local tag "isp-radius"',
+        `:local payDomains ${rosList(p.payDomains)}`,
+        `:local appIp ${rosString(p.appIp)}`,
+        `:local payPort ${p.payPort}`,
+        PAY_SECTION,
+        ':if ($errors != "") do={ :put "isp-radius: FAILED: $errors paste this step again" } else={ :put "isp-radius: expired customers go to the pay page" }',
       ]),
     },
     ...renderServiceSteps(p.radiusIp, {

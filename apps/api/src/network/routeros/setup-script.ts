@@ -140,6 +140,34 @@ const CTRL =
 const undoNew = (path: string, old: string) =>
   `:foreach i in=[${path} find where comment~$tag] do={ :if ([:typeof [:find $${old} $i]] = "nil") do={ ${path} remove $i } }`;
 
+/** What expired customers may reach, and web traffic to the pay page. Needs $tag, $payDomains, $appIp, $payPort, $errors. */
+export const PAY_SECTION = `# ---- Walled garden for expired users (RADIUS puts them in address list "expired"): missing entries are added,
+# stale isp-radius entries removed; nothing is removed before its replacement exists.
+:do {
+  :local want ($payDomains, $appIp)
+  :foreach d in=$want do={
+    :if ([:len [/ip firewall address-list find where list=isp-pay-allow address=$d dynamic=no]] = 0) do={
+      /ip firewall address-list add list=isp-pay-allow address=$d comment=$tag
+    }
+  }
+  :foreach i in=[/ip firewall address-list find where comment~$tag dynamic=no] do={
+    :if ([:typeof [:find $want [/ip firewall address-list get $i address]]] = "nil") do={ /ip firewall address-list remove $i }
+  }
+} on-error={ :set errors ($errors . "walled-garden,") }
+
+# Our rule goes above the first rule that is not dynamic (a Hotspot adds dynamic ones on top), by its ID as above:
+# place-before=0 can point to a rule that is gone, and then a repeat setup fails.
+:local oldNat [/ip firewall nat find where comment~$tag]
+:do {
+  :local first [/ip firewall nat find where dynamic=no]
+  :local newNat [/ip firewall nat add chain=dstnat src-address-list=expired protocol=tcp dst-port=80 dst-address-list=!isp-pay-allow action=dst-nat to-addresses=$appIp to-ports=$payPort comment="$tag: expired -> pay page"]
+  :if ([:len $first] > 0) do={ /ip firewall nat move numbers=$newNat destination=[:pick $first 0] }
+  /ip firewall nat remove $oldNat
+} on-error={
+  ${undoNew('/ip firewall nat', 'oldNat')}
+  :set errors ($errors . "nat,")
+}`;
+
 /**
  * "Is this certificate used by a service?" ($1 name, $2 RouterOS major). SSTP and OpenVPN menus differ between v6
  * and v7 (v7 ovpn-server has several servers; v6 rejects `find` there, v7 rejects `get certificate` without an id), so
@@ -630,32 +658,7 @@ ${inUseFn('    ')}
   } on-error={ :set errors ($errors . "api-user,"); :put "isp-radius: API user FAILED" }
 }
 
-# ---- Walled garden for expired users (RADIUS puts them in address list "expired"): missing entries are added,
-# stale isp-radius entries removed; nothing is removed before its replacement exists.
-:do {
-  :local want ($payDomains, $appIp)
-  :foreach d in=$want do={
-    :if ([:len [/ip firewall address-list find where list=isp-pay-allow address=$d dynamic=no]] = 0) do={
-      /ip firewall address-list add list=isp-pay-allow address=$d comment=$tag
-    }
-  }
-  :foreach i in=[/ip firewall address-list find where comment~$tag dynamic=no] do={
-    :if ([:typeof [:find $want [/ip firewall address-list get $i address]]] = "nil") do={ /ip firewall address-list remove $i }
-  }
-} on-error={ :set errors ($errors . "walled-garden,") }
-
-# Our rule goes above the first rule that is not dynamic (a Hotspot adds dynamic ones on top), by its ID as above:
-# place-before=0 can point to a rule that is gone, and then a repeat setup fails.
-:local oldNat [/ip firewall nat find where comment~$tag]
-:do {
-  :local first [/ip firewall nat find where dynamic=no]
-  :local newNat [/ip firewall nat add chain=dstnat src-address-list=expired protocol=tcp dst-port=80 dst-address-list=!isp-pay-allow action=dst-nat to-addresses=$appIp to-ports=$payPort comment="$tag: expired -> pay page"]
-  :if ([:len $first] > 0) do={ /ip firewall nat move numbers=$newNat destination=[:pick $first 0] }
-  /ip firewall nat remove $oldNat
-} on-error={
-  ${undoNew('/ip firewall nat', 'oldNat')}
-  :set errors ($errors . "nat,")
-}
+${PAY_SECTION}
 
 # ---- Final readback of what RADIUS service needs (CHR-012)
 :do {

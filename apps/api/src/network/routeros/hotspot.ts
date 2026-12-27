@@ -148,7 +148,7 @@ export function planHotspot(
               comment: mark,
             }),
           ]),
-      // Only the one-line setup makes this rule for the whole router.
+      // The setup makes this rule for the whole router; one set up before that has none.
       ...(hasPay
         ? []
         : [

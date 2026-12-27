@@ -89,10 +89,10 @@ describe('RouterOS v6 guided setup', () => {
     expect(step(g.body, 'hotspot').command).toContain('{"hsprof1"}');
     expect(step(g.body, 'dhcp').command).toContain('{"dhcp-static"}');
     const none = await admin.req('POST', `/api/v1/nas/${n.body.id}/setup/guided`, {});
-    expect(none.body.steps).toHaveLength(9);
+    expect(none.body.steps).toHaveLength(10);
   });
 
-  it('v6: nine steps from this tenant’s settings; login kept encrypted; read-only for the router; not configured yet', async () => {
+  it('v6: ten steps from this tenant’s settings; login kept encrypted; read-only for the router; not configured yet', async () => {
     const n = await admin.req('POST', '/api/v1/nas', {
       name: 'CCR-v6',
       ip: '127.0.0.21',
@@ -111,6 +111,7 @@ describe('RouterOS v6 guided setup', () => {
       'ppp-aaa',
       'coa-listener',
       'coa-firewall',
+      'pay-page',
       'api-group',
       'api-user',
       'api-service',

@@ -18,6 +18,7 @@ import {
   type PushConn,
   type PushParams,
 } from './push.js';
+import { PAY_SECTION } from './setup-script.js';
 
 // Synthetic values only (documentation ranges, fake passwords).
 const ENGINEER = 'noc-eng';
@@ -38,6 +39,9 @@ const params = (p: Partial<PushParams> = {}): PushParams => ({
   apiPassword: PANEL_PW,
   writePolicy: false,
   attemptId: 'a1b2c3d4',
+  appIp: '198.51.100.7',
+  payPort: 8089,
+  payDomains: ['pay.example.net'],
   ...p,
 });
 
@@ -70,6 +74,7 @@ describe('API push: the setup commands', () => {
       'ppp-aaa',
       'coa-listener',
       'coa-firewall',
+      'pay-page',
       'api-group',
       'api-user',
     ]);
@@ -147,6 +152,60 @@ describe('API push: the setup commands', () => {
       ['isp-radius: CoA from others', ''],
       ['operator: established', ''],
       ['operator: drop rest', ''],
+    ]);
+  });
+
+  it('expired → pay page: the setup script’s rule, above the operator’s, exactly once however often it runs', async () => {
+    const r = router();
+    const theirs = [
+      { chain: 'srcnat', action: 'masquerade', 'out-interface': 'ether1', comment: 'operator: nat' },
+      { chain: 'dstnat', action: 'dst-nat', protocol: 'tcp', 'dst-port': '80', comment: 'operator: web' },
+    ];
+    // A Hotspot's own rules stay on top; nothing can go above them.
+    r.add('/ip/firewall/nat', { chain: 'dstnat', action: 'jump', dynamic: 'true' });
+    for (const x of theirs) r.add('/ip/firewall/nat', x);
+    r.add('/ip/firewall/address-list', {
+      list: 'isp-pay-allow',
+      address: 'old.example.net',
+      comment: 'isp-radius',
+    });
+    r.add('/ip/firewall/address-list', { list: 'isp-pay-allow', address: '192.0.2.80', comment: 'operator' });
+    const nat = () => r.t('/ip/firewall/nat').map(({ '.id': _id, ...x }) => x);
+    // The rule as the one-line setup writes it.
+    const line = /nat add (chain=.*) comment="\$tag(.*?)"/.exec(PAY_SECTION)!;
+    const rule = (appIp: string) => ({
+      ...Object.fromEntries(
+        line[1]!
+          .replace('$appIp', appIp)
+          .replace('$payPort', '8089')
+          .split(' ')
+          .map((x) => x.split('=') as [string, string]),
+      ),
+      comment: `isp-radius${line[2]}`,
+    });
+    for (const [appIp, changed] of [
+      ['198.51.100.7', true],
+      ['198.51.100.7', false],
+      ['198.51.100.8', true],
+    ] as const) {
+      const out = await pushSetup(r.as(ENGINEER), params({ appIp }));
+      expect(out.steps.find((s) => s.key === 'pay-page')).toEqual({ key: 'pay-page', changed });
+      expect(nat()).toEqual([expect.objectContaining({ dynamic: 'true' }), rule(appIp), ...theirs]);
+      expect(r.t('/ip/firewall/address-list').map((x) => [x.address, x.comment])).toEqual([
+        ['192.0.2.80', 'operator'],
+        ['pay.example.net', 'isp-radius'],
+        [appIp, 'isp-radius'],
+      ]);
+    }
+    // Switched off, or below a rule the operator put above it: right again after the next setup.
+    r.t('/ip/firewall/nat')[1]!.disabled = 'true';
+    r.t('/ip/firewall/nat').splice(1, 0, ...r.t('/ip/firewall/nat').splice(3, 1));
+    await pushSetup(r.as(ENGINEER), params({ appIp: '198.51.100.8' }));
+    expect(nat()).toEqual([
+      expect.objectContaining({ dynamic: 'true' }),
+      rule('198.51.100.8'),
+      theirs[1],
+      theirs[0],
     ]);
   });
 

@@ -85,7 +85,7 @@ async function router({
     port: s.port,
   });
   expect(p.status, JSON.stringify(p.body)).toBe(201);
-  return { r, id };
+  return { r, id, port: s.port };
 }
 const create = (id: string, body: object = {}, c = admin) =>
   c.req('POST', `/api/v1/nas/${id}/hotspot`, { port: 'ether5', cidr: '10.50.0.0/24', ...body });
@@ -161,21 +161,11 @@ describe('a new Hotspot over api-ssl', () => {
           'radius-accounting': 'true',
         },
       ]);
-      const nat = r.t('/ip/firewall/nat');
-      expect(nat).toMatchObject([
+      expect(r.t('/ip/firewall/nat')).toMatchObject([
+        // One-click makes the pay-page rule for every customer; the Hotspot adds none.
+        { chain: 'dstnat', 'src-address-list': 'expired', comment: 'isp-radius: expired -> pay page' },
         { chain: 'srcnat', action: 'masquerade', 'src-address': '10.50.0.0/24' },
-        // One-click makes no pay-page rule: without this one an expired customer reaches nothing.
-        {
-          chain: 'dstnat',
-          action: 'dst-nat',
-          'src-address': '10.50.0.0/24',
-          'src-address-list': 'expired',
-          'dst-port': '80',
-          'to-addresses': '198.51.100.5',
-        },
       ]);
-      // The setup script replaces every NAT rule with its own tag: this one must survive it.
-      for (const x of nat) expect(x.comment).not.toContain('isp-radius');
       expect(r.t('/radius')[0]!.service).toBe('ppp,hotspot');
       // DNS is not opened: the Hotspot answers its own customers without it.
       expect(writes(r).some((w) => w[0]!.startsWith('/ip/dns'))).toBe(false);
@@ -207,6 +197,38 @@ describe('a new Hotspot over api-ssl', () => {
     },
   );
 
+  it('a router set up before one-click made the pay-page rule: the block gets its own, which a later setup leaves', async () => {
+    const { r, id, port } = await router();
+    r.t('/ip/firewall/nat').splice(0);
+    expect((await create(id)).body).toMatchObject({ done: true });
+    const own = structuredClone(r.t('/ip/firewall/nat'));
+    expect(own).toMatchObject([
+      { chain: 'srcnat', action: 'masquerade', 'src-address': '10.50.0.0/24' },
+      {
+        chain: 'dstnat',
+        action: 'dst-nat',
+        'src-address': '10.50.0.0/24',
+        'src-address-list': 'expired',
+        'dst-port': '80',
+        'to-addresses': '198.51.100.5',
+      },
+    ]);
+    // A setup replaces every NAT rule with its own tag.
+    for (const x of own) expect(x.comment).not.toContain('isp-radius');
+    for (let i = 0; i < 2; i++) {
+      const p = await admin.req('POST', `/api/v1/nas/${id}/setup/push`, {
+        username: ENGINEER,
+        password: ENGINEER_PW,
+        port,
+      });
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      expect(r.t('/ip/firewall/nat')).toEqual([
+        expect.objectContaining({ comment: 'isp-radius: expired -> pay page' }),
+        ...own,
+      ]);
+    }
+  });
+
   it('two at the same moment: one Hotspot', async () => {
     const { r, id } = await router();
     const both = await Promise.all([create(id), create(id)]);
@@ -220,12 +242,6 @@ describe('a new Hotspot over api-ssl', () => {
     const { r, id } = await router({
       prepare: (x) => {
         x.add('/ip/firewall/nat', { chain: 'srcnat', action: 'masquerade', 'out-interface': 'ether1' });
-        x.add('/ip/firewall/nat', {
-          chain: 'dstnat',
-          action: 'dst-nat',
-          'src-address-list': 'expired',
-          'to-addresses': '198.51.100.5',
-        });
       },
     });
     expect((await create(id)).body).toMatchObject({ done: true });
@@ -249,7 +265,7 @@ describe('a new Hotspot over api-ssl', () => {
     ['for every port', (r) => void nat(r, {}), true],
   ])('an existing NAT rule %s', async (_name, prepare, enough) => {
     const { r, id } = await router({ prepare });
-    const theirs = structuredClone(r.t('/ip/firewall/nat')[0]);
+    const theirs = structuredClone(r.t('/ip/firewall/nat').find((x) => x.chain === 'srcnat'));
     expect((await create(id)).body).toMatchObject({ done: true });
     const ours = r.t('/ip/firewall/nat').filter((x) => x.chain === 'srcnat' && x['src-address']);
     expect(ours).toHaveLength(enough ? 0 : 1);
@@ -263,6 +279,8 @@ describe('a new Hotspot over api-ssl', () => {
 
   it('a failure at any step, said or not answered: the router is as before, and a new try works', async () => {
     const { r, id } = await router();
+    // Set up before one-click made the pay-page rule: every step there is.
+    r.t('/ip/firewall/nat').splice(0);
     const before = config(r);
     const steps: string[] = [];
     for (const mode of ['refused', 'done but not answered'] as const)
@@ -407,6 +425,7 @@ describe('refused, with the reason and nothing written', () => {
 describe('a router the panel only reads', () => {
   it('gets commands to paste; once they are there, the same button finishes it', async () => {
     const { r, id } = await router({ encrypted: false });
+    r.t('/ip/firewall/nat').splice(0);
     const c = await create(id);
     expect(c.status, JSON.stringify(c.body)).toBe(201);
     expect(c.body).toMatchObject({ done: false });
