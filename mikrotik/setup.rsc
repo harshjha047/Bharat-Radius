@@ -475,11 +475,12 @@
 }
 
 # ---- Walled garden for expired users (RADIUS puts them in address list "expired"): missing entries are added,
-# stale isp-radius entries removed; nothing is removed before its replacement exists.
+# stale isp-radius entries removed; nothing is removed before its replacement exists. The server's address goes first:
+# a name that resolves to it brings it as a dynamic entry, and RouterOS then refuses ours.
 :do {
-  :local want ($payDomains, $appIp)
+  :local want ($appIp, $payDomains)
   :foreach d in=$want do={
-    :if ([:len [/ip firewall address-list find where list=isp-pay-allow address=$d dynamic=no]] = 0) do={
+    :if ([:len [/ip firewall address-list find where list=isp-pay-allow address=$d]] = 0) do={
       /ip firewall address-list add list=isp-pay-allow address=$d comment=$tag
     }
   }

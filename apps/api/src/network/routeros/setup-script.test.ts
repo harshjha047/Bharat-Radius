@@ -6,6 +6,7 @@ import {
   LEFTOVER_CLEANUP,
   MANUAL_DEFAULTS,
   oneLineCommand,
+  PAY_SECTION,
   renderRemoveScript,
   renderSetupScript,
   rosList,
@@ -567,6 +568,14 @@ describe('CHR-018: CoA only from the RADIUS server', () => {
 });
 
 describe('pay-page NAT rule', () => {
+  it('the server’s address goes into the list before the names, which may resolve to it', () => {
+    // RouterOS refuses an address that is already there through a name ("already have such entry").
+    expect(PAY_SECTION).toContain(':local want ($appIp, $payDomains)');
+    expect(PAY_SECTION).toContain(
+      ':if ([:len [/ip firewall address-list find where list=isp-pay-allow address=$d]] = 0) do={',
+    );
+  });
+
   it('is placed above the first rule that is not dynamic, by its ID, before the old one goes', () => {
     const s = renderSetupScript(MANUAL_DEFAULTS);
     const at = s.indexOf(':local oldNat');

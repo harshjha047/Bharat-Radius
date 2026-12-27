@@ -322,16 +322,17 @@ export async function pushSetup(conn: PushConn, p: PushParams): Promise<PushResu
 
   // 5. Expired customers: the setup script's PAY_SECTION. Missing entries first, stale ones of ours last.
   step = 'pay-page';
-  const want = [...p.payDomains, p.appIp];
-  const garden = (
-    await rows([
-      '/ip/firewall/address-list/print',
-      '?list=isp-pay-allow',
-      '=.proplist=.id,address,comment,dynamic',
-    ])
-  ).filter((r) => r.dynamic !== 'true');
+  // The server's address first: a name that resolves to it brings it as a dynamic entry, and RouterOS then refuses ours.
+  const want = [p.appIp, ...p.payDomains];
+  const garden = await rows([
+    '/ip/firewall/address-list/print',
+    '?list=isp-pay-allow',
+    '=.proplist=.id,address,comment,dynamic',
+  ]);
   const missingHosts = want.filter((x) => !garden.some((r) => r.address === x));
-  const stale = garden.filter((r) => ours(r.comment) && !want.includes(r.address ?? ''));
+  const stale = garden.filter(
+    (r) => r.dynamic !== 'true' && ours(r.comment) && !want.includes(r.address ?? ''),
+  );
   for (const x of missingHosts)
     await run(['/ip/firewall/address-list/add', '=list=isp-pay-allow', `=address=${x}`, `=comment=${MARK}`]);
   for (const r of stale) await run(['/ip/firewall/address-list/remove', `=.id=${r['.id']!}`]);

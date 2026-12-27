@@ -26,6 +26,8 @@ export class MemRouter {
   readonly logins: string[] = [];
   /** Tests: refuse a command with this trap text (null = run it). */
   trapOn: ((words: string[], user: string) => string | null) | null = null;
+  /** Names this router's DNS knows: an address-list entry by name brings its address as a dynamic entry. */
+  readonly dns: Record<string, string> = {};
   private next = 1;
 
   constructor(opts: { version?: string | undefined; identity?: string | undefined } = {}) {
@@ -182,6 +184,16 @@ export class MemRouter {
           if (menu === m && fields[k] && !['default', 'static-only'].includes(fields[k]))
             if (!this.t(of).some((r) => r.name === fields[k]))
               throw trap(`input does not match any value of ${k}`);
+        if (menu === '/ip/firewall/address-list') {
+          const { list = '', address = '' } = fields;
+          // Also when the address is there only through a name (lab, 6.49 and 7).
+          const there = (a: string) => rows.some((r) => r.list === list && r.address === a);
+          if (there(address)) throw trap('failure: already have such entry');
+          const ret = this.add(menu, fields);
+          const ip = this.dns[address];
+          if (ip && !there(ip)) this.add(menu, { list, address: ip, dynamic: 'true' });
+          return { re: [], done: { ret } };
+        }
         return { re: [], done: { ret: this.add(menu, fields) } };
       case 'set':
         Object.assign(SINGLE.has(menu) ? rows[0]! : byId(id), fields);

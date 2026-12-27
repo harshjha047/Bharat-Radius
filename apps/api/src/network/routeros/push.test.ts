@@ -191,11 +191,12 @@ describe('API push: the setup commands', () => {
       const out = await pushSetup(r.as(ENGINEER), params({ appIp }));
       expect(out.steps.find((s) => s.key === 'pay-page')).toEqual({ key: 'pay-page', changed });
       expect(nat()).toEqual([expect.objectContaining({ dynamic: 'true' }), rule(appIp), ...theirs]);
-      expect(r.t('/ip/firewall/address-list').map((x) => [x.address, x.comment])).toEqual([
-        ['192.0.2.80', 'operator'],
-        ['pay.example.net', 'isp-radius'],
-        [appIp, 'isp-radius'],
-      ]);
+      expect(
+        r
+          .t('/ip/firewall/address-list')
+          .map((x) => `${x.address} ${x.comment}`)
+          .sort(),
+      ).toEqual(['192.0.2.80 operator', `${appIp} isp-radius`, 'pay.example.net isp-radius']);
     }
     // Switched off, or below a rule the operator put above it: right again after the next setup.
     r.t('/ip/firewall/nat')[1]!.disabled = 'true';
@@ -207,6 +208,35 @@ describe('API push: the setup commands', () => {
       theirs[1],
       theirs[0],
     ]);
+  });
+
+  it('expired → pay page: the panel’s name may resolve to the server’s own address', async () => {
+    const list = (r: MemRouter) =>
+      r.t('/ip/firewall/address-list').map((x) => [x.address, x.dynamic === 'true']);
+    const r = router();
+    r.dns['pay.example.net'] = '198.51.100.7';
+    await pushSetup(r.as(ENGINEER), params());
+    expect(list(r)).toEqual([
+      ['198.51.100.7', false],
+      ['pay.example.net', false],
+    ]);
+    // A list that already has the address only through the name (an earlier setup stopped there).
+    const half = router();
+    half.dns['pay.example.net'] = '198.51.100.7';
+    await half
+      .as(ENGINEER)
+      .run([
+        '/ip/firewall/address-list/add',
+        '=list=isp-pay-allow',
+        '=address=pay.example.net',
+        '=comment=isp-radius',
+      ]);
+    await pushSetup(half.as(ENGINEER), params());
+    expect(list(half)).toEqual([
+      ['pay.example.net', false],
+      ['198.51.100.7', true],
+    ]);
+    expect(half.t('/ip/firewall/nat')).toHaveLength(1);
   });
 
   it('an operator’s own RADIUS entry for this server is left as it is', async () => {
