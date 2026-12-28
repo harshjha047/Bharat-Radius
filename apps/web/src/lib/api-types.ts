@@ -14628,7 +14628,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Next free addresses in a router’s fixed public pools (for Assign fixed IP) */
+    /** Free addresses in a router’s fixed public pools: not a customer’s, a router’s or in a live session */
     get: {
       parameters: {
         query?: {
@@ -14653,6 +14653,7 @@ export interface paths {
                 address: string;
                 pool: string;
               }[];
+              hasPool: boolean;
             };
           };
         };
@@ -26092,7 +26093,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Next free addresses in a router’s fixed public pools (for Assign fixed IP) (panel GET /nas/:id/fixed-ips/free) */
+    /** Free addresses in a router’s fixed public pools: not a customer’s, a router’s or in a live session (panel GET /nas/:id/fixed-ips/free) */
     get: {
       parameters: {
         query?: {
@@ -26117,6 +26118,7 @@ export interface paths {
                 address: string;
                 pool: string;
               }[];
+              hasPool: boolean;
             };
           };
         };

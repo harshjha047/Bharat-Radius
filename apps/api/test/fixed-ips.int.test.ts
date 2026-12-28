@@ -255,7 +255,7 @@ describe('assign and release', () => {
 });
 
 describe('hand-typed static IPs', () => {
-  it('refused inside a public or fixed pool; inside a private pool saved with a warning; checked only when changed', async () => {
+  it('refused inside a public pool; a free one of a fixed pool is saved; in a private pool with a warning; checked only when changed', async () => {
     const s = (await seedSubscriber(h, tenant, `fx-hand-${n++}`)).toHexString();
     // dyn-a is a private pool on router a: allowed, with a warning naming the pool and router.
     const inPriv = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '100.64.40.9' } });
@@ -265,8 +265,9 @@ describe('hand-typed static IPs', () => {
     ]);
     // fx-a is a fixed (public) pool; pub-a a public dynamic pool.
     const inFixed = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: '203.0.113.30' } });
-    expect(inFixed.status).toBe(400);
-    expect(inFixed.body.error.message).toContain('fixed pool fx-a');
+    expect(inFixed.status, JSON.stringify(inFixed.body)).toBe(200);
+    expect(inFixed.body.warnings).toBeUndefined();
+    expect(inFixed.body.network).toMatchObject({ staticIp: '203.0.113.30', fixedNasId: null });
     expect(
       (
         await admin.req('POST', `${N}/${id.a}/pools`, {
@@ -391,7 +392,7 @@ describe('moving onto a Public fixed plan', () => {
 });
 
 describe('the subscriber import', () => {
-  it('checks static IPs like the form: refused in a public or fixed pool, a warning in a private one', async () => {
+  it('checks static IPs like the form: refused in a public pool, a warning in a private one', async () => {
     const r = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
     const row = (k: number, static_ip: string) =>
       r({
@@ -416,13 +417,98 @@ describe('the subscriber import', () => {
       'x-file-name': 'list.xlsx',
     });
     expect(res.body.errors, JSON.stringify(res.body)).toEqual([
-      { row: 2, column: 'static_ip', message: expect.stringContaining('fixed pool fx-a') },
       { row: 3, column: 'static_ip', message: expect.stringContaining('public pool pub-a') },
     ]);
     expect(res.body.info).toEqual([
       { row: 4, message: expect.stringContaining('100.64.40.99 is inside private pool dyn-a') },
     ]);
-    expect(res.body.counts).toMatchObject({ read: 4, valid: 2 });
+    expect(res.body.counts).toMatchObject({ read: 4, valid: 3 });
+  });
+});
+
+describe('an address a router uses itself', () => {
+  const own = {
+    router: '192.0.2.11', // Router a's address
+    gateway: '198.51.100.241', // its LAN gateway
+    api: '198.51.100.242', // where the panel reaches its API
+    interface: '198.18.99.1', // read on the router, inside its pool own-a
+  };
+  beforeAll(async () => {
+    await h.db
+      .collection('nas_devices')
+      .updateOne({ _id: new ObjectId(id.a) }, { $set: { gatewayIp: own.gateway, 'api.host': own.api } });
+    const p = await admin.req('POST', `${N}/${id.a}/pools`, { name: 'own-a', cidr: '198.18.99.0/29' });
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    await h.db
+      .collection('ip_pools')
+      .updateOne({ _id: new ObjectId(p.body.id as string) }, { $set: { ownIps: [own.interface] } });
+  });
+  // Later tests read routers through the API login fields: leave router a without a half-made one.
+  afterAll(() =>
+    h.db.collection('nas_devices').updateOne({ _id: new ObjectId(id.a) }, { $unset: { api: '' } }),
+  );
+
+  it('is refused in the form, naming the router, with or without advanced addressing', async () => {
+    const s = (await seedSubscriber(h, tenant, `fx-own-${n++}`)).toHexString();
+    const flag = (on: boolean) =>
+      h.db.collection('tenants').updateOne({ _id: tenant }, { $set: { 'features.advancedAddressing': on } });
+    for (const on of [true, false]) {
+      await flag(on);
+      for (const ip of Object.values(own)) {
+        const r = await admin.req('PATCH', `${S}/${s}`, { network: { staticIp: ip } });
+        expect(r.status, ip).toBe(400);
+        expect(r.body.error.message).toBe(`Router Router a uses ${ip} itself`);
+        expect(r.body.error.details.issues[0].path).toBe('network.staticIp');
+      }
+    }
+    await flag(true);
+    const made = await admin.req('POST', S, {
+      username: 'fx-own-new',
+      name: 'Synthetic Own',
+      phone: '+919000000411',
+      address: { line1: '12 MG Road', city: 'Delhi', state: 'Delhi', pincode: '110001' },
+      network: { staticIp: own.router },
+    });
+    expect(made.status).toBe(400);
+    expect(await ipOf(s)).not.toHaveProperty('staticIp');
+  });
+
+  it('is refused in the import, on its row', async () => {
+    const r = (o: Record<string, string>) => COLUMNS.map((c) => o[c.key] ?? null);
+    const row = (k: number, static_ip: string) =>
+      r({
+        name: 'Import User',
+        address_line1: 'x',
+        city: 'Noida',
+        state: 'UP',
+        pincode: '201301',
+        phone: `900000032${k}`,
+        username: `fx-own-imp-${k}`,
+        static_ip,
+      });
+    const file = await writeXlsxFile([
+      COLUMNS.map((c) => c.key),
+      row(1, own.router),
+      row(2, own.interface),
+      row(3, '198.51.100.201'),
+    ] as SheetData).toBuffer();
+    const res = await admin.req('POST', '/api/v1/subscribers/import?dryRun=true', file, {
+      'content-type': XLSX_MIME,
+      'x-file-name': 'list.xlsx',
+    });
+    expect(res.body.errors, JSON.stringify(res.body)).toEqual([
+      { row: 2, column: 'static_ip', message: `Router Router a uses ${own.router} itself` },
+      { row: 3, column: 'static_ip', message: `Router Router a uses ${own.interface} itself` },
+    ]);
+  });
+
+  it('a reseller is not told the name of a router that is not theirs', async () => {
+    const mine = await customer(id.r1);
+    const isp = await rUser.req('PATCH', `${S}/${mine}`, { network: { staticIp: own.router } });
+    expect(isp.status).toBe(400);
+    expect(isp.body.error.message).toBe(`A router of your ISP uses ${own.router} itself`);
+    const theirs = await rUser.req('PATCH', `${S}/${mine}`, { network: { staticIp: '192.0.2.12' } });
+    expect(theirs.body.error.message).toBe('Router Router r uses 192.0.2.12 itself');
   });
 });
 

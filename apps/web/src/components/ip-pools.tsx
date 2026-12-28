@@ -30,7 +30,7 @@ const SYNC: Record<
 };
 
 /** A router's IP pools (H8 "Add IP Pool"): addresses worked out as you type, pushed to the MikroTik when allowed. */
-export function IpPools({ nasId }: { nasId: string }) {
+export function IpPools({ nasId, mikrotik }: { nasId: string; mikrotik: boolean }) {
   const can = useCan();
   const qc = useQueryClient();
   const key = ['nas', nasId, 'pools'];
@@ -38,6 +38,8 @@ export function IpPools({ nasId }: { nasId: string }) {
   const [editing, setEditing] = useState<Pool | 'new' | null>(null);
   const [removing, setRemoving] = useState<Pool | null>(null);
   const [script, setScript] = useState<string | null>(null);
+  /** The commands window was opened by a save. */
+  const [saved, setSaved] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: key });
   const sync = useMutation({
@@ -48,8 +50,14 @@ export function IpPools({ nasId }: { nasId: string }) {
       const bad = d.items.filter(
         (p) => p.status === 'active' && p.use !== 'fixed' && p.sync?.state !== 'synced',
       );
-      if (bad.length) toast.error(`Not on the router yet: ${bad.map((p) => p.name).join(', ')}`);
-      else toast.success('All active pools are on the router');
+      if (bad.length) {
+        // Commands not pasted yet is no failure.
+        const show = bad.some((p) => p.sync?.state === 'failed') ? toast.error : toast.warning;
+        show(`Not on the router yet: ${bad.map((p) => p.name).join(', ')}`);
+        return;
+      }
+      setScript(null);
+      toast.success('All active pools are on the router');
     },
   });
   const remove = useMutation({
@@ -112,7 +120,14 @@ export function IpPools({ nasId }: { nasId: string }) {
         </p>
         {write && d?.items.length ? (
           <>
-            <Button variant="outline" onClick={() => showScript.mutate()} disabled={showScript.isPending}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSaved(false);
+                showScript.mutate();
+              }}
+              disabled={showScript.isPending}
+            >
               Router commands
             </Button>
             <Button variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
@@ -265,9 +280,13 @@ export function IpPools({ nasId }: { nasId: string }) {
               onDone={(p) => {
                 setEditing(null);
                 refresh();
-                if (p.status === 'active' && p.sync && p.sync.state !== 'synced')
-                  toast.error(p.sync.message ?? 'Saved in the panel; not on the router yet');
-                else toast.success('Saved');
+                const state = p.status === 'active' ? p.sync?.state : undefined;
+                if (state === 'manual' && mikrotik) {
+                  setSaved(true);
+                  showScript.mutate();
+                } else if (state === 'failed')
+                  toast.error(p.sync?.message ?? 'Saved in the panel; not on the router yet');
+                else toast.success(state === 'manual' ? `Saved. ${p.sync?.message ?? ''}` : 'Saved');
               }}
               onCancel={() => setEditing(null)}
             />
@@ -279,13 +298,22 @@ export function IpPools({ nasId }: { nasId: string }) {
         <DialogContent
           wide
           title="Router commands"
-          description="Paste into the router terminal (New Terminal in Winbox), then press Check the router."
+          description={
+            saved
+              ? 'Saved. Paste this on the router, then press Check the router.'
+              : 'Paste into the router terminal (New Terminal in Winbox), then press Check the router.'
+          }
         >
           <div className="relative">
             <pre className="max-h-80 overflow-auto rounded-xl border bg-subtle p-3 text-xs">{script}</pre>
             <div className="absolute right-2 top-2">
               <CopyButton value={script ?? ''} label="Copy commands" />
             </div>
+          </div>
+          <div className={dialogActions}>
+            <Button onClick={() => sync.mutate()} disabled={sync.isPending}>
+              <RefreshCw /> Check the router
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

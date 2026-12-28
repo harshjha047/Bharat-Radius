@@ -290,7 +290,7 @@ export const subscriberView = z.object({
   notes: z.string().nullable(),
   syncStatus: z.enum(['synced', 'pending', 'error']),
   reseller: z.object({ id: z.string(), code: z.string(), name: z.string() }).nullable(),
-  /** Router of the latest session (last 45 days); list responses only, null when none. */
+  /** Router of the latest session (last 45 days), null when none; list and single reads only. */
   nas: z.object({ ip: z.string(), name: z.string().nullable(), online: z.boolean() }).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -705,11 +705,29 @@ export class SubscribersService {
     return { total, items: docs.map((d) => toView(d, refs)) };
   }
 
-  get = async (ctx: AuthContext, id: ObjectId) => this.view(ctx, await this.find(ctx, id));
+  async get(ctx: AuthContext, id: ObjectId) {
+    const s = await this.find(ctx, id);
+    const [view, nas] = await Promise.all([this.view(ctx, s), this.lastNas([s])]);
+    return { ...view, nas: [...nas.values()][0] ?? null };
+  }
 
   /** A static IP typed by hand (checked only when it is set or changed): 400 when refused, else the warning or null. */
-  private async staticIpCheck(tenantId: ObjectId, ip: string): Promise<string | null> {
-    const { refuse, warn } = (await staticIpCheck(this.mongo.db, tenantId))(ip);
+  private async staticIpCheck(
+    ctx: AuthContext,
+    tenantId: ObjectId,
+    ip: string,
+    who: { username?: string | undefined; planId?: ObjectId | undefined } = {},
+  ): Promise<string | null> {
+    const plan = who.planId
+      ? await this.mongo.db
+          .collection<PlanDoc>('plans')
+          .findOne({ _id: who.planId }, { projection: { addressType: 1 } })
+      : null;
+    const check = await staticIpCheck(this.mongo.db, this.sessions, ctx, tenantId, [ip]);
+    const { refuse, warn } = check(ip, {
+      username: who.username,
+      fixedPlan: plan?.addressType === 'public_fixed',
+    });
     if (refuse)
       throw new AppError(400, 'VALIDATION_FAILED', refuse, {
         issues: [{ in: 'body', path: 'network.staticIp', message: refuse }],
@@ -722,7 +740,9 @@ export class SubscribersService {
       throw new AppError(400, 'VALIDATION_FAILED', 'Subscribers belong to an ISP; sign in as its staff');
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
-    const warning = b.network?.staticIp ? await this.staticIpCheck(ctx.tenantId, b.network.staticIp) : null;
+    const warning = b.network?.staticIp
+      ? await this.staticIpCheck(ctx, ctx.tenantId, b.network.staticIp)
+      : null;
     // Public fixed plan: the next free address of the chosen router, taken in the same transaction as the insert.
     let fixedOn: NasDeviceDoc | null = null;
     const plan = b.planId
@@ -877,7 +897,7 @@ export class SubscribersService {
       );
     const warning =
       !fixed && ipChanged && b.network?.staticIp
-        ? await this.staticIpCheck(cur.tenantId, b.network.staticIp)
+        ? await this.staticIpCheck(ctx, cur.tenantId, b.network.staticIp, { username: cur.username, planId })
         : null;
     const planChanged = b.planId !== undefined && String(b.planId) !== String(cur.planId);
     const [prev, next] = planChanged

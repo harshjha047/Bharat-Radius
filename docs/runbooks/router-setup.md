@@ -306,12 +306,15 @@ Router page → **New Hotspot**: a port and a private address block (`POST /nas/
 removes only pools with its own comment (`isp-radius pool`).
 
 - **Live** means read back: a new pool is created over api-ssl (or by the pasted **Router commands**) and is given to
-  customers only after the panel has read it from the router with the same addresses. After pasting, press **Check the
-  router**. A renamed pool keeps its old name in RADIUS until the new one is read back. Pools saved before this check,
-  and pools of routers that are not MikroTik (the panel cannot read them), count as live.
+  customers only after the panel has read it from the router with the same addresses. Saving on a router the panel
+  cannot change opens those commands: paste them, then press **Check the router** there. A renamed pool keeps its old
+  name in RADIUS until the new one is read back. Pools saved before this check, and pools of routers that are not
+  MikroTik (the panel cannot read them), count as live.
 - The router's own addresses (interfaces and PPP profile local addresses) are left out of the ranges.
   Fixed pools learn them at **Check the router** and at every hourly check, so a pool saved while the router was
   offline does not give them to a customer after that.
+- A customer's static IP can never be an address a router of the ISP uses itself, as far as the panel knows: its RADIUS,
+  API and gateway address, and the ones read on the router inside its pools. The form and the Excel import refuse it.
 - Refused: a name or range already on the router, a block that covers customers' static IPs, a private block marked
   Public, and renaming or deleting a pool that an active plan names.
 - Also refused: deleting a pool, or changing its block, while a Hotspot or DHCP server on the router hands it out (the

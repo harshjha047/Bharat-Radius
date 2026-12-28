@@ -252,7 +252,7 @@ export class PaymentsService {
       purposeText = `${plan.name} recharge for ${s.username ?? s.customerNo}`;
       // Public fixed plan: refuse now if no address can come from the last router (the customer has not paid yet).
       const fixedNasId =
-        plan.addressType === 'public_fixed' && !s.network.fixedPoolId
+        plan.addressType === 'public_fixed' && !s.network.staticIp
           ? await this.fixedRouter.forSubscriber(ctx ?? null, s)
           : undefined;
       purpose = { type: 'recharge', planId: plan._id, ...(fixedNasId ? { fixedNasId } : {}) };

@@ -378,6 +378,26 @@ export class SessionsService {
     return new Map(r.rows.map((x) => [x.cidr, x.n]));
   }
 
+  /**
+   * Addresses inside these blocks that an open session holds, with its username. Refuses when RADIUS cannot be read:
+   * an address nobody could check is not free.
+   */
+  async liveAddresses(tenantId: ObjectId, blocks: string[]): Promise<{ ip: string; username: string }[]> {
+    if (!this.pool || !blocks.length) return [];
+    try {
+      const t = await this.pgTenant(tenantId);
+      if (!t) return [];
+      const r = await this.pool.query<{ ip: string; username: string }>(
+        `SELECT host(framedipaddress) AS ip, username FROM radacct
+          WHERE tenant_id = $1 AND acctstoptime IS NULL AND framedipaddress <<= ANY($2::inet[])`,
+        [t.id, blocks],
+      );
+      return r.rows;
+    } catch {
+      throw new AppError(503, 'INTERNAL', 'Could not check which addresses are in use now. Try again.');
+    }
+  }
+
   async pgTenant(tenantId: ObjectId): Promise<{ id: number; interim: number } | null> {
     const key = tenantId.toHexString();
     const hit = this.tenantCache.get(key);

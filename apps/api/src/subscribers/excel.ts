@@ -29,6 +29,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, phone } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { staticIpCheck } from './static-ip-check.js';
 import { createBody, newPassword, toNewSubscriber } from './subscribers.js';
 
@@ -274,6 +275,7 @@ export class SubscriberExcel {
   constructor(
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(FieldCrypto) private readonly crypto: FieldCrypto,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
   ) {}
 
   /**
@@ -629,7 +631,13 @@ export class SubscriberExcel {
     }
 
     // The same static IP check as the form.
-    const ipCheck = await staticIpCheck(this.mongo.db, tenantId);
+    const ipCheck = await staticIpCheck(
+      this.mongo.db,
+      this.sessions,
+      ctx,
+      tenantId,
+      valid.flatMap((r) => r.input.network?.staticIp ?? []),
+    );
     for (const { row, input } of valid) {
       const { refuse, warn } = input.network?.staticIp ? ipCheck(input.network.staticIp) : {};
       if (refuse) issues.push({ row, column: 'static_ip', message: refuse });

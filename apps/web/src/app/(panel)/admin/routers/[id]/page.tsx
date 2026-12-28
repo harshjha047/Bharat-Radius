@@ -768,7 +768,7 @@ export default function RouterPage() {
             <RouterTroubleshooting router={n} />
           </TabsContent>
           <TabsContent value="pools">
-            <IpPools nasId={id} />
+            <IpPools nasId={id} mikrotik={n.vendor === 'mikrotik'} />
           </TabsContent>
           <TabsContent value="history">
             <RouterHistory id={id} />

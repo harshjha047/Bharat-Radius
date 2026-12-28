@@ -45,7 +45,7 @@ const mongo = {
   },
 } as any;
 const ctx = { tenantId: T, userId: new ObjectId(), scope: { kind: 'tenant', tenantId: T } } as any;
-const excel = new SubscriberExcel(mongo, new FieldCrypto(randomBytes(32).toString('base64')));
+const excel = new SubscriberExcel(mongo, new FieldCrypto(randomBytes(32).toString('base64')), {} as any);
 
 /** Each row gets its own synthetic phone unless one is given (a phone may be on several rows). */
 let seq = 0;
