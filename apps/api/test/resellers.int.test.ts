@@ -753,7 +753,7 @@ describe('level-1-only permissions', () => {
   const perms = async (c: Client, as?: string) =>
     (await c.req('GET', '/api/v1/auth/me', undefined, as ? { 'x-view-as': as } : undefined)).body
       .permissions as string[];
-  const SENSITIVE = ['subscribers.delete', 'subscribers.export', 'wallets.refund', 'tickets.assign'];
+  const SENSITIVE = ['subscribers.delete', 'subscribers.export', 'tickets.assign', 'plans.write'];
 
   it('are off for a level-1 reseller until ISP staff tick them; View Password is open to all', async () => {
     const plain = await admin.req('POST', R, {

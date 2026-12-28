@@ -813,7 +813,6 @@ export function RechargesTable({
   query: Record<string, string>;
   showSubscriber?: boolean;
 }) {
-  const can = useCan();
   const qc = useQueryClient();
   const [refunding, setRefunding] = useState<Recharge | null>(null);
   const [reason, setReason] = useState('');
@@ -950,7 +949,7 @@ export function RechargesTable({
                     </a>
                   </Button>
                 ) : null}
-                {can('wallets.refund') && r.status === 'SUCCESS' ? (
+                {r.canRefund ? (
                   <Button variant="ghost" size="sm" onClick={() => setRefunding(r)}>
                     Refund
                   </Button>

@@ -10,6 +10,7 @@ import {
   performRecharge,
   recharges,
   rechargePeriod,
+  branchRefundProblem,
   reverseRecharge,
   endOfIstDay,
   istDate,
@@ -21,6 +22,7 @@ import {
   type PaymentDoc,
   type PlanDoc,
   type RechargeDoc,
+  type ResellerDoc,
   type SubscriberDoc,
   isPlanAssigned,
   isUnlimited,
@@ -39,7 +41,7 @@ import { FixedIpRouter } from '../subscribers/fixed-ip-router.js';
 import { Outbox } from '../sync/outbox.js';
 import {
   assertBranchOpen,
-  assertStaffOrLevel1,
+  belowLevel1,
   idempotencyKey,
   istDayRange,
   requireTenant,
@@ -128,6 +130,8 @@ export const rechargeView = z.object({
     })
     .nullable(),
   reversal: z.object({ reason: z.string(), at: z.string(), creditNoteId: z.string().nullable() }).nullable(),
+  /** The caller can refund it now. */
+  canRefund: z.boolean(),
   replayed: z.boolean().optional(),
   createdAt: z.string(),
 });
@@ -179,15 +183,18 @@ export class RechargesService {
     const [subs, plans, sellers, users] = await Promise.all([
       this.db
         .collection<SubscriberDoc>('subscribers')
-        .find({ _id: { $in: ids('subscriberId') } }, { projection: { name: 1, username: 1, customerNo: 1 } })
+        .find(
+          { _id: { $in: ids('subscriberId') } },
+          { projection: { name: 1, username: 1, customerNo: 1, expiresAt: 1 } },
+        )
         .toArray(),
       this.db
         .collection<PlanDoc>('plans')
         .find({ _id: { $in: ids('planId') } }, { projection: { name: 1 } })
         .toArray(),
       this.db
-        .collection<{ _id: ObjectId; code: string; name: string }>('resellers')
-        .find({ _id: { $in: ids('siteResellerId') } }, { projection: { code: 1, name: 1 } })
+        .collection<ResellerDoc>('resellers')
+        .find({ _id: { $in: ids('siteResellerId') } }, { projection: { code: 1, name: 1, ancestors: 1 } })
         .toArray(),
       actorIds.length
         ? this.db
@@ -201,6 +208,7 @@ export class RechargesService {
     const P = m(plans);
     const R = m(sellers);
     const U = m(users);
+    const self = belowLevel1(ctx);
     return docs.map((d) => {
       const s = S.get(d.subscriberId.toHexString());
       const p = P.get(d.planId.toHexString());
@@ -259,6 +267,10 @@ export class RechargesService {
               creditNoteId: d.reversal.creditNoteId?.toHexString() ?? null,
             }
           : null,
+        canRefund:
+          d.status === 'SUCCESS' &&
+          ctx.permissions.has('wallets.refund') &&
+          !(self && branchRefundProblem(d, self, r, s?.expiresAt)),
         createdAt: d.createdAt.toISOString(),
       };
     });
@@ -469,13 +481,18 @@ export class RechargesService {
   }
 
   async refund(ctx: AuthContext, id: ObjectId, reason: string) {
-    assertStaffOrLevel1(ctx, 'refund recharges');
     const tenantId = requireTenant(ctx);
     const d = await this.scoped(ctx).collection<RechargeDoc>('recharges').findOne({ _id: id });
     if (!d) throw notFound('Recharge');
     const tenant = (await this.db.collection<BillingTenant>('tenants').findOne({ _id: tenantId }))!;
     const u = await this.outbox.tx((session) =>
-      reverseRecharge(this.db, session, { tenant, recharge: d, reason, actor: ctx.userId.toHexString() }),
+      reverseRecharge(this.db, session, {
+        tenant,
+        recharge: d,
+        reason,
+        actor: ctx.userId.toHexString(),
+        belowLevel1: belowLevel1(ctx),
+      }),
     );
     noteChange({ before: d, after: u, entityId: id });
     return (await this.views(ctx, [u]))[0]!;
@@ -541,7 +558,7 @@ export class RechargesController {
   @HttpCode(200)
   @Endpoint({
     summary:
-      'Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers)',
+      'Reverse a recharge: REFUND entry, credit note, expiry rolled back. Resellers below level 1: within 24 hours, while it still sets the expiry, paid by a wallet in their branch',
     tags: ['recharges'],
     audit: 'recharge.refund',
     permission: 'wallets.refund',

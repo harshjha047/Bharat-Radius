@@ -5629,9 +5629,9 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'wallets.refund'
               | 'subscribers.delete'
               | 'subscribers.export'
-              | 'wallets.refund'
               | 'tickets.assign'
               | 'plans.write'
             )[];
@@ -5926,9 +5926,9 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'wallets.refund'
               | 'subscribers.delete'
               | 'subscribers.export'
-              | 'wallets.refund'
               | 'tickets.assign'
               | 'plans.write'
             )[];
@@ -10755,9 +10755,9 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'wallets.refund'
               | 'subscribers.delete'
               | 'subscribers.export'
-              | 'wallets.refund'
               | 'tickets.assign'
               | 'plans.write'
             )[];
@@ -11052,9 +11052,9 @@ export interface paths {
               | 'tickets.write'
               | 'users.read'
               | 'users.write'
+              | 'wallets.refund'
               | 'subscribers.delete'
               | 'subscribers.export'
-              | 'wallets.refund'
               | 'tickets.assign'
               | 'plans.write'
             )[];
@@ -13041,6 +13041,7 @@ export interface paths {
                   at: string;
                   creditNoteId: string | null;
                 } | null;
+                canRefund: boolean;
                 replayed?: boolean;
                 createdAt: string;
               }[];
@@ -13152,6 +13153,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -13259,6 +13261,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -13299,7 +13302,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers) */
+    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back. Resellers below level 1: within 24 hours, while it still sets the expiry, paid by a wallet in their branch */
     post: {
       parameters: {
         query?: never;
@@ -13376,6 +13379,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -21288,6 +21292,7 @@ export interface paths {
                   at: string;
                   creditNoteId: string | null;
                 } | null;
+                canRefund: boolean;
                 replayed?: boolean;
                 createdAt: string;
               }[];
@@ -21399,6 +21404,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -21580,6 +21586,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -21801,7 +21808,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers) (panel POST /recharges/:id/refund) */
+    /** Reverse a recharge: REFUND entry, credit note, expiry rolled back. Resellers below level 1: within 24 hours, while it still sets the expiry, paid by a wallet in their branch (panel POST /recharges/:id/refund) */
     post: {
       parameters: {
         query?: never;
@@ -21878,6 +21885,7 @@ export interface paths {
                 at: string;
                 creditNoteId: string | null;
               } | null;
+              canRefund: boolean;
               replayed?: boolean;
               createdAt: string;
             };
@@ -31875,6 +31883,7 @@ export interface paths {
                   at: string;
                   creditNoteId: string | null;
                 } | null;
+                canRefund: boolean;
                 replayed?: boolean;
                 createdAt: string;
               }[];

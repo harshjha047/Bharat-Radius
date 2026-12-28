@@ -71,12 +71,13 @@ export interface BuiltInRole {
 export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
   'subscribers.delete',
   'subscribers.export',
-  'wallets.refund',
   'tickets.assign',
   'plans.write',
 ];
 const L1_ONLY: ReadonlySet<string> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1OnlyPermission = (p: string): boolean => L1_ONLY.has(p);
+/** Never inherited: a reseller has one only when it is ticked for that reseller itself. */
+const OWN_TICK: ReadonlySet<string> = new Set([...L1_ONLY_PERMISSIONS, 'wallets.refund']);
 
 /** Permissions a reseller-scoped role may ever hold; the API refuses anything else on reseller roles. */
 export const RESELLER_PERMISSIONS: readonly Permission[] = [
@@ -102,6 +103,7 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'tickets.write',
   'users.read',
   'users.write',
+  'wallets.refund',
   ...L1_ONLY_PERMISSIONS,
 ];
 
@@ -175,7 +177,8 @@ export const BUILT_IN_ROLES: readonly BuiltInRole[] = [
 /**
  * What a reseller may actually use. `chain` is every reseller from the top (level 1) down to it, so its length is the
  * reseller's level. Each level can only narrow what is above it; an absent list means "everything the level above
- * has". Level-1-only permissions count only when ticked on a level-1 reseller, and never below level 1.
+ * has". Level-1-only permissions count only when ticked on a level-1 reseller, and never below level 1; refunds only
+ * when ticked at every level down to it.
  */
 export function effectiveResellerPermissions(
   chain: readonly { permissions?: readonly string[] | undefined }[],
@@ -184,10 +187,9 @@ export function effectiveResellerPermissions(
   chain.forEach((r, i) => {
     const given = r.permissions ? new Set(r.permissions) : null;
     keep = new Set(
-      [...keep].filter((p) => (L1_ONLY.has(p) ? i === 0 && !!given?.has(p) : !given || given.has(p))),
+      [...keep].filter((p) => (i === 0 || !L1_ONLY.has(p)) && (given ? given.has(p) : !OWN_TICK.has(p))),
     );
   });
-  if (chain.length > 1) keep = new Set([...keep].filter((p) => !L1_ONLY.has(p)));
   return RESELLER_PERMISSIONS.filter((p) => keep.has(p));
 }
 

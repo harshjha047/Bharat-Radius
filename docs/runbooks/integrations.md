@@ -122,7 +122,8 @@ audit entries and response shapes as the panel. Headers on every call:
 
 With `X-Reseller-Id` the call gets exactly what the panel's "open reseller panel" (view-as) gives: the reseller
 permissions its chain allows it (level-1-only rights such as delete and export only for a level-1 reseller that has
-them ticked), scoped to its branch: its customers and those of resellers below it, never a sibling's or anything
+them ticked; `wallets.refund` needs a tick at every level and has the panel's limits below level 1, see
+[billing](billing.md)), scoped to its branch: its customers and those of resellers below it, never a sibling's or anything
 above it. **Trust is the header** (owner decision D1): whoever holds the key can name any reseller of the ISP; the key
 is the boundary, so keep it on the app server, rotate it if exposed.
 

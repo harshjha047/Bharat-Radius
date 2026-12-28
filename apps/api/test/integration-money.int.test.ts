@@ -26,7 +26,7 @@ import {
   type Harness,
 } from './harness.js';
 
-// PR 156 Phase C: money routes (idempotency, concurrency, level-1-only refund), customer billing and payment link,
+// PR 156 Phase C: money routes (idempotency, concurrency, refund by level), customer billing and payment link,
 // the reseller KYC file exception, and panel parity (mirrored panel handlers).
 let h: Harness;
 let gw: Server;
@@ -138,7 +138,7 @@ beforeAll(async () => {
   id.r1b = await reseller('Level three', id.r1a);
   id.r2 = await reseller('Sibling one');
   await selectPlans(h.db, [id.r1, id.r1a, id.r1b, id.r2]);
-  // Level-1-only rights (refund) count only when ticked on the level-1 reseller.
+  // Refund counts only when ticked, at each level.
   await h.db
     .collection('resellers')
     .updateOne({ _id: new ObjectId(id.r1) }, { $set: { permissions: [...RESELLER_PERMISSIONS] } });
@@ -284,7 +284,7 @@ describe('idempotency (money POSTs)', () => {
 });
 
 describe('money routes', () => {
-  it('recharge from the branch wallet; refund is level-1 only', async () => {
+  it('recharge from the branch wallet; refund needs the reseller’s own tick', async () => {
     const before = (await wallet(id.r1a)).balancePaise;
     const r = await call(
       resellerKey.key,
@@ -320,6 +320,49 @@ describe('money routes', () => {
       .collection<AuditLogDoc>('audit_logs')
       .findOne({ 'actor.id': `${resellerKey.id}:agent-9`, action: { $regex: '^recharge\\.' } });
     expect(a?.actor.name).toContain('(as ');
+  });
+
+  it('refund below level 1: ticked, within 24 hours; the list says which', async () => {
+    const r1a = { _id: new ObjectId(id.r1a) };
+    await h.db.collection('resellers').updateOne(r1a, { $set: { permissions: [...RESELLER_PERMISSIONS] } });
+    const make = async () => {
+      const r = await call(
+        resellerKey.key,
+        'POST',
+        `${base}/recharges`,
+        { ...H(id.r1a), ...K() },
+        { subscriberId: id.c1 },
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body.id as string;
+    };
+    const refund = (rc: string, as: string) =>
+      call(
+        resellerKey.key,
+        'POST',
+        `${base}/recharges/${rc}/refund`,
+        { ...H(as), ...K() },
+        { reason: 'Wrong plan picked' },
+      );
+    const shown = async (rc: string, as: string) =>
+      (await call(resellerKey.key, 'GET', `${base}/recharges/${rc}`, H(as))).body.canRefund;
+    const before = (await wallet(id.r1a)).balancePaise;
+    const fresh = await make();
+    expect(await shown(fresh, id.r1a)).toBe(true);
+    expect((await refund(fresh, id.r1a)).status).toBe(200);
+    expect((await wallet(id.r1a)).balancePaise).toBe(before);
+    const old = await make();
+    await h.db
+      .collection('recharges')
+      .updateOne(
+        { _id: new ObjectId(old) },
+        { $set: { rechargeDate: new Date(Date.now() - 25 * 3_600_000) } },
+      );
+    expect(await shown(old, id.r1a)).toBe(false);
+    expect((await refund(old, id.r1a)).status).toBe(409);
+    expect(await shown(old, id.r1)).toBe(true);
+    expect((await refund(old, id.r1)).status).toBe(200);
+    await h.db.collection('resellers').updateOne(r1a, { $unset: { permissions: '' } });
   });
 
   it('top-up request: asked by the child, approved by the parent', async () => {
