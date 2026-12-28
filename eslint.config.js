@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/.next/**',
       'apps/web/src/lib/api-types.ts',
       'apps/web/next-env.d.ts',
+      'apps/web/public/tr069-demo/**',
       'deploy/**',
       'radius/**',
       'mikrotik/**',

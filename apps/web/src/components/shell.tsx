@@ -4,7 +4,6 @@ import {
   Activity,
   ArrowLeft,
   ArrowUpDown,
-  ArrowUpRight,
   BarChart3,
   Building2,
   ChevronsUpDown,
@@ -54,8 +53,6 @@ interface NavItem {
   any?: Permission[];
   /** Shown greyed out with a "Coming soon" tag; not a link yet. */
   soon?: true;
-  /** Opens another site in a new tab. */
-  external?: true;
   /** Only for reseller sign-ins (their own pages). */
   resellerOnly?: true;
 }
@@ -117,13 +114,7 @@ const STAFF_NAV: NavGroup[] = [
     items: [
       { href: '/admin/routers', label: 'Routers', icon: Router, any: ['nas.read'] },
       { href: '/admin/radius-log', label: 'RADIUS log', icon: Activity, any: ['sessions.read'] },
-      {
-        href: 'https://tr069-api.thediv.in/',
-        label: 'TR-069',
-        icon: MonitorCog,
-        any: ['nas.read'],
-        external: true,
-      },
+      { href: '/admin/tr069', label: 'TR-069', icon: MonitorCog, any: ['nas.read'] },
     ],
   },
   {
@@ -352,15 +343,6 @@ function NavLinks({
                     </span>
                   </span>
                 );
-              if (i.external)
-                return (
-                  <a key={i.href} href={i.href} target="_blank" rel="noopener noreferrer" className={ITEM}>
-                    <i.icon className="size-4 shrink-0" strokeWidth={1.8} aria-hidden />
-                    <span className="flex-1 truncate">{i.label}</span>
-                    <ArrowUpRight className="size-3.5 shrink-0 text-[#8B8792]" aria-hidden />
-                    <span className="sr-only">(opens in a new tab)</span>
-                  </a>
-                );
               const active = isActive(i.href, path);
               return (
                 <Link
@@ -543,6 +525,9 @@ export function Shell({ children }: { children: ReactNode }) {
     else if (wrongArea) router.replace(isSuper ? '/super/tenants' : '/admin');
   }, [status, enrol, wrongArea, isSuper, router, path]);
 
+  // This page is one frame with its own scrollbar, so it gets exactly the window's height, banners included.
+  const fill = path === '/admin/tr069';
+
   if (me.isError && status !== 401) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center text-sm">
@@ -567,7 +552,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="sticky top-0 hidden h-dvh border-r border-[#ECEAEF] lg:block">
         <Sidebar me={me.data} />
       </aside>
-      <div className="flex min-w-0 flex-col">
+      <div className={cn('flex min-w-0 flex-col', fill && 'h-dvh')}>
         <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card px-2 lg:hidden">
           <D.Root open={open} onOpenChange={setOpen}>
             <D.Trigger asChild>
@@ -621,7 +606,13 @@ export function Shell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         ) : null}
-        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-8 sm:py-6">
+        <main
+          id="main"
+          className={cn(
+            'mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 sm:px-8 sm:py-6',
+            fill && 'flex min-h-0 flex-col',
+          )}
+        >
           {me.data?.user.hasTempPassword && !me.data.viewAs && path !== '/account' ? (
             <p
               role="status"

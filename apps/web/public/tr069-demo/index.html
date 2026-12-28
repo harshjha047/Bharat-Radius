@@ -1,0 +1,1241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Device prototype</title>
+<script src="./vendor/react.js"></script>
+<script src="./vendor/react-dom.js"></script>
+<script src="./support.js"></script>
+<script src="./assets/f7cebae655b8be87d7786615ceb74fb7.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wght@400..800&amp;display=swap">
+<style>
+body{margin:0;background:#f5f3f5}
+a{color:#2b1b30}a:hover{color:#5a3b63}
+button,input{font:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #e8590c;outline-offset:2px}
+.btn:hover{background:#efeaf0 !important}
+.btn-dark:hover{background:#46304d !important}
+.btn-red:hover{background:#a31818 !important}
+.shell{display:flex;min-height:100vh}
+.tabs{position:relative;display:flex;gap:28px;overflow-x:auto;border-bottom:1px solid #dfd8e1}
+.tabs button{flex:none;min-height:48px;padding:0;border:0;border-bottom:3px solid transparent;background:none;color:#655969;font-size:15px;font-weight:550;white-space:nowrap}
+.tabs a{flex:none;box-sizing:border-box;display:flex;align-items:center;min-height:48px;border-bottom:3px solid transparent;color:#655969;font-size:15px;font-weight:550;white-space:nowrap;text-decoration:none}
+.tabs button:hover,.tabs a:hover{color:#2b1b30}
+.tabs button{transition:color .25s ease-out,font-weight .35s ease-out}
+.tabs button::after{content:attr(data-label);display:block;height:0;overflow:hidden;visibility:hidden;font-weight:700}
+.tabs .drop{position:absolute;left:0;bottom:0;width:0;height:3px;border-radius:3px;background:#2b1b30;pointer-events:none}
+.tabs.live button.on{border-bottom-color:transparent}
+.stage{position:relative}
+.btn,.btn-dark,.btn-red{transition:background-color .18s ease-out}
+.pill{position:absolute;left:0;top:0;width:0;height:0;border-radius:9px;background:#2b1b30;pointer-events:none}
+.picks .pill{border-radius:12px}
+.flow{position:relative}
+.flow>button{position:relative;z-index:1;transition:color .2s ease-out}
+.flow .q{transition:color .2s ease-out}
+.flow>button[aria-pressed="true"],.flow>button[aria-pressed="true"]:hover{background:none;color:#fff}
+.tabs,.seg{scrollbar-width:none;overscroll-behavior-x:contain}
+.scroll{overscroll-behavior-x:contain}
+.cross{transition:left .12s ease-out}
+.tip{transition:left .16s ease-out,transform .28s ease-out}
+.menu{transform-origin:100% 0}
+@media (prefers-reduced-motion:reduce){.tabs button,.flow>button,.flow .q,.cross,.tip{transition:none}}
+.tabs button.on{color:#2b1b30;border-bottom-color:#2b1b30;font-weight:700}
+.path{display:flex;margin:0;padding:0;list-style:none}
+.hop{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:14px}
+.hop:last-child{flex:0 0 168px}
+.rail{display:flex;align-items:center}
+.line{flex:1;height:4px;background:#15803d}
+.main{flex:1 1 0;min-width:0;box-sizing:border-box;padding:24px 36px 40px}
+.seg button:hover{color:#2b1b30}
+.seg button[aria-pressed="true"]{background:#2b1b30;color:#fff}
+.hourly{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.hourly th,.hourly td{padding:10px 12px;border-bottom:1px solid #eee9ef;text-align:right}
+.hourly th:first-child,.hourly td:first-child{padding-left:0;text-align:left}
+.hourly thead th{position:sticky;top:0;background:#fff;color:#655969;font-size:14px;font-weight:600}
+.seg{box-sizing:border-box;display:flex;gap:2px;padding:4px;border:1px solid #dfd8e1;border-radius:13px;background:#fff}
+.seg button{flex:none;min-height:44px;min-width:56px;padding:0 14px;border:0;border-radius:9px;background:none;color:#655969;font-weight:600;white-space:nowrap}
+.grid{width:100%;border-collapse:separate;border-spacing:0}
+.grid th,.grid td{padding:13px 16px 13px 0;border-bottom:1px solid #eee9ef;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+.grid th:last-child,.grid td:last-child{padding-right:0}
+.grid thead th{padding-top:4px;color:#655969;font-size:14px;font-weight:600}
+.grid tbody th{font-weight:650}
+.grid tbody tr:last-child th,.grid tbody tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}
+.code{font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace;font-size:13px;color:#4f4353}
+textarea{font:inherit}
+textarea:focus-visible{outline:3px solid #e8590c;outline-offset:2px}
+.tool{padding:14px 16px;border:0;border-radius:12px;background:none;color:#2b1b30;text-align:left}
+.tool .q{color:#655969}
+.tool:hover{background:#efeaf0}
+.tool[aria-pressed="true"]{background:#2b1b30;color:#fff}
+.tool[aria-pressed="true"] .q{color:#d6cbd9}
+.hist{display:flex;align-items:flex-start;gap:20px}
+.note{flex:0 0 340px}
+@media (max-width:860px){.hist{flex-direction:column-reverse;align-items:stretch}.note{flex:none}}
+.ev{display:grid;grid-template-columns:148px 10px minmax(0,1fr);gap:0 16px;padding:12px 0;border-bottom:1px solid #eee9ef}
+.ev:last-child{border-bottom:0}
+@media (max-width:600px){.ev{grid-template-columns:10px minmax(0,1fr)}.ev>span:first-child{grid-column:2;grid-row:2}.ev>span:nth-child(2){grid-row:1}}
+@media (max-width:860px){
+.shell{flex-direction:column}
+.main{padding:20px 16px 32px}
+.path{flex-direction:column}
+.hop,.hop:last-child{flex:none;flex-direction:row;gap:16px}
+.rail{flex-direction:column}
+.line{width:4px;height:auto;min-height:24px}
+.hoptext{padding-bottom:20px}
+.grid{min-width:600px}
+.seg{overflow-x:auto}
+.tick:nth-child(even){visibility:hidden}
+.tseg{width:100%}.tseg button{flex:1;min-width:0;padding:0 6px}
+}
+</style>
+</helmet>
+<div class="shell" ref="{{shell}}" style="position: relative; height: 100vh; overflow-x: hidden; overflow-y: auto; background: #f5f3f5; color: #2b1b30; font-family: 'Mona Sans', 'Segoe UI', system-ui, sans-serif; font-size: 15px; line-height: 1.45">
+
+<main class="main">
+<div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px">
+<nav aria-label="Breadcrumb" style="display: flex; align-items: center; gap: 8px; font-size: 14px; color: #655969"><a href="#devices" style="color: #655969">Devices</a><span aria-hidden="true">/</span><span>{{crumb}}</span></nav>
+<button class="btn" type="button" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px 0 6px; border: 0; border-radius: 22px; background: transparent; color: #2b1b30; font-weight: 600"><span aria-hidden="true" style="display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #2b1b30; color: #ffffff; font-size: 13px; font-weight: 700">A</span><span>Admin</span></button>
+</div>
+
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 8px; min-width: 0">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+<h1 style="margin: 0; font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em">METC12345678</h1>
+<span style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 16px; background: #dff2e6; color: #0c6232; font-size: 14px; font-weight: 700"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #15803d"></span>Online</span>
+<span role="status" style="font-size: 14px; color: #655969">{{seen}}</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; color: #655969"><span>Metro Electronics ME3022</span><span>PPPoE user <strong style="color: #2b1b30; font-weight: 650">customer01</strong></span><span>WAN IP <strong style="color: #2b1b30; font-weight: 650">192.0.2.10</strong></span></div>
+</div>
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 10px">
+<button class="btn-dark" type="button" onClick="{{refresh}}" style="display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: #2b1b30; color: #ffffff; font-weight: 650"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.500-6.300L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.500 6.300L3 16M3 21v-5h5"></path></svg><span>Refresh live</span></button>
+<button class="btn" type="button" onClick="{{askReboot}}" style="min-height: 46px; padding: 0 18px; border: 1px solid #cfc5d2; border-radius: 12px; background: #ffffff; color: #2b1b30; font-weight: 650">Reboot</button>
+<button class="btn" type="button" aria-label="More actions" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}" style="display: grid; place-items: center; width: 46px; min-height: 46px; padding: 0; border: 1px solid #cfc5d2; border-radius: 12px; background: #ffffff; color: #2b1b30"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg></button>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<div class="menu" data-enter="menu" style="position: absolute; z-index: 5; top: 54px; right: 0; width: 210px; padding: 6px; border: 1px solid #dfd8e1; border-radius: 12px; background: #ffffff; box-shadow: 0 12px 32px rgba(43, 27, 48, 0.16)"><button class="btn" type="button" onClick="{{askReset}}" style="width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #ffffff; color: #b01c1c; font-weight: 600; text-align: left">Factory reset</button><button class="btn" type="button" onClick="{{askRemove}}" style="width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: #ffffff; color: #b01c1c; font-weight: 600; text-align: left">Remove device</button></div>
+</sc-if>
+</div>
+</header>
+
+<div class="{{tabsCls}}" ref="{{tabBar}}" aria-label="Device sections">
+<button type="button" data-label="Overview" class="{{clsMain}}" aria-current="{{curMain}}" onClick="{{goMain}}">Overview</button>
+<button type="button" data-label="Trends &amp; events" class="{{clsTrends}}" aria-current="{{curTrends}}" onClick="{{goTrends}}">Trends &amp; events</button>
+<button type="button" data-label="Wi-Fi &amp; devices" class="{{clsWifi}}" aria-current="{{curWifi}}" onClick="{{goWifi}}">Wi-Fi &amp; devices</button>
+<button type="button" data-label="Tools" class="{{clsTools}}" aria-current="{{curTools}}" onClick="{{goTools}}">Tools</button>
+<button type="button" data-label="History &amp; notes" class="{{clsHistory}}" aria-current="{{curHistory}}" onClick="{{goHistory}}">History &amp; notes</button>
+<button type="button" data-label="Readiness" class="{{clsReadiness}}" aria-current="{{curReadiness}}" onClick="{{goReadiness}}">Readiness</button>
+<button type="button" data-label="All parameters" class="{{clsParameters}}" aria-current="{{curParameters}}" onClick="{{goParameters}}">All parameters</button>
+<span class="drop" aria-hidden="true"></span>
+</div>
+
+<div class="stage" ref="{{stage}}">
+<sc-if value="{{onMain}}" hint-placeholder-val="{{ true }}">
+<div data-tab="Main" aria-hidden="{{hidMain}}" style="position: {{posMain}}; top: 0; left: 0; right: 0; pointer-events: {{ptrMain}}; display: flex; flex-direction: column; gap: 24px">
+<section style="padding: 28px 32px 30px; border-radius: 18px; background: #ffffff; border: 1px solid #e6e0e8; display: flex; flex-direction: column; gap: 30px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 32px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">No problem detected</h2>
+<p style="margin: 0; font-size: 16px; color: #655969">Internet is up and has been stable for 24 hours.</p>
+</div>
+<div style="display: flex; align-items: baseline; gap: 10px"><span style="color: #655969">Health</span><span style="font-size: 26px; line-height: 1.2; font-weight: 750; color: #0c6232">100<span style="font-size: 16px; font-weight: 550; color: #655969"> / 100</span></span></div>
+</div>
+<ol class="path" aria-label="Connection path, from the internet to the customer's devices">
+<li class="hop">
+<div class="rail"><span style="flex: none; box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 60px; border: 4px solid #15803d; border-radius: 50%; background: #ffffff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c3 3 3.500 6 3.500 9s-.5 6-3.500 9c-3-3-3.500-6-3.500-9s.5-6 3.500-9z"></path></svg></span><span class="line" aria-hidden="true"></span></div>
+<div class="hoptext"><div style="font-size: 14px; color: #655969">Internet</div><div style="font-size: 18px; font-weight: 700">Connected</div><div style="font-size: 14px; color: #655969">PPPoE up for 2d 0h</div></div>
+</li>
+<li class="hop">
+<div class="rail"><span style="flex: none; box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 60px; border: 4px solid #15803d; border-radius: 50%; background: #ffffff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h7M9 12c4 0 4-7 10-7M9 12h10M9 12c4 0 4 7 10 7"></path><circle cx="20.500" cy="5" r="1.500"></circle><circle cx="20.500" cy="12" r="1.500"></circle><circle cx="20.500" cy="19" r="1.500"></circle></svg></span><span class="line" aria-hidden="true"></span></div>
+<div class="hoptext"><div style="font-size: 14px; color: #655969">Fibre</div><div style="font-size: 18px; font-weight: 700">Signal in range</div><div style="font-size: 14px; color: #655969">Receiving −19 dBm</div></div>
+</li>
+<li class="hop">
+<div class="rail"><span style="flex: none; box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 60px; border: 4px solid #15803d; border-radius: 50%; background: #ffffff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="13" width="20" height="8" rx="2"></rect><path d="M6 17h.01M10 17h.01M6 13V4M18 13V4"></path></svg></span><span class="line" aria-hidden="true"></span></div>
+<div class="hoptext"><div style="font-size: 14px; color: #655969">ONT</div><div style="font-size: 18px; font-weight: 700">Online</div><div style="font-size: 14px; color: #655969">Up for 2d 0h</div></div>
+</li>
+<li class="hop">
+<div class="rail"><span style="flex: none; box-sizing: border-box; display: grid; place-items: center; width: 60px; height: 60px; border: 4px solid #15803d; border-radius: 50%; background: #ffffff"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path><path d="M8.500 13.500a5 5 0 0 1 7 0M12 17h.01"></path></svg></span></div>
+<div class="hoptext"><div style="font-size: 14px; color: #655969">Home network</div><div style="font-size: 18px; font-weight: 700">2 devices active</div><div style="font-size: 14px; color: #655969">Both on Wi-Fi</div></div>
+</li>
+</ol>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 20px">
+
+<section style="flex: 999 1 520px; min-width: 0; box-sizing: border-box; padding: 26px 32px 28px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 22px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Optical signal</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 32px 44px">
+
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px"><h3 style="margin: 0; font-size: 15px; font-weight: 600; color: #655969">Receive (RX)</h3><span style="padding: 3px 11px; border-radius: 14px; background: #dff2e6; color: #0c6232; font-size: 13px; font-weight: 700">In range</span></div>
+<div style="font-size: 38px; line-height: 1.1; font-weight: 750; letter-spacing: -0.02em">−19 <span style="font-size: 18px; font-weight: 600; letter-spacing: 0">dBm</span></div>
+<div role="img" aria-label="−19 dBm, inside the normal range of −25 to −8 dBm" style="position: relative; height: 48px; margin-top: 6px">
+<div style="position: absolute; left: 0; right: 0; top: 8px; height: 10px; border-radius: 5px; background: #ece6ee"></div>
+<div style="position: absolute; left: 16.7%; width: 56.6%; top: 8px; height: 10px; border-radius: 5px; background: #8fd0a6"></div>
+<div style="position: absolute; left: 36.7%; top: 0; width: 6px; height: 26px; margin-left: -5px; border: 2px solid #ffffff; border-radius: 5px; background: #2b1b30"></div>
+<div style="position: absolute; left: 16.7%; top: 28px; transform: translateX(-50%); font-size: 13px; color: #655969">−25</div>
+<div style="position: absolute; left: 73.3%; top: 28px; transform: translateX(-50%); font-size: 13px; color: #655969">−8</div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #655969">Raw value 126, assumed to be in 0.1 µW.</p>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px"><h3 style="margin: 0; font-size: 15px; font-weight: 600; color: #655969">Transmit (TX)</h3><span style="padding: 3px 11px; border-radius: 14px; background: #dff2e6; color: #0c6232; font-size: 13px; font-weight: 700">In range</span></div>
+<div style="font-size: 38px; line-height: 1.1; font-weight: 750; letter-spacing: -0.02em">1.8 <span style="font-size: 18px; font-weight: 600; letter-spacing: 0">dBm</span></div>
+<div role="img" aria-label="1.8 dBm, inside the normal range of 0.5 to 5 dBm" style="position: relative; height: 48px; margin-top: 6px">
+<div style="position: absolute; left: 0; right: 0; top: 8px; height: 10px; border-radius: 5px; background: #ece6ee"></div>
+<div style="position: absolute; left: 72.9%; width: 12.8%; top: 8px; height: 10px; border-radius: 5px; background: #8fd0a6"></div>
+<div style="position: absolute; left: 76.5%; top: 0; width: 6px; height: 26px; margin-left: -5px; border: 2px solid #ffffff; border-radius: 5px; background: #2b1b30"></div>
+<div style="position: absolute; left: 72.9%; top: 28px; transform: translateX(-50%); font-size: 13px; color: #655969">0.5</div>
+<div style="position: absolute; left: 85.7%; top: 28px; transform: translateX(-50%); font-size: 13px; color: #655969">5</div>
+</div>
+<p style="margin: 0; font-size: 14px; color: #655969">Raw value 15000, assumed to be in 0.1 µW.</p>
+</div>
+
+</div>
+</section>
+
+<section style="flex: 1 1 340px; min-width: 0; box-sizing: border-box; padding: 26px 28px 16px; border: 1px solid #f0d3a8; border-radius: 18px; background: #fff7ea; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 3px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Finish setting up</h2>
+<p style="margin: 0; font-size: 14px; color: #6e4a1c">New device. Three steps left.</p>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+<li style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0"><div style="min-width: 0"><div style="font-weight: 650">Customer</div><div style="font-size: 14px; color: #6e4a1c">Not linked</div></div><button class="btn" type="button" aria-label="Link customer" style="flex: none; min-height: 44px; min-width: 84px; padding: 0 16px; border: 1px solid #d9b57f; border-radius: 10px; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Link</button></li>
+<li style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid #f0dcbc"><div style="min-width: 0"><div style="font-weight: 650">Template</div><div style="font-size: 14px; color: #6e4a1c">Not provisioned</div></div><button class="btn" type="button" aria-label="Apply template" style="flex: none; min-height: 44px; min-width: 84px; padding: 0 16px; border: 1px solid #d9b57f; border-radius: 10px; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Apply</button></li>
+<li style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-top: 1px solid #f0dcbc"><div style="min-width: 0"><div style="font-weight: 650">PON port</div><div style="font-size: 14px; color: #6e4a1c">Not mapped. Adds ONU ID, splitter and neighbours.</div></div><button class="btn" type="button" aria-label="Map PON port" style="flex: none; min-height: 44px; min-width: 84px; padding: 0 16px; border: 1px solid #d9b57f; border-radius: 10px; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Map</button></li>
+</ul>
+</section>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px">
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">Connection</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">PPPoE up for</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">2d 0h</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Device uptime</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">2d 0h</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Last boot</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">26 Dec 2026, 11:30 PM</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Last WAN error</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">None</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">IPv6</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">Not reported</span></dd></div>
+</dl>
+</section>
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">Home network</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">Devices on Wi-Fi</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">2 of 2 active</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">LAN ports up</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">0</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Wi-Fi radios on</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650; color: #8a4200">None reported</span><span style="display: block; font-size: 14px; color: #655969">Conflicts with 2 on Wi-Fi</span></dd></div>
+</dl>
+<div style="margin-top: auto; padding: 12px 0 8px"><button type="button" onClick="{{goWifi}}" class="btn" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid #cfc5d2; border-radius: 10px; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650; text-decoration: none">See Wi-Fi &amp; devices</button></div>
+</section>
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">ONT details</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">Firmware</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">V2.5.00.052</span><span style="display: block; font-size: 14px; color: #655969">Upgrades off for this model</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Hardware</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">HV1.0.00.052</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Memory free</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">189 of 256 MB</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Tags</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">None</span> <button class="btn" type="button" aria-label="Edit tags" style="min-height: 44px; margin: -12px -10px -12px 0; padding: 0 10px; border: 0; border-radius: 8px; background: #ffffff; color: #2b1b30; font-weight: 650; text-decoration: underline; text-underline-offset: 3px">Edit</button></dd></div>
+</dl>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{onTrends}}" hint-placeholder-val="{{ false }}">
+<div data-tab="Trends" aria-hidden="{{hidTrends}}" style="position: {{posTrends}}; top: 0; left: 0; right: 0; pointer-events: {{ptrTrends}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">{{trends.headline}}</h2>
+<p style="margin: 0; font-size: 16px; color: #655969">No reboots, outages or PPPoE reconnects, and RX signal stayed in range.</p>
+</div>
+<div class="seg tseg {{flow}}" role="group" aria-label="Time range" style="box-sizing: border-box; display: flex; gap: 2px; padding: 4px; border: 1px solid #dfd8e1; border-radius: 13px; background: #ffffff"><span class="pill" aria-hidden="true"></span><button type="button" aria-pressed="{{trends.is6}}" onClick="{{trends.pick6}}">6 h</button>
+<button type="button" aria-pressed="{{trends.is24}}" onClick="{{trends.pick24}}">24 h</button>
+<button type="button" aria-pressed="false">7 d</button>
+<button type="button" aria-pressed="false">30 d</button>
+</div>
+</div>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 24px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px">
+<span style="font-size: 14px; color: #655969">{{trends.span}}</span>
+<button class="btn" type="button" onClick="{{trends.toggleTable}}" style="min-height: 44px; padding: 0 16px; border: 1px solid #cfc5d2; border-radius: 10px; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">{{trends.tableLabel}}</button>
+</div>
+
+<div data-at="{{trends.place}}" data-n="{{trends.many}}">
+<sc-if value="{{trends.showChart}}" hint-placeholder-val="{{ true }}">
+<div style="position: relative; display: flex; flex-direction: column; gap: 14px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px"><div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px"><h3 style="margin: 0; font-size: 17px; font-weight: 700">Throughput</h3><span style="font-size: 14px; color: #655969">kbps, 5-minute average</span></div><div style="display: flex; gap: 18px"><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 18px; height: 3px; border-radius: 2px; background: #e0147a"></span>Download</span><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 18px; height: 3px; border-radius: 2px; background: #2f6fd0"></span>Upload</span></div></div>
+<div role="img" aria-label="{{trends.trafficAlt}}" style="position: relative; height: 230px; margin-left: 44px">
+<sc-for list="{{trends.grid}}" as="g" hint-placeholder-count="4"><div style="position: absolute; left: 0; right: 0; top: {{g.top}}; height: 1px; background: #e9e3eb"></div><div style="position: absolute; right: 100%; top: {{g.top}}; transform: translateY(-50%); padding-right: 10px; font-size: 13px; color: #655969">{{g.label}}</div></sc-for>
+<svg viewBox="0 0 1000 230" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block"><path d="{{trends.downArea}}" fill="#e0147a" fill-opacity="0.1"></path><path d="{{trends.downLine}}" fill="none" stroke="#e0147a" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path><path d="{{trends.upLine}}" fill="none" stroke="#2f6fd0" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg>
+<div style="position: absolute; left: {{trends.peakX}}; opacity: {{trends.peakOn}}; transition: opacity {{trends.peakFade}}; top: {{trends.peakY}}; box-sizing: border-box; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #ffffff; border-radius: 50%; background: #e0147a"></div>
+<div style="position: absolute; left: {{trends.peakX}}; opacity: {{trends.peakOn}}; transition: opacity {{trends.peakFade}}; top: {{trends.peakY}}; transform: {{trends.peakShift}}; font-size: 14px; font-weight: 650; white-space: nowrap">{{trends.peakText}}</div>
+</div>
+
+<div style="margin-top: 14px"><div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px"><div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px"><h3 style="margin: 0; font-size: 17px; font-weight: 700">Receive signal (RX)</h3><span style="font-size: 14px; color: #655969">dBm</span></div></div></div>
+<div role="img" aria-label="RX signal, steady at −19.0 dBm then −18.6 dBm, inside the normal range of −25 to −8 dBm" style="position: relative; height: 120px; margin-left: 44px">
+<div style="position: absolute; left: 0; right: 0; top: 13%; height: 74%; border-radius: 4px; background: #e3f4ea"></div>
+<div style="position: absolute; left: 12px; top: 13%; padding-top: 6px; font-size: 13px; font-weight: 600; color: #0c6232">Normal range</div>
+<div style="position: absolute; right: 100%; top: 13%; transform: translateY(-50%); padding-right: 10px; font-size: 13px; color: #655969">−8</div>
+<div style="position: absolute; right: 100%; top: 87%; transform: translateY(-50%); padding-right: 10px; font-size: 13px; color: #655969">−25</div>
+<svg viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block"><path d="{{trends.rxLine}}" fill="none" stroke="#2b1b30" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path></svg>
+<div style="position: absolute; right: 10px; top: 59.1%; transform: translateY(calc(-100% - 6px)); font-size: 14px; font-weight: 650">−18.6 now</div>
+</div>
+
+<div style="margin-top: 14px"><div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px"><div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px"><h3 style="margin: 0; font-size: 17px; font-weight: 700">Device events</h3><span style="font-size: 14px; color: #655969">reboots, outages and PPPoE reconnects</span></div></div></div>
+<div style="display: grid; place-items: center; min-height: 44px; margin-left: 44px; border-radius: 4px; background: #f5f3f5; color: #655969; font-size: 14px">No events</div>
+
+<div aria-hidden="true" style="position: relative; height: 20px; margin-left: 44px"><sc-for list="{{trends.ticks}}" as="t" hint-placeholder-count="8"><div class="tick" style="position: absolute; left: {{t.left}}; top: 0; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">{{t.label}}</div></sc-for></div>
+
+<div onPointerMove="{{trends.hover}}" onPointerDown="{{trends.hover}}" onPointerLeave="{{trends.leave}}" style="position: absolute; left: 44px; right: 0; top: 36px; bottom: 34px; cursor: crosshair; touch-action: pan-y">
+<sc-if value="{{trends.hovering}}" hint-placeholder-val="{{ false }}">
+<div class="cross" style="position: absolute; left: {{trends.hx}}; top: 0; bottom: 0; width: 1px; background: #2b1b30"></div>
+<div class="tip" style="position: absolute; left: {{trends.hx}}; top: 8px; transform: {{trends.hShift}}; box-sizing: border-box; width: 196px; padding: 12px 14px; border: 1px solid #dfd8e1; border-radius: 12px; background: #ffffff; box-shadow: 0 10px 28px rgba(43, 27, 48, 0.16); font-size: 14px; pointer-events: none">
+<div style="margin-bottom: 6px; font-weight: 700">{{trends.hTime}}</div>
+<div style="display: flex; justify-content: space-between; gap: 10px"><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 18px; height: 3px; border-radius: 2px; background: #e0147a"></span>Download</span><strong style="font-weight: 650">{{trends.hDown}}</strong></div>
+<div style="display: flex; justify-content: space-between; gap: 10px"><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 18px; height: 3px; border-radius: 2px; background: #2f6fd0"></span>Upload</span><strong style="font-weight: 650">{{trends.hUp}}</strong></div>
+<div style="display: flex; justify-content: space-between; gap: 10px"><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 18px; height: 3px; border-radius: 2px; background: #2b1b30"></span>RX</span><strong style="font-weight: 650">{{trends.hRx}}</strong></div>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{trends.showTable}}" hint-placeholder-val="{{ false }}">
+<div style="max-height: 560px; overflow: auto">
+<table class="hourly">
+<thead><tr><th scope="col" style="width: 34%">Hour</th><th scope="col" style="width: 22%">Download, kbps</th><th scope="col" style="width: 22%">Upload, kbps</th><th scope="col" style="width: 22%">RX, dBm</th></tr></thead>
+<tbody><sc-for list="{{trends.hours}}" as="h" hint-placeholder-count="6"><tr><th scope="row" style="font-weight: 600">{{h.hour}}</th><td>{{h.down}}</td><td>{{h.up}}</td><td>{{h.rx}}</td></tr></sc-for></tbody>
+</table>
+</div>
+</sc-if>
+</div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px">
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">Traffic</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">Peak download</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">{{trends.pkDown}}</span><span style="display: block; font-size: 14px; color: #655969">{{trends.pkDownAt}}</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Peak upload</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">{{trends.pkUp}}</span><span style="display: block; font-size: 14px; color: #655969">{{trends.pkUpAt}}</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Average download</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">{{trends.avDown}}</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Average upload</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">{{trends.avUp}}</span></dd></div>
+</dl>
+</section>
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">Signal</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">RX now</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">−18.6 dBm</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">RX low and high</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">−19.0 to −18.6 dBm</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Normal RX range</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">−25 to −8 dBm</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">TX now</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">1.8 dBm</span></dd></div>
+</dl>
+</section>
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 28px 18px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff">
+<h2 style="margin: 0 0 8px; font-size: 19px; line-height: 1.3; font-weight: 700">Events and errors</h2>
+<dl style="margin: 0">
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0"><dt style="flex: none; color: #655969">Reboots</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">0</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Outages</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">0</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">PPPoE reconnects</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">0</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">FEC errors</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">Not reported</span></dd></div>
+<div style="display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-top: 1px solid #eee9ef"><dt style="flex: none; color: #655969">Module temperature</dt><dd style="margin: 0; min-width: 0; text-align: right"><span style="font-weight: 650">52 °C</span></dd></div>
+</dl>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{onWifi}}" hint-placeholder-val="{{ false }}">
+<div data-tab="Wifi" aria-hidden="{{hidWifi}}" style="position: {{posWifi}}; top: 0; left: 0; right: 0; pointer-events: {{ptrWifi}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">2 devices online, both on <span style="white-space: nowrap">Wi-Fi</span></h2>
+<p style="margin: 0; max-width: 900px; text-wrap: pretty; font-size: 16px; color: #655969">Home Wi-Fi reports as off, but devices are using it, so that status is probably being read wrongly.</p>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 20px">
+<section style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Connected devices</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<div class="seg {{flow}}" role="group" aria-label="Show devices"><span class="pill" aria-hidden="true"></span><button type="button" aria-pressed="{{wifi.isActive}}" onClick="{{wifi.pickActive}}">Active 2</button><button type="button" aria-pressed="{{wifi.isAll}}" onClick="{{wifi.pickAll}}">All 5</button></div>
+<button class="btn" type="button" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Fetch live list</button>
+</div>
+</div>
+<div class="scroll" data-at="{{wifi.place}}" data-n="{{wifi.many}}"><table class="grid">
+<thead><tr><th scope="col" style="width: 42%">Device</th><th scope="col" style="width: 20%">IP address</th><th scope="col" style="width: 22%">Connected to</th><th scope="col" style="width: 16%">Status</th></tr></thead>
+<tbody><sc-for list="{{wifi.devices}}" as="d" hint-placeholder-count="5"><tr><th scope="row">Unnamed device<span class="code" style="display: block; font-weight: 400">{{d.mac}}</span></th><td>{{d.ip}}</td><td>Home Wi-Fi<span style="display: block; font-size: 14px; font-weight: 400; color: #655969">2.4 GHz</span></td><td><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: {{d.bg}}; color: {{d.ink}}; font-size: 13px; font-weight: 700">{{d.status}}</span></td></tr></sc-for></tbody>
+</table></div>
+<p style="margin: auto 0 0; font-size: 14px; color: #655969">These devices use private Wi-Fi addresses, as most phones do, so no name or maker shows. This ONT doesn’t report signal strength per device.</p>
+</section>
+<section style="flex: 1 1 260px; min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 22px">
+<div><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">LAN ports</h2><p style="margin: 0; font-size: 14px; color: #655969">Nothing plugged in</p></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 24px"><div style="display: flex; align-items: center; gap: 14px"><svg width="40" height="36" viewBox="0 0 40 36" fill="none" stroke="#8f8394" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 3h34v30H3z"></path><path d="M9 26V13h5V9h12v4h5v13z"></path><path d="M14 26v-4M18 26v-4M22 26v-4M26 26v-4"></path></svg><div><div style="font-weight: 650">LAN 1</div><div style="font-size: 14px; color: #655969">No link</div></div></div><div style="display: flex; align-items: center; gap: 14px"><svg width="40" height="36" viewBox="0 0 40 36" fill="none" stroke="#8f8394" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 3h34v30H3z"></path><path d="M9 26V13h5V9h12v4h5v13z"></path><path d="M14 26v-4M18 26v-4M22 26v-4M26 26v-4"></path></svg><div><div style="font-weight: 650">LAN 2</div><div style="font-size: 14px; color: #655969">No link</div></div></div><div style="display: flex; align-items: center; gap: 14px"><svg width="40" height="36" viewBox="0 0 40 36" fill="none" stroke="#8f8394" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 3h34v30H3z"></path><path d="M9 26V13h5V9h12v4h5v13z"></path><path d="M14 26v-4M18 26v-4M22 26v-4M26 26v-4"></path></svg><div><div style="font-weight: 650">LAN 3</div><div style="font-size: 14px; color: #655969">No link</div></div></div><div style="display: flex; align-items: center; gap: 14px"><svg width="40" height="36" viewBox="0 0 40 36" fill="none" stroke="#8f8394" stroke-width="2" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 3h34v30H3z"></path><path d="M9 26V13h5V9h12v4h5v13z"></path><path d="M14 26v-4M18 26v-4M22 26v-4M26 26v-4"></path></svg><div><div style="font-weight: 650">LAN 4</div><div style="font-size: 14px; color: #655969">No link</div></div></div></div>
+</section>
+</div>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Wi-Fi networks</h2>
+<div class="scroll"><table class="grid">
+<thead><tr><th scope="col" style="width: 46%">Network</th><th scope="col" style="width: 14%">Clients</th><th scope="col" style="width: 20%">Status</th><th scope="col" style="width: 20%"><br></th></tr></thead>
+<tbody>
+<tr><th scope="row">Home Wi-Fi<span style="display: block; font-size: 14px; font-weight: 400; color: #655969">2.4 GHz, channel 1 (auto), WPA/WPA2, hidden</span></th><td>6</td><td><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #fdeacb; color: #7a3b00; font-size: 13px; font-weight: 700; white-space: nowrap">Off, but in use</span></td><td><div style="display: flex; justify-content: flex-end"><button class="btn" type="button" aria-label="Edit Home Wi-Fi" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Edit</button></div></td></tr>
+<tr><th scope="row">COMMON-HGU-2<span style="display: block; font-size: 14px; font-weight: 400; color: #655969">2.4 GHz, channel 1 (auto), WPA/WPA2, hidden</span></th><td>0</td><td><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #efebf0; color: #584c5c; font-size: 13px; font-weight: 700; white-space: nowrap">Off</span></td><td><div style="display: flex; justify-content: flex-end"><button class="btn" type="button" aria-label="Edit COMMON-HGU-2" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Edit</button></div></td></tr>
+<tr><th scope="row">COMMON-HGU-3<span style="display: block; font-size: 14px; font-weight: 400; color: #655969">2.4 GHz, channel 1 (auto), WPA/WPA2, hidden</span></th><td>0</td><td><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #efebf0; color: #584c5c; font-size: 13px; font-weight: 700; white-space: nowrap">Off</span></td><td><div style="display: flex; justify-content: flex-end"><button class="btn" type="button" aria-label="Edit COMMON-HGU-3" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Edit</button></div></td></tr>
+<tr><th scope="row">COMMON-HGU-4<span style="display: block; font-size: 14px; font-weight: 400; color: #655969">2.4 GHz, channel 1 (auto), WPA/WPA2, hidden</span></th><td>0</td><td><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #efebf0; color: #584c5c; font-size: 13px; font-weight: 700; white-space: nowrap">Off</span></td><td><div style="display: flex; justify-content: flex-end"><button class="btn" type="button" aria-label="Edit COMMON-HGU-4" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Edit</button></div></td></tr>
+</tbody>
+</table></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{onTools}}" hint-placeholder-val="{{ false }}">
+<div data-tab="Tools" aria-hidden="{{hidTools}}" style="position: {{posTools}}; top: 0; left: 0; right: 0; pointer-events: {{ptrTools}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">Test the line from the router</h2>
+<p style="margin: 0; max-width: 900px; text-wrap: pretty; font-size: 16px; color: #655969">The router is behind NAT, so a test waits for its next check-in. That takes up to 5 minutes.</p>
+</div>
+</div>
+
+<section style="border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; overflow: hidden; display: flex; flex-wrap: wrap">
+<div class="picks {{flow}}" role="group" aria-label="Choose a test" style="flex: 1 1 280px; box-sizing: border-box; padding: 20px; background: #faf8fa; display: flex; flex-direction: column; gap: 6px"><span class="pill" aria-hidden="true"></span>
+<button type="button" class="tool" aria-pressed="{{tools.isPing}}" onClick="{{tools.pickPing}}"><span style="display: block; font-size: 16px; font-weight: 700">Ping</span><span class="q" style="display: block; font-size: 14px">Is the line dropping or slow to respond?</span></button>
+<button type="button" class="tool" aria-pressed="{{tools.isSpeed}}" onClick="{{tools.pickSpeed}}"><span style="display: block; font-size: 16px; font-weight: 700">Speed test</span><span class="q" style="display: block; font-size: 14px">Is the connection clearly too slow?</span></button>
+<button type="button" class="tool" aria-pressed="{{tools.isTrace}}" onClick="{{tools.pickTrace}}"><span style="display: block; font-size: 16px; font-weight: 700">Traceroute</span><span class="q" style="display: block; font-size: 14px">Where along the route does it fail?</span></button>
+</div>
+<div style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; min-height: 300px; padding: 28px 32px 30px">
+<div data-at="{{tools.place}}" data-axis="y">
+<sc-if value="{{tools.showPing}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Ping</h2><p style="margin: 0; max-width: 620px; color: #655969">Loss or high latency here means the problem is on the network side, not the customer’s phone or PC.</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; max-width: 620px"><div style="flex: 3 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><label for="ping-host" style="font-size: 14px; font-weight: 600">Address</label><input id="ping-host" type="text" inputmode="text" value="{{tools.pingHost}}" onChange="{{tools.typePingHost}}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30"></div><div style="flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><label for="ping-count" style="font-size: 14px; font-weight: 600">Number of pings</label><input id="ping-count" type="text" inputmode="numeric" value="{{tools.pingCount}}" onChange="{{tools.typePingCount}}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30"></div></div>
+<sc-if value="{{tools.free}}" hint-placeholder-val="{{ true }}"><div data-enter="up"><button class="btn-dark" type="button" onClick="{{tools.run}}" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2b1b30; color: #ffffff; font-size: 14px; font-weight: 650">Run ping</button></div></sc-if>
+<sc-if value="{{tools.busy}}" hint-placeholder-val="{{ false }}"><p data-enter="up" style="margin: 0; padding: 12px 16px; border-radius: 10px; background: #fff7ea; color: #6e4a1c; font-size: 14px">One test can wait at a time. Cancel the one below to run another.</p></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{tools.showSpeed}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Speed test</h2><p style="margin: 0; max-width: 620px; color: #655969">Transfers a test file between the router and our server (TR-143). Our server’s bandwidth caps the result, so use it to spot clearly low speeds.</p></div>
+<div class="seg {{flow}}" role="group" aria-label="Direction" style="align-self: flex-start"><span class="pill" aria-hidden="true"></span><button type="button" aria-pressed="{{tools.isDown}}" onClick="{{tools.pickDown}}">Download</button><button type="button" aria-pressed="{{tools.isUp}}" onClick="{{tools.pickUp}}">Upload</button></div>
+<sc-if value="{{tools.free}}" hint-placeholder-val="{{ true }}"><div data-enter="up"><button class="btn-dark" type="button" onClick="{{tools.run}}" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2b1b30; color: #ffffff; font-size: 14px; font-weight: 650">Run speed test</button></div></sc-if>
+<sc-if value="{{tools.busy}}" hint-placeholder-val="{{ false }}"><p data-enter="up" style="margin: 0; padding: 12px 16px; border-radius: 10px; background: #fff7ea; color: #6e4a1c; font-size: 14px">One test can wait at a time. Cancel the one below to run another.</p></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{tools.showTrace}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Traceroute</h2><p style="margin: 0; max-width: 620px; color: #655969">Lists each hop from the router to an address. The first hop that times out or jumps in latency is usually where the problem is.</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; max-width: 620px"><div style="flex: 3 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><label for="trace-host" style="font-size: 14px; font-weight: 600">Address</label><input id="trace-host" type="text" inputmode="text" value="{{tools.traceHost}}" onChange="{{tools.typeTraceHost}}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30"></div><div style="flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><label for="trace-hops" style="font-size: 14px; font-weight: 600">Maximum hops</label><input id="trace-hops" type="text" inputmode="numeric" value="{{tools.traceHops}}" onChange="{{tools.typeTraceHops}}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30"></div></div>
+<sc-if value="{{tools.free}}" hint-placeholder-val="{{ true }}"><div data-enter="up"><button class="btn-dark" type="button" onClick="{{tools.run}}" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2b1b30; color: #ffffff; font-size: 14px; font-weight: 650">Run traceroute</button></div></sc-if>
+<sc-if value="{{tools.busy}}" hint-placeholder-val="{{ false }}"><p data-enter="up" style="margin: 0; padding: 12px 16px; border-radius: 10px; background: #fff7ea; color: #6e4a1c; font-size: 14px">One test can wait at a time. Cancel the one below to run another.</p></sc-if>
+</div>
+</sc-if>
+</div>
+</div>
+</section>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Results</h2><p style="margin: 0; font-size: 14px; color: #655969">Each result shows here by itself once the router has run the test.</p></div>
+<sc-if value="{{tools.busy}}" hint-placeholder-val="{{ false }}">
+<div data-enter="up" role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 0 0; border-top: 1px solid #eee9ef"><div style="min-width: 0"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px"><span style="font-weight: 650">{{tools.jobName}}</span><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #fdeacb; color: #7a3b00; font-size: 13px; font-weight: 700; white-space: nowrap">Waiting</span></div><div style="font-size: 14px; color: #655969">Runs at the next check-in, within 5 minutes.</div></div><button class="btn" type="button" onClick="{{tools.cancel}}" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Cancel</button></div>
+</sc-if>
+<sc-if value="{{tools.free}}" hint-placeholder-val="{{ true }}"><p data-enter="up" style="margin: 0; padding: 26px 16px; border-radius: 10px; background: #f5f3f5; color: #655969; text-align: center">No tests run yet</p></sc-if>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{onHistory}}" hint-placeholder-val="{{ false }}">
+<div data-tab="History" aria-hidden="{{hidHistory}}" style="position: {{posHistory}}; top: 0; left: 0; right: 0; pointer-events: {{ptrHistory}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">Offline most of the evening on 26 Dec, steady since</h2>
+<p style="margin: 0; max-width: 900px; text-wrap: pretty; font-size: 16px; color: #655969">Down from 4:43 PM to 11:33 PM, apart from two brief check-ins. It came back with an unexpected restart, so a power cut or crash is likely.</p>
+</div>
+</div>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Evening of 26 Dec</h2><div style="display: flex; gap: 18px"><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 3px; background: #b3261e"></span>Offline</span><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 3px; background: #8fd0a6"></span>Online</span><span style="display: flex; align-items: center; gap: 8px; font-size: 14px"><span aria-hidden="true" style="width: 14px; height: 14px; border-radius: 3px; background: #ece6ee"></span>Not known</span></div></div>
+<div role="img" aria-label="Timeline from 4 PM to midnight. Offline from 4:43 PM to 11:33 PM, with brief check-ins at 4:57 PM and 5:36 PM." style="position: relative; height: 58px; margin: 0 20px">
+<div style="position: absolute; left: 5.4%; width: 3.6%; top: 0; height: 28px; background: #8fd0a6"></div><div style="position: absolute; left: 9%; width: 2.7%; top: 0; height: 28px; background: #b3261e"></div><div style="position: absolute; left: 11.7%; width: 0.5%; top: 0; height: 28px; background: #8fd0a6"></div><div style="position: absolute; left: 12.2%; width: 7.7%; top: 0; height: 28px; background: #b3261e"></div><div style="position: absolute; left: 19.9%; width: 0.5%; top: 0; height: 28px; background: #8fd0a6"></div><div style="position: absolute; left: 20.4%; width: 74%; top: 0; height: 28px; background: #b3261e"></div><div style="position: absolute; left: 94.4%; width: 5.6%; top: 0; height: 28px; background: #8fd0a6"></div><div style="position: absolute; left: 0; width: 5.4%; top: 0; height: 28px; background: #ece6ee"></div>
+<div style="position: absolute; left: 0%; top: 38px; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">4 PM</div><div style="position: absolute; left: 25%; top: 38px; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">6 PM</div><div style="position: absolute; left: 50%; top: 38px; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">8 PM</div><div style="position: absolute; left: 75%; top: 38px; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">10 PM</div><div style="position: absolute; left: 100%; top: 38px; transform: translateX(-50%); font-size: 13px; color: #655969; white-space: nowrap">12 AM</div>
+</div>
+</section>
+
+<div class="hist">
+<section style="flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">History</h2>
+<div class="seg {{flow}}" role="group" aria-label="Filter history"><span class="pill" aria-hidden="true"></span><sc-for list="{{history.filters}}" as="f" hint-placeholder-count="4"><button type="button" aria-pressed="{{f.on}}" onClick="{{f.pick}}">{{f.label}}</button></sc-for></div></div>
+<div data-at="{{history.place}}" data-n="{{history.many}}" style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{history.days}}" as="day" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column">
+<h3 style="margin: 18px 0 2px; font-size: 15px; font-weight: 700">{{day.label}}</h3>
+<ul style="margin: 0; padding: 0; list-style: none">
+<sc-for list="{{day.items}}" as="e" hint-placeholder-count="2">
+<li class="ev"><span style="color: #655969; font-size: 14px; line-height: 22px">{{e.time}}</span><span aria-hidden="true" style="width: 10px; height: 10px; margin-top: 6px; border-radius: 50%; background: {{e.dot}}"></span><div style="min-width: 0"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px"><span style="font-weight: 650">{{e.title}}</span><sc-if value="{{e.pending}}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #fdeacb; color: #7a3b00; font-size: 13px; font-weight: 700; white-space: nowrap">Pending</span></sc-if></div><div style="font-size: 14px; color: #655969">{{e.text}}</div></div></li>
+</sc-for>
+</ul>
+<sc-if value="{{day.gap}}" hint-placeholder-val="{{ false }}"><div style="padding: 14px 0 0"><button class="btn" type="button" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Show 17 Nov to 25 Dec</button></div></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+<section class="note" style="box-sizing: border-box; min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 12px">
+<label for="note" style="font-size: 19px; line-height: 1.3; font-weight: 700">Add a note</label>
+<textarea id="note" rows="5" value="{{history.draft}}" onChange="{{history.typeDraft}}" placeholder="For example: customer reports drops every evening, RX was −26 dBm, advised a technician visit" style="box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30; line-height: 1.45; resize: vertical"></textarea>
+<div><button class="btn-dark" type="button" onClick="{{history.saveNote}}" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2b1b30; color: #ffffff; font-size: 14px; font-weight: 650">Save note</button></div>
+<sc-if value="{{history.noteHint}}" hint-placeholder-val="{{ false }}"><p data-enter="up" role="status" style="margin: 0; font-size: 14px; color: #8a4200">Write something first.</p></sc-if>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{onReadiness}}" hint-placeholder-val="{{ false }}">
+<div data-tab="Readiness" aria-hidden="{{hidReadiness}}" style="position: {{posReadiness}}; top: 0; left: 0; right: 0; pointer-events: {{ptrReadiness}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">17 of 22 checks pass</h2>
+<p style="margin: 0; max-width: 900px; text-wrap: pretty; font-size: 16px; color: #655969">DIV found 1,324 parameters on this model and has values for 66% of them. Vendor extensions: X_CMCC.</p>
+</div>
+</div>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Prepare this new model</h2><p style="margin: 0; font-size: 14px; color: #655969">The capture file lets you map paths later without the device.</p></div>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 28px 32px">
+<li style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 14px"><span aria-hidden="true" style="flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #efebf0; font-size: 14px; font-weight: 700">1</span><div><div style="font-weight: 700; line-height: 30px">Fetch everything</div><div style="font-size: 14px; color: #655969">Reads every parameter from the device.</div></div></div><div style="margin-top: auto; padding-left: 44px"><button class="btn-dark" type="button" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #2b1b30; color: #ffffff; font-size: 14px; font-weight: 650">Fetch everything</button></div></li>
+<li style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 14px"><span aria-hidden="true" style="flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #efebf0; font-size: 14px; font-weight: 700">2</span><div><div style="font-weight: 700; line-height: 30px">Check again</div><div style="font-size: 14px; color: #655969">Runs all 22 checks on the new values.</div></div></div><div style="margin-top: auto; padding-left: 44px"><button class="btn" type="button" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Re-check</button></div></li>
+<li style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 12px"><div style="display: flex; gap: 14px"><span aria-hidden="true" style="flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #efebf0; font-size: 14px; font-weight: 700">3</span><div><div style="font-weight: 700; line-height: 30px">Save a capture</div><div style="font-size: 14px; color: #655969">Downloads what was read as one file.</div></div></div><div style="margin-top: auto; padding-left: 44px"><button class="btn" type="button" style="flex: none; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #cfc5d2; background: #ffffff; color: #2b1b30; font-size: 14px; font-weight: 650">Download capture</button></div></li>
+</ol>
+</section>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 28px; border: 1px solid #f0d3a8; border-radius: 18px; background: #fff7ea; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">5 checks need attention</h2>
+<ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px 32px">
+<li><div style="font-weight: 650">Parameter values fetched</div><div style="font-size: 14px; color: #6e4a1c">878 of 1,324 (66%). Fetch everything again. If it stays low, check the CWMP logs for faults.</div></li>
+<li><div style="font-weight: 650">Instant actions</div><div style="font-size: 14px; color: #6e4a1c">The device has a private address, so actions wait for its next check-in, up to 5 minutes away.</div></li>
+<li><div style="font-weight: 650">[3 more checks]</div><div style="font-size: 14px; color: #6e4a1c">[Names and results from your app]</div></li>
+</ul>
+</section>
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">17 checks pass</h2>
+<div class="scroll"><table class="grid">
+<thead><tr><th scope="col" style="width: 38%">Check</th><th scope="col" style="width: 62%">Result</th></tr></thead>
+<tbody>
+<tr><th scope="row">Data model</th><td><span class="code">InternetGatewayDevice</span></td></tr>
+<tr><th scope="row">Full parameter tree</th><td>1,324 parameters</td></tr>
+<tr><th scope="row">Firmware version</th><td>V2.5.00.052</td></tr>
+<tr><th scope="row">Uptime and last boot</th><td>2 d 1 h</td></tr>
+<tr><th scope="row">LAN ports</th><td>4 ports, none in use</td></tr>
+<tr><th scope="row">Ping</th><td>Supported</td></tr>
+<tr><th scope="row">Speed test and upload test</th><td>Supported (TR-143)</td></tr>
+<tr><th scope="row">Traceroute</th><td>Supported</td></tr>
+<tr><th scope="row">Check-in interval</th><td>Every 5 minutes</td></tr>
+<tr><th scope="row">[7 more checks]</th><td>[Results from your app]</td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Optical readings</h2><p style="margin: 0; font-size: 14px; color: #655969">Converted with the usual units for optical modules. Compare with the ONT web page once per model.</p></div>
+<div class="scroll"><table class="grid">
+<thead><tr><th scope="col" style="width: 20%">Reading</th><th scope="col" style="width: 16%">Converted</th><th scope="col" style="width: 14%">Raw value</th><th scope="col" style="width: 50%">Path</th></tr></thead>
+<tbody>
+<tr><th scope="row">Receive power (RX)</th><td>−19.0 dBm</td><td>126</td><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.RXPower</span></td></tr>
+<tr><th scope="row">Transmit power (TX)</th><td>1.8 dBm</td><td>15000</td><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.TXPower</span></td></tr>
+<tr><th scope="row">Module temperature</th><td>52 °C</td><td>13364</td><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.TransceiverTemperature</span></td></tr>
+<tr><th scope="row">Supply voltage</th><td>3.30 V</td><td>33008</td><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.SupplyVottage</span></td></tr>
+<tr><th scope="row">Link status</th><td>Up</td><td>Up</td><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.Status</span></td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 20px"><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Learned profile</h2><p style="margin: 0; font-size: 14px; color: #655969">Where DIV reads each value on this model. It was matched automatically, so check it before you rely on it.</p></div><span style="display: inline-block; padding: 3px 11px; border-radius: 14px; background: #fdeacb; color: #7a3b00; font-size: 13px; font-weight: 700; white-space: nowrap">Unverified</span></div>
+<div class="scroll"><table class="grid">
+<thead><tr><th scope="col" style="width: 30%">Value</th><th scope="col" style="width: 70%">Path</th></tr></thead>
+<tbody>
+<tr><th scope="row">Software version</th><td><span class="code">DeviceInfo.SoftwareVersion</span></td></tr>
+<tr><th scope="row">Hardware version</th><td><span class="code">DeviceInfo.HardwareVersion</span></td></tr>
+<tr><th scope="row">Model name</th><td><span class="code">DeviceInfo.ModelName</span></td></tr>
+<tr><th scope="row">Uptime</th><td><span class="code">DeviceInfo.UpTime</span></td></tr>
+<tr><th scope="row">Check-in interval</th><td><span class="code">ManagementServer.PeriodicInformInterval</span></td></tr>
+<tr><th scope="row">Connection request address</th><td><span class="code">ManagementServer.ConnectionRequestURL</span></td></tr>
+<tr><th scope="row">Receive power (RX)</th><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.RXPower</span></td></tr>
+<tr><th scope="row">Transmit power (TX)</th><td><span class="code">WANDevice.1.X_CMCC_EponInterfaceConfig.TXPower</span></td></tr>
+</tbody>
+</table></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{onParameters}}" hint-placeholder-val="{{ false }}">
+<div data-tab="Parameters" aria-hidden="{{hidParameters}}" style="position: {{posParameters}}; top: 0; left: 0; right: 0; pointer-events: {{ptrParameters}}; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 32px">
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 750; letter-spacing: -0.015em">1,324 parameters, 633 with a value</h2>
+<p style="margin: 0; max-width: 900px; text-wrap: pretty; font-size: 16px; color: #655969">Every setting and reading the device exposes. Paths leave out the shared InternetGatewayDevice prefix.</p>
+</div>
+</div>
+
+<section style="min-width: 0; box-sizing: border-box; padding: 26px 32px 26px; border: 1px solid #e6e0e8; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 20px">
+<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><label for="find" style="font-size: 14px; font-weight: 600">Find by path or value</label><input id="find" type="search" value="{{parameters.query}}" onChange="{{parameters.typeQuery}}" style="box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 1px solid #8f8394; border-radius: 10px; background: #ffffff; color: #2b1b30"></div>
+<div class="seg {{flow}}" role="group" aria-label="Parameter group"><span class="pill" aria-hidden="true"></span><sc-for list="{{parameters.groups}}" as="g" hint-placeholder-count="4"><button type="button" aria-pressed="{{g.on}}" onClick="{{g.pick}}">{{g.label}}</button></sc-for></div>
+<label style="display: flex; align-items: center; gap: 10px; min-height: 48px"><input type="checkbox" style="width: 20px; height: 20px; margin: 0; accent-color: #2b1b30"><span>Include empty values</span></label>
+</div>
+<p role="status" style="margin: 0; font-size: 14px; color: #655969">{{parameters.count}}</p>
+<div class="scroll" data-at="{{parameters.place}}" data-n="{{parameters.many}}"><table class="grid">
+<thead><tr><th scope="col" style="width: 50%">Parameter</th><th scope="col" style="width: 24%">Value</th><th scope="col" style="width: 13%">Type</th><th scope="col" style="width: 13%">Access</th></tr></thead>
+<tbody><sc-for list="{{parameters.rows}}" as="p" hint-placeholder-count="8"><tr><th scope="row">{{p.name}}<span class="code" style="display: block; font-weight: 400">{{p.parent}}</span></th><td>{{p.value}}</td><td style="color: #655969">{{p.type}}</td><td><span style="font-weight: {{p.weight}}; color: {{p.ink}}">{{p.access}}</span></td></tr></sc-for></tbody>
+</table></div>
+<sc-if value="{{parameters.none}}" hint-placeholder-val="{{ false }}"><p data-enter="up" style="margin: 0; padding: 26px 16px; border-radius: 10px; background: #f5f3f5; color: #655969; text-align: center">Nothing matches. Try a shorter word or choose All.</p></sc-if>
+</section>
+</div>
+</sc-if>
+</div>
+
+<footer style="font-size: 13px; color: #655969">Powered by &lt;DIV/&gt;</footer>
+
+</div>
+</main>
+
+<sc-if value="{{dialogOpen}}" hint-placeholder-val="{{ false }}">
+<div class="veil" data-enter="veil" style="position: fixed; z-index: 20; inset: 0; box-sizing: border-box; padding: 180px 16px 16px; background: rgba(43, 27, 48, 0.55)">
+<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dialog-title" style="box-sizing: border-box; width: 100%; max-width: 440px; margin: 0 auto; padding: 28px; border-radius: 18px; background: #ffffff; display: flex; flex-direction: column; gap: 10px">
+<h2 id="dialog-title" style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 750">{{dialogTitle}}</h2>
+<p style="margin: 0; color: #655969">{{dialogBody}}</p>
+<div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px">
+<button class="btn" type="button" onClick="{{closeDialog}}" style="min-height: 46px; padding: 0 18px; border: 1px solid #cfc5d2; border-radius: 12px; background: #ffffff; color: #2b1b30; font-weight: 650">Cancel</button>
+<button class="btn-red" type="button" onClick="{{confirmDialog}}" style="min-height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: #c62222; color: #ffffff; font-weight: 650">{{dialogAction}}</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1340}}'>
+const COPY = {
+  reboot: ['Reboot METC12345678?', 'The 2 active devices will lose internet until it is back online.', 'Reboot', 'Reboot request sent'],
+  reset: ['Factory reset METC12345678?', 'This erases the PPPoE login and Wi-Fi settings on the ONT. No template is applied, so you may have to set it up again by hand.', 'Factory reset', 'Factory reset request sent'],
+  remove: ['Remove METC12345678?', 'It will no longer appear in Devices.', 'Remove device', 'Remove request sent'],
+};
+const LABELS = {"Main": "Overview", "Trends": "Trends & events", "Wifi": "Wi-Fi & devices", "Tools": "Tools", "History": "History & notes", "Readiness": "Readiness", "Parameters": "All parameters"};
+
+const trends = (() => {
+// Throughput and RX values were read off the 24-hour charts in the current product.
+const DOWN = [67,73,36,34,59,75,85,107,74,66,45,42,26,19,52,79,36,15,35,72,74,31,36,57,36,0,0,0,2,3,3,0,9,31,2,2,2,2,8,21,2,4,6,6,8,10,10,21,24,19,2,5,11,8,2,11,13,5,3,11,7,5,0,0,8,10,6,4,0,0,5,12,26,44,46,18,27,37,27,23,21,11,23,39,24,15,11,11,22,30,28,24,27,64,84,68,208,174,263,132,36,24,36,40,101,191,88,54,39,49,82,114,62,30,23,21,8,45,83,99,61,41,57,39,60,101,136,156,198,81,145,190,167,154,82,37,33,27,24,37,50,41,63,52,70,54,39,24,58,76,117,175,200,120,184,188,159,131,73,77,104,110,117,216,140,144,119,104,109,114,114,109,84,77,57,74,91,58,49,68,130,56,54,88,79,50,76,56,29,43,39,68,54,40,40,54,63,89,62,58,75,99,41,65,50,46,71,55,51,58,56,71,54,68,62,103,164,120,126,179,189,140,122,178,165,178,103,70,55,47,32,54,40,18,15,19,27,52,84,58,71,56,53,71,52,88,65,88,60,94,66,58,59,71,162,114,119,157,109,88,165,161,100,96,157,216,164,64,71,63,55,39,45,91,71,45,33,46,44,34,32,39,19,8,6,37,58];
+const UP = [45,49,31,29,35,58,56,68,58,49,32,21,41,23,41,52,33,24,32,57,40,15,39,50,21,4,3,3,5,7,6,5,8,23,6,5,8,5,8,16,6,8,11,10,12,21,10,15,13,2,6,5,11,19,5,18,13,10,9,18,11,4,0,0,2,8,2,0,0,0,2,3,11,19,32,6,14,26,19,18,11,5,13,31,16,10,3,6,12,23,21,13,25,41,57,49,114,109,117,61,21,15,21,26,48,120,51,37,21,38,51,66,35,22,15,13,13,24,54,84,37,28,42,34,38,71,92,94,87,60,93,107,111,104,43,28,26,19,19,26,37,21,42,41,44,41,25,5,33,48,75,126,110,81,109,115,122,88,48,41,57,81,62,170,100,84,79,65,84,88,109,89,65,58,41,51,58,43,35,38,73,31,33,43,60,41,49,37,13,28,31,52,36,30,24,30,43,63,46,44,47,60,21,37,40,24,50,29,43,44,37,57,37,54,39,58,101,67,82,133,145,85,77,124,117,97,53,39,29,41,19,36,23,13,11,12,18,32,75,32,54,33,35,49,39,53,50,75,44,52,29,41,54,47,94,73,71,112,56,46,92,89,54,59,106,162,94,40,52,52,41,24,41,91,62,27,24,32,32,32,24,32,15,24,8,22,33];
+const N = DOWN.length;
+const START = 53.27;
+const END = 1488.45;
+const MAX = 300;
+const at = (i) => START + (i * (END - START)) / (N - 1);
+const rx = (i) => (i >= 283 ? -18.6 : -19);
+const neg = (v) => v.toFixed(1).replace('-', '\u2212');
+const clock = (min, short) => {
+  const t = ((Math.floor(min) % 1440) + 1440) % 1440;
+  const h = Math.floor(t / 60);
+  const mm = t % 60;
+  return (h % 12 || 12) + (short ? '' : ':' + String(mm).padStart(2, '0')) + (h < 12 ? ' AM' : ' PM');
+};
+const day = (min) => (min >= 1440 ? '29 Dec' : '28 Dec');
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+return {
+  init: { range: 24, table: false, hover: null, view: START },
+  view: (range) => at(range === 6 ? N - 72 : 0),
+  vals: (s, set) => {
+    const first = s.range === 6 ? N - 72 : 0;
+    const t0 = s.view;
+    const from = Math.max(0, Math.floor((t0 - START) / ((END - START) / (N - 1))));
+    const drawn = [];
+    for (let i = from; i < N; i++) drawn.push(i);
+    const pct = (min) => ((min - t0) / (END - t0)) * 100;
+    const idx = [];
+    for (let i = first; i < N; i++) idx.push(i);
+    const line = (f, lo, hi, h) => drawn.map((i, k) => (k ? 'L' : 'M') + (pct(at(i)) * 10).toFixed(1) + ' ' + (h * (1 - (f(i) - lo) / (hi - lo))).toFixed(1)).join('');
+    const downLine = line((i) => DOWN[i], 0, MAX, 230);
+    const best = (a) => idx.reduce((b, i) => (a[i] > a[b] ? i : b), first);
+    const pd = best(DOWN);
+    const pu = best(UP);
+    const px = pct(at(pd));
+    const step = END - t0 < 700 ? 60 : 180;
+    const ticks = [];
+    for (let m = Math.ceil(t0 / step) * step; m <= END; m += step) if (pct(m) > 2 && pct(m) < 98) ticks.push({ left: pct(m) + '%', label: clock(m, true) });
+    const hours = [];
+    idx.forEach((i) => {
+      const k = Math.floor(at(i) / 60);
+      let b = hours[hours.length - 1];
+      if (!b || b.k !== k) hours.push((b = { k, d: [], u: [], r: [] }));
+      b.d.push(DOWN[i]); b.u.push(UP[i]); b.r.push(rx(i));
+    });
+    const h = s.hover !== null && s.hover >= first ? s.hover : null;
+    const hp = h === null ? 0 : pct(at(h));
+    return {
+      headline: 'No drops in the last ' + s.range + ' hours',
+      is6: s.range === 6 ? 'true' : 'false',
+      is24: s.range === 24 ? 'true' : 'false',
+      pick6: () => set({ range: 6, hover: null }),
+      pick24: () => set({ range: 24, hover: null }),
+      span: day(at(first)) + ', ' + clock(at(first)) + ' to ' + day(END) + ', ' + clock(END) + ' \u00b7 ' + idx.length + ' samples',
+      showChart: !s.table,
+      showTable: s.table,
+      toggleTable: () => set({ table: !s.table, hover: null }),
+      tableLabel: s.table ? 'Show charts' : 'Show hourly table',
+      grid: [300, 200, 100, 0].map((v) => ({ top: 100 - (v / MAX) * 100 + '%', label: String(v) })),
+      downLine,
+      downArea: downLine + 'L1000 230L' + (pct(at(from)) * 10).toFixed(1) + ' 230Z',
+      upLine: line((i) => UP[i], 0, MAX, 230),
+      rxLine: line(rx, -28, -5, 120),
+      trafficAlt: 'Throughput. Download peaks at ' + DOWN[pd] + ' kbps at ' + clock(at(pd)) + ', upload at ' + UP[pu] + ' kbps at ' + clock(at(pu)) + '.',
+      peakX: px + '%',
+      peakOn: px >= 0 ? 1 : 0,
+      peakFade: px >= 0 ? '.2s' : '0s',
+      place: s.table ? (s.range === 24 ? 11 : 10) : 0,
+      many: s.table ? hours.length : 0,
+      peakY: 100 - (DOWN[pd] / MAX) * 100 + '%',
+      peakShift: px > 70 ? 'translate(calc(-100% - 12px), -50%)' : 'translate(12px, -50%)',
+      peakText: h !== null ? '' : 'Peak ' + DOWN[pd] + ' at ' + clock(at(pd)),
+      ticks,
+      hours: hours.map((b) => ({ hour: day(b.k * 60) + ', ' + clock(b.k * 60, true), down: Math.round(mean(b.d)), up: Math.round(mean(b.u)), rx: neg(mean(b.r)) })),
+      hover: (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        const i = first + Math.round(f * (N - 1 - first));
+        if (i !== s.hover) set({ hover: i });
+      },
+      leave: () => set({ hover: null }),
+      hovering: h !== null,
+      hx: hp + '%',
+      hShift: hp > 50 ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)',
+      hTime: h === null ? '' : day(at(h)) + ', ' + clock(at(h)),
+      hDown: h === null ? '' : DOWN[h] + ' kbps',
+      hUp: h === null ? '' : UP[h] + ' kbps',
+      hRx: h === null ? '' : neg(rx(h)) + ' dBm',
+      pkDown: DOWN[pd] + ' kbps',
+      pkDownAt: day(at(pd)) + ', ' + clock(at(pd)),
+      pkUp: UP[pu] + ' kbps',
+      pkUpAt: day(at(pu)) + ', ' + clock(at(pu)),
+      avDown: Math.round(mean(idx.map((i) => DOWN[i]))) + ' kbps',
+      avUp: Math.round(mean(idx.map((i) => UP[i]))) + ' kbps',
+    };
+  },
+};
+})();
+
+const wifi = (() => {
+const DEVICES = [
+  { mac: '02:00:00:00:00:01', ip: '192.168.1.11', on: true },
+  { mac: '02:00:00:00:00:02', ip: '192.168.1.12', on: true },
+  { mac: '02:00:00:00:00:03', ip: '192.168.1.13', on: false },
+  { mac: '02:00:00:00:00:04', ip: '192.168.1.14', on: false },
+  { mac: '02:00:00:00:00:05', ip: '192.168.1.15', on: false },
+];
+return {
+  init: { filter: 'all' },
+  vals: (s, set) => {
+
+    return {
+      place: s.filter === 'all' ? 1 : 0,
+      many: s.filter === 'all' ? 5 : 2,
+      isActive: s.filter === 'active' ? 'true' : 'false',
+      isAll: s.filter === 'all' ? 'true' : 'false',
+      pickActive: () => set({ filter: 'active' }),
+      pickAll: () => set({ filter: 'all' }),
+      devices: DEVICES.filter((d) => s.filter === 'all' || d.on).map((d) => ({ ...d, status: d.on ? 'Active' : 'Inactive', bg: d.on ? '#dff2e6' : '#efebf0', ink: d.on ? '#0c6232' : '#584c5c' })),
+    };
+  },
+};
+})();
+
+const tools = (() => {
+
+return {
+  init: { tool: 'Ping', dir: 'Download', pingHost: '8.8.8.8', pingCount: '4', traceHost: '8.8.8.8', traceHops: '20', job: null },
+  vals: (s, set) => {
+    const name = { Ping: 'Ping ' + s.pingHost + ', ' + s.pingCount + ' times', Speed: 'Speed test, ' + s.dir.toLowerCase(), Trace: 'Traceroute to ' + s.traceHost + ', up to ' + s.traceHops + ' hops' }[s.tool];
+    const type = (k) => (e) => set({ [k]: e.target.value });
+    return {
+      place: ['Ping', 'Speed', 'Trace'].indexOf(s.tool),
+      isPing: s.tool === 'Ping' ? 'true' : 'false',
+      showPing: s.tool === 'Ping',
+      pickPing: () => set({ tool: 'Ping' }),
+      isSpeed: s.tool === 'Speed' ? 'true' : 'false',
+      showSpeed: s.tool === 'Speed',
+      pickSpeed: () => set({ tool: 'Speed' }),
+      isTrace: s.tool === 'Trace' ? 'true' : 'false',
+      showTrace: s.tool === 'Trace',
+      pickTrace: () => set({ tool: 'Trace' }),
+      isDown: s.dir === 'Download' ? 'true' : 'false',
+      isUp: s.dir === 'Upload' ? 'true' : 'false',
+      pickDown: () => set({ dir: 'Download' }),
+      pickUp: () => set({ dir: 'Upload' }),
+      pingHost: s.pingHost, pingCount: s.pingCount, traceHost: s.traceHost, traceHops: s.traceHops,
+      typePingHost: type('pingHost'), typePingCount: type('pingCount'), typeTraceHost: type('traceHost'), typeTraceHops: type('traceHops'),
+      free: s.job === null,
+      busy: s.job !== null,
+      jobName: s.job || '',
+      run: () => set({ job: name }),
+      cancel: () => set({ job: null }),
+    };
+  },
+};
+})();
+
+const history = (() => {
+const DOTS = { Outages: '#b3261e', Restarts: '#c77700', Changes: '#2f6fd0', Actions: '#8f8394' };
+const DAYS = [
+  { label: 'Today, 29 Dec', items: [
+    { kind: 'Actions', time: '12:32 AM', title: 'Viewed diagnostics', text: 'By Admin' },
+    { kind: 'Actions', time: '12:31 AM', title: 'Refresh', text: 'Summary, by Admin', pending: true },
+  ] },
+  { label: '26 Dec', gap: true, items: [
+    { kind: 'Restarts', time: '11:30, 11:33 PM', title: 'Restarted twice', text: 'Unexpected: power cut or crash' },
+    { kind: 'Outages', time: '5:36 to 11:33 PM', title: 'Offline for 5 h 56 min', text: 'Marked offline at 5:49 PM' },
+    { kind: 'Outages', time: '4:57 to 5:36 PM', title: 'Offline for 40 min', text: 'Marked offline at 5:09 PM' },
+    { kind: 'Outages', time: '4:43 to 4:57 PM', title: 'Offline for 14 min', text: 'Marked offline at 4:55 PM' },
+    { kind: 'Outages', time: '4:25 PM', title: 'Back online', text: 'After an earlier outage' },
+  ] },
+  { label: '16 Nov', items: [
+    { kind: 'Changes', time: '1:54 PM', title: 'WAN IP changed', text: '192.0.2.21 to 192.0.2.22' },
+    { kind: 'Outages', time: '11:53 AM to 1:54 PM', title: 'Offline for 2 h 1 min', text: 'Marked offline at 12:06 PM' },
+  ] },
+  { label: '14 Nov', items: [
+    { kind: 'Restarts', time: '9:33 AM to 12:38 PM', title: 'Restarted four times', text: 'At 9:33, 9:35 and 9:57 AM, and 12:38 PM. All unexpected: power cut or crash' },
+  ] },
+  { label: '13 Nov', items: [
+    { kind: 'Changes', time: '7:24 PM', title: 'WAN IP changed', text: '192.0.2.20 to 192.0.2.21' },
+    { kind: 'Restarts', time: '7:24 PM', title: 'Restarted', text: 'Unexpected: power cut or crash' },
+    { kind: 'Changes', time: '3:15 PM', title: 'Registered with ACS', text: 'METC12345678' },
+  ] },
+];
+return {
+  init: { filter: 'All', draft: '', notes: [], noteHint: false },
+  vals: (s, set) => {
+    const keep = (e) => s.filter === 'All' || e.kind === s.filter || (s.filter === 'Notes' && e.kind === 'Notes');
+    const days = DAYS.map((d, i) => ({ ...d, items: (i === 0 ? s.notes.concat(d.items) : d.items).filter(keep).map((e) => ({ ...e, pending: !!e.pending, dot: DOTS[e.kind] || '#2b1b30' })) }))
+      .map((d) => ({ ...d, gap: !!d.gap })).filter((d) => d.items.length);
+    return {
+      filters: ['All', 'Outages', 'Restarts', 'Changes', 'Actions', 'Notes'].map((f) => ({ label: f, on: s.filter === f ? 'true' : 'false', pick: () => set({ filter: f }) })),
+      days,
+      place: ['All', 'Outages', 'Restarts', 'Changes', 'Actions', 'Notes'].indexOf(s.filter),
+      many: s.notes.length,
+      draft: s.draft,
+      typeDraft: (e) => set({ draft: e.target.value, noteHint: false }),
+      noteHint: s.noteHint,
+      saveNote: () => {
+        const text = s.draft.trim();
+        if (!text) return set({ noteHint: true });
+        set({ notes: [{ kind: 'Notes', time: 'Just now', title: 'Note by Admin', text }].concat(s.notes), draft: '', filter: 'All' });
+      },
+    };
+  },
+};
+})();
+
+const readiness = (() => {
+
+return {
+  init: { ready: true },
+  vals: (s, set) => {
+
+    return {
+
+    };
+  },
+};
+})();
+
+const parameters = (() => {
+const PARAMS = [
+  ["DownloadTransports", "Capabilities.PerformanceDiagnostic", "HTTP", "string", 1, "System"],
+  ["UploadTransports", "Capabilities.PerformanceDiagnostic", "HTTP", "string", 1, "System"],
+  ["ConfigFile", "DeviceConfig", "Hidden", "string", 1, "System"],
+  ["HardwareVersion", "DeviceInfo", "HV1.0.00.052", "string", 0, "System"],
+  ["Manufacturer", "DeviceInfo", "Metro Electronics", "string", 0, "System"],
+  ["ManufacturerOUI", "DeviceInfo", "248625", "string", 0, "System"],
+  ["MemoryStatus.Free", "DeviceInfo", "191204", "unsignedInt", 0, "System"],
+  ["Status", "WANDevice.1.X_CMCC_EponInterfaceConfig", "Up", "string", 0, "Optical"],
+  ["TXPower", "WANDevice.1.X_CMCC_EponInterfaceConfig", "15000", "int", 0, "Optical"],
+  ["TransceiverTemperature", "WANDevice.1.X_CMCC_EponInterfaceConfig", "13364", "int", 0, "Optical"],
+  ["SupplyVottage", "WANDevice.1.X_CMCC_EponInterfaceConfig", "33008", "int", 0, "Optical"],
+  ["PacketsReceived", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "44003420", "unsignedInt", 0, "Traffic"],
+  ["PacketsSent", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "12562236", "unsignedInt", 0, "Traffic"],
+  ["RBroadcastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "906901", "unsignedInt", 0, "Traffic"],
+  ["RMulticastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "574869", "unsignedInt", 0, "Traffic"],
+  ["RPausePackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "0", "unsignedInt", 0, "Traffic"],
+  ["RUnicastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "42521660", "unsignedInt", 0, "Traffic"],
+  ["SBroadcastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "3", "unsignedInt", 0, "Traffic"],
+  ["SMulticastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "0", "unsignedInt", 0, "Traffic"],
+  ["SPausePackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "0", "unsignedInt", 0, "Traffic"],
+  ["SUnicastPackets", "WANDevice.1.X_CMCC_EponInterfaceConfig.Stats", "12562243", "unsignedInt", 0, "Traffic"],
+  ["X_CMCC_WANIndex", "WANDevice.1", "1.1;PPPoE_Routed;;TR069,INTERNET", "string", 0, "System"],
+  ["WANDeviceNumberOfEntries", "Top level", "1", "unsignedInt", 0, "System"],
+];
+return {
+  init: { query: '', group: 'All' },
+  vals: (s, set) => {
+    const q = s.query.trim().toLowerCase();
+    const hit = PARAMS.filter((p) => (s.group === 'All' || p[5] === s.group || (s.group === 'Editable' && p[4])) && (!q || (p[1] + '.' + p[0] + ' ' + p[2]).toLowerCase().includes(q)));
+    return {
+      query: s.query,
+      typeQuery: (e) => set({ query: e.target.value }),
+      groups: ['All', 'System', 'Optical', 'Traffic', 'Editable'].map((g) => ({ label: g, on: s.group === g ? 'true' : 'false', pick: () => set({ group: g }) })),
+      count: 'Showing ' + hit.length + ' of 633',
+      place: ['All', 'System', 'Optical', 'Traffic', 'Editable'].indexOf(s.group),
+      many: hit.length,
+      none: hit.length === 0,
+      rows: hit.map((p) => ({ name: p[0], parent: p[1], value: /^\d{4,}$/.test(p[2]) && p[3] === 'unsignedInt' ? Number(p[2]).toLocaleString('en-US') : p[2], type: p[3], access: p[4] ? 'Editable' : 'Read only', weight: p[4] ? 650 : 400, ink: p[4] ? '#2b1b30' : '#655969' })),
+    };
+  },
+};
+})();
+
+const MODS = { trends, wifi, tools, history, readiness, parameters };
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'Main', leaving: null, live: false, menu: false, dialog: null, seen: 'Last seen 7m ago' };
+    Object.keys(MODS).forEach((k) => { this.state[k] = { ...MODS[k].init }; });
+    this.shell = (el) => { this.shellEl = el; };
+    this.stage = (el) => { this.stageEl = el; };
+    this.tabBar = (el) => { this.barEl = el; };
+    this.shown = 'Main';
+    this.run = 0;
+    this.range = 24;
+    this.pills = new WeakMap();
+    this.places = new WeakMap();
+    this.seen = new WeakSet();
+  }
+  componentDidMount() {
+    if (!window.Motion || !this.barEl) return;
+    this.setState({ live: true });
+    this.drop(false);
+    const fit = () => { this.drop(false); this.slide(false); };
+    this.sizes = new ResizeObserver(fit);
+    this.sizes.observe(this.barEl);
+    if (document.fonts) document.fonts.ready.then(fit);
+    this.down = (e) => this.press(e.target);
+    this.up = () => this.release();
+    this.key = (e) => { if (e.detail === 0) { this.press(e.target); this.release(); } };
+    this.shellEl.addEventListener('pointerdown', this.down);
+    this.shellEl.addEventListener('click', this.key);
+    window.addEventListener('pointerup', this.up);
+    window.addEventListener('pointercancel', this.up);
+  }
+  componentDidUpdate() {
+    const turned = this.state.tab !== this.shown;
+    this.slide(true);
+    const moved = this.swap();
+    this.enter(turned, moved);
+    this.zoom();
+    if (!turned) return;
+    const from = this.shown;
+    this.shown = this.state.tab;
+    this.drop(true);
+    if (this.state.leaving) this.flow(from, this.shown);
+  }
+  componentWillUnmount() {
+    this.run += 1;
+    if (this.sizes) this.sizes.disconnect();
+    clearTimeout(this.timer);
+    if (this.down && this.shellEl) {
+      this.shellEl.removeEventListener('pointerdown', this.down);
+      this.shellEl.removeEventListener('click', this.key);
+    }
+    window.removeEventListener('pointerup', this.up);
+    window.removeEventListener('pointercancel', this.up);
+  }
+  // Every button, tab and link gives a little under the finger, then springs back.
+  press(target) {
+    const el = target.closest && target.closest('button, a[href], label');
+    if (!el || this.still() || (el.tagName === 'LABEL' && !el.querySelector('input'))) return;
+    this.release();
+    this.held = el;
+    this.heldAt = performance.now();
+    window.Motion.animate(el, { scale: Math.max(0.9, Math.min(0.975, 1 - 7 / el.offsetWidth)) }, { type: 'spring', visualDuration: 0.12, bounce: 0 });
+  }
+  release() {
+    const el = this.held;
+    if (!el) return;
+    this.held = null;
+    const back = () => window.Motion.animate(el, { scale: 1 }, { type: 'spring', visualDuration: 0.3, bounce: 0.45, velocity: 0 });
+    clearTimeout(this.timer);
+    if (this.late) this.late();
+    this.late = () => { this.late = null; back(); };
+    this.timer = setTimeout(() => { if (this.late) this.late(); }, Math.max(0, 100 - (performance.now() - this.heldAt)));
+  }
+  // The dark pill behind each switch: same two-spring stretch as the tab underline.
+  slide(moving) {
+    const M = window.Motion;
+    if (!M || !this.shellEl) return;
+    this.shellEl.querySelectorAll('.flow').forEach((box) => {
+      const on = box.querySelector('[aria-pressed="true"]');
+      const el = box.querySelector('.pill');
+      if (!on || !el) return;
+      const to = [on.offsetLeft, on.offsetLeft + on.offsetWidth, on.offsetTop, on.offsetTop + on.offsetHeight];
+      let p = this.pills.get(box);
+      if (!p) {
+        p = { to: null, at: to.map((v) => M.motionValue(v)) };
+        p.draw = () => {
+          const [l, r, t, b] = p.at.map((v) => v.get());
+          const w = Math.max(8, r - l);
+          const h = Math.max(8, b - t);
+          const across = Math.min(0.2, Math.max(0, w / p.w - 1) * 0.16) * h;
+          const down = Math.min(0.06, Math.max(0, h / p.h - 1) * 0.05) * w;
+          el.style.left = l + down / 2 + 'px';
+          el.style.width = w - down + 'px';
+          el.style.top = t + across / 2 + 'px';
+          el.style.height = h - across + 'px';
+        };
+        p.at.forEach((v) => v.on('change', p.draw));
+        this.pills.set(box, p);
+      }
+      if (p.to && p.to.every((v, i) => v === to[i])) return;
+      const first = !p.to;
+      p.w = to[1] - to[0];
+      p.h = to[3] - to[2];
+      if (first || !moving || this.still()) {
+        p.at.forEach((v, i) => v.jump(to[i]));
+        p.to = to;
+        p.draw();
+        return;
+      }
+      const lead = { type: 'spring', stiffness: 460, damping: 36 };
+      const trail = { type: 'spring', stiffness: 210, damping: 25 };
+      const right = to[0] > p.to[0];
+      const lower = to[2] > p.to[2];
+      p.to = to;
+      M.animate(p.at[0], to[0], right ? trail : lead);
+      M.animate(p.at[1], to[1], right ? lead : trail);
+      M.animate(p.at[2], to[2], lower ? trail : lead);
+      M.animate(p.at[3], to[3], lower ? lead : trail);
+      const x = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, to[0] - (box.clientWidth - p.w) / 2));
+      if (Math.abs(x - box.scrollLeft) > 1) M.animate(box.scrollLeft, x, { type: 'spring', visualDuration: 0.4, bounce: 0, onUpdate: (v) => { box.scrollLeft = v; } });
+    });
+  }
+  // Lists and panels behind a switch: new content slides in from the side you moved to, and the card's height follows.
+  swap() {
+    const M = window.Motion;
+    const moved = [];
+    if (!M || !this.stageEl) return moved;
+    this.stageEl.querySelectorAll('[data-at]').forEach((el) => {
+      const at = Number(el.dataset.at);
+      const n = el.dataset.n || '';
+      const p = this.places.get(el);
+      if (p && p.at === at && p.n === n) return;
+      const before = p && (el.style.height ? parseFloat(el.style.height) : p.h);
+      el.style.height = '';
+      const h = el.offsetHeight;
+      const run = p ? p.run + 1 : 0;
+      const next = { at, n, h, run };
+      this.places.set(el, next);
+      if (!p) return;
+      moved.push(el);
+      if (this.still()) return;
+      const rows = el.querySelectorAll('tbody tr');
+      if (p.at !== at) {
+        const d = (at > p.at ? 1 : -1) * 26;
+        const move = el.dataset.axis === 'y' ? { y: [d, 0] } : { x: [d, 0] };
+        Array.from(rows.length ? rows : el.children).forEach((kid, i) => {
+          const delay = Math.min(i, 10) * 0.022;
+          M.animate(kid, { ...move, opacity: [0, 1] }, { x: { type: 'spring', visualDuration: 0.38, bounce: 0.14, delay }, y: { type: 'spring', visualDuration: 0.38, bounce: 0.14, delay }, opacity: { duration: 0.24, ease: 'easeOut', delay } });
+        });
+      } else {
+        const top = el.querySelector('li');
+        if (top) M.animate(top, { y: [-14, 0], opacity: [0, 1] }, { type: 'spring', visualDuration: 0.4, bounce: 0.14 });
+      }
+      if (Math.abs(before - h) < 1) return;
+      el.style.overflow = 'hidden';
+      M.animate(el, { height: [before, h] }, { type: 'spring', visualDuration: 0.4, bounce: 0 }).then(() => {
+        const last = this.places.get(el);
+        if (last && last.run === run) { el.style.height = ''; el.style.overflow = ''; }
+      });
+    });
+    return moved;
+  }
+  // Small things that appear: messages, results, the menu and the confirm box.
+  enter(quiet, moved) {
+    const M = window.Motion;
+    if (!M || !this.shellEl) return;
+    const fresh = Array.from(this.shellEl.querySelectorAll('[data-enter]')).filter((el) => !this.seen.has(el));
+    fresh.forEach((el) => this.seen.add(el));
+    if (quiet || this.still()) return;
+    fresh.forEach((el) => {
+      const kind = el.dataset.enter;
+      if (kind === 'up') {
+        if (moved.some((box) => box.contains(el))) return;
+        M.animate(el, { y: [10, 0], opacity: [0, 1] }, { type: 'spring', visualDuration: 0.36, bounce: 0.14 });
+      } else if (kind === 'menu') {
+        M.animate(el, { scale: [0.9, 1], y: [-6, 0], opacity: [0, 1] }, { type: 'spring', visualDuration: 0.28, bounce: 0.2, opacity: { duration: 0.14 } });
+      } else {
+        M.animate(el, { opacity: [0, 1] }, { duration: 0.2, ease: 'easeOut' });
+        M.animate(el.querySelector('.sheet'), { scale: [0.93, 1], y: [18, 0] }, { type: 'spring', visualDuration: 0.36, bounce: 0.2 });
+      }
+    });
+  }
+  leave(name, done) {
+    const el = this.shellEl && this.shellEl.querySelector('.' + name);
+    if (!el || this.still()) return done();
+    if (el.dataset.going) return undefined;
+    el.dataset.going = '1';
+    const sheet = el.querySelector('.sheet');
+    if (sheet) window.Motion.animate(sheet, { scale: 0.96, y: 10 }, { duration: 0.16, ease: 'easeOut' });
+    return window.Motion.animate(el, name === 'menu' ? { opacity: 0, scale: 0.95 } : { opacity: 0 }, { duration: 0.16, ease: 'easeOut' }).then(done);
+  }
+  closeMenu() {
+    if (this.state.menu) this.leave('menu', () => this.setState({ menu: false }));
+  }
+  // The chart zooms between time ranges instead of cutting.
+  zoom() {
+    const t = this.state.trends;
+    if (t.range === this.range) return;
+    this.range = t.range;
+    const to = MODS.trends.view(t.range);
+    const see = (view) => this.setState({ trends: { ...this.state.trends, view } });
+    if (this.zooming) this.zooming.stop();
+    if (this.still() || t.table) return see(to);
+    this.zooming = window.Motion.animate(t.view, to, { type: 'spring', visualDuration: 0.55, bounce: 0, onUpdate: see, onComplete: () => see(to) });
+  }
+  still() {
+    return !window.Motion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  go(tab) {
+    const from = this.state.tab;
+    const bar = this.barEl;
+    const shell = this.shellEl;
+    if (shell && bar && shell.scrollTop > bar.offsetTop) {
+      if (this.still()) shell.scrollTop = 0;
+      else window.Motion.animate(shell.scrollTop, 0, { type: 'spring', visualDuration: 0.45, bounce: 0, onUpdate: (v) => { shell.scrollTop = v; } });
+    }
+    this.closeMenu();
+    if (tab === from) return;
+    this.fromHeight = this.stageEl ? this.stageEl.offsetHeight : 0;
+    this.wasLeaving = this.state.leaving;
+    this.setState({ tab, leaving: this.still() ? null : from });
+  }
+  // The underline: its two ends ride separate springs, so it stretches towards the new tab and then draws itself in.
+  drop(moving) {
+    const M = window.Motion;
+    const bar = this.barEl;
+    const el = bar && bar.querySelector('.drop');
+    const on = bar && bar.querySelector('[data-label="' + LABELS[this.state.tab] + '"]');
+    if (!M || !el || !on) return;
+    const l = on.offsetLeft;
+    const r = l + on.offsetWidth;
+    this.rest = r - l;
+    if (!this.left) {
+      this.left = M.motionValue(l);
+      this.right = M.motionValue(r);
+      const draw = () => {
+        const w = Math.max(10, this.right.get() - this.left.get());
+        el.style.left = this.left.get() + 'px';
+        el.style.width = w + 'px';
+        el.style.height = Math.max(1.75, Math.min(3.5, 3 * Math.sqrt(this.rest / w))) + 'px';
+      };
+      this.left.on('change', draw);
+      this.right.on('change', draw);
+      this.draw = draw;
+    }
+    if (!moving || this.still()) {
+      this.left.jump(l);
+      this.right.jump(r);
+      this.draw();
+      return;
+    }
+    const lead = { type: 'spring', stiffness: 420, damping: 34 };
+    const trail = { type: 'spring', stiffness: 170, damping: 22 };
+    const right = l > this.left.get();
+    M.animate(this.left, l, right ? trail : lead);
+    M.animate(this.right, r, right ? lead : trail);
+    const to = Math.max(0, Math.min(bar.scrollWidth - bar.clientWidth, l - (bar.clientWidth - (r - l)) / 2));
+    if (Math.abs(to - bar.scrollLeft) > 1) M.animate(bar.scrollLeft, to, { type: 'spring', visualDuration: 0.45, bounce: 0, onUpdate: (v) => { bar.scrollLeft = v; } });
+  }
+  // The pages: the old one drifts out, the new one's cards roll in one after another from the side you are heading to.
+  flow(from, to) {
+    const M = window.Motion;
+    const stage = this.stageEl;
+    const a = stage.querySelector('[data-tab="' + from + '"]');
+    const b = stage.querySelector('[data-tab="' + to + '"]');
+    const run = (this.run += 1);
+    const order = Object.keys(LABELS);
+    const dir = order.indexOf(to) > order.indexOf(from) ? 1 : -1;
+    const cards = Array.from(b.children);
+    const water = { type: 'spring', visualDuration: 0.5, bounce: 0.16 };
+    const playing = [];
+    if (a) playing.push(M.animate(a, { x: -36 * dir, opacity: 0 }, { x: { type: 'spring', visualDuration: 0.35, bounce: 0 }, opacity: { duration: 0.17, ease: 'easeOut' } }));
+    if (this.wasLeaving === to) {
+      playing.push(M.animate(b, { x: 0, opacity: 1 }, { x: water, opacity: { duration: 0.2 } }));
+    } else {
+      cards.forEach((card, i) => {
+        const delay = 0.03 + Math.min(i, 5) * 0.05;
+        card.style.opacity = '0';
+        playing.push(M.animate(card, { x: [56 * dir, 0], y: [8, 0], opacity: [0, 1] }, { x: { ...water, delay }, y: { ...water, delay }, opacity: { duration: 0.3, ease: 'easeOut', delay } }));
+      });
+    }
+    const height = b.offsetHeight;
+    stage.style.height = this.fromHeight + 'px';
+    playing.push(M.animate(stage, { height: [this.fromHeight, height] }, { type: 'spring', visualDuration: 0.45, bounce: 0 }));
+    Promise.all(playing).then(() => {
+      if (run !== this.run) return;
+      stage.style.height = '';
+      [b, ...cards].forEach((el) => { el.style.transform = ''; el.style.opacity = ''; });
+      this.setState({ leaving: null });
+    });
+  }
+  // Adds a pending action to the top of History.
+  logged(title, text) {
+    const h = this.state.history;
+    return { history: { ...h, notes: [{ kind: 'Actions', time: 'Just now', title, text, pending: true }].concat(h.notes) } };
+  }
+  renderVals() {
+    const s = this.state;
+    const copy = COPY[s.dialog] || ['', '', '', ''];
+    const out = {
+      shell: this.shell,
+      stage: this.stage,
+      tabBar: this.tabBar,
+      tabsCls: s.live ? 'tabs live' : 'tabs',
+      flow: s.live ? 'flow' : '',
+      crumb: LABELS[s.tab],
+      seen: s.seen,
+      menuOpen: s.menu,
+      toggleMenu: () => (s.menu ? this.closeMenu() : this.setState({ menu: true })),
+      refresh: () => { this.closeMenu(); this.setState({ seen: 'Refresh requested', ...this.logged('Refresh', 'By Admin') }); },
+      askReboot: () => { this.closeMenu(); this.setState({ dialog: 'reboot' }); },
+      askReset: () => { this.closeMenu(); this.setState({ dialog: 'reset' }); },
+      askRemove: () => { this.closeMenu(); this.setState({ dialog: 'remove' }); },
+      closeDialog: () => this.leave('veil', () => this.setState({ dialog: null })),
+      confirmDialog: () => this.leave('veil', () => this.setState({ dialog: null, seen: copy[3], ...this.logged(copy[2], 'By Admin') })),
+      dialogOpen: s.dialog !== null,
+      dialogTitle: copy[0],
+      dialogBody: copy[1],
+      dialogAction: copy[2],
+    };
+    Object.keys(LABELS).forEach((n) => {
+      const gone = s.leaving === n && s.tab !== n;
+      out['on' + n] = s.tab === n || gone;
+      out['pos' + n] = gone ? 'absolute' : 'relative';
+      out['ptr' + n] = gone ? 'none' : 'auto';
+      out['hid' + n] = gone ? 'true' : 'false';
+      out['cls' + n] = s.tab === n ? 'on' : '';
+      out['cur' + n] = s.tab === n ? 'page' : 'false';
+      out['go' + n] = () => this.go(n);
+    });
+    Object.keys(MODS).forEach((k) => {
+      out[k] = MODS[k].vals(s[k], (patch) => this.setState({ [k]: { ...this.state[k], ...patch } }));
+    });
+    return out;
+  }
+}
+</script>
+</body>
+</html>
