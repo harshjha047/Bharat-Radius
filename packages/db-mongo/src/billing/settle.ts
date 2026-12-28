@@ -27,17 +27,34 @@ export interface WalletTerms {
 }
 
 /**
- * What the reseller's wallet pays for one recharge of `plan`. Prepaid model: its parent-set rate, else the plan
- * price (MRP). Revenue share: the parent-set share of the plan price. Either way the parent decides what it may sell.
+ * What `seller`'s wallet pays for one recharge of `plan`; `rate` is its own row for that plan. Prepaid model: its
+ * parent-set rate, else the plan price (MRP). Revenue share: the parent-set share of the plan price.
  */
+export function termsOf(
+  seller: Pick<ResellerDoc, '_id' | 'walletModel' | 'shareBp'>,
+  plan: Pick<PlanDoc, 'resellerId' | 'pricePaise'>,
+  rate?: Pick<ResellerRateDoc, 'walletPricePaise'> | null,
+): WalletTerms {
+  // A reseller's own plan: the ISP takes nothing, so its wallet is not debited.
+  if (plan.resellerId?.equals(seller._id)) return { amountPaise: 0, walletModel: 'prepaid' };
+  if (seller.walletModel === 'revenue_share' && seller.shareBp !== undefined) {
+    return {
+      amountPaise: sharePaise(plan.pricePaise, seller.shareBp),
+      walletModel: 'revenue_share',
+      shareBp: seller.shareBp,
+    };
+  }
+  return { amountPaise: rate?.walletPricePaise ?? plan.pricePaise, walletModel: 'prepaid' };
+}
+
+/** `termsOf` for a recharge now. The parent decides what the reseller may sell. */
 export async function walletTerms(
   db: Db,
   resellerId: ObjectId,
   plan: PlanDoc,
   session?: ClientSession,
 ): Promise<WalletTerms> {
-  // A reseller's own plan: the ISP takes nothing, so its wallet is not debited.
-  if (plan.resellerId?.equals(resellerId)) return { amountPaise: 0, walletModel: 'prepaid' };
+  if (plan.resellerId?.equals(resellerId)) return termsOf({ _id: resellerId }, plan);
   const opt = session ? { session } : {};
   const [r, seller] = await Promise.all([
     rates(db).findOne({ buyerId: resellerId, planId: plan._id }, opt),
@@ -47,14 +64,7 @@ export async function walletTerms(
   ]);
   if (r && !r.active)
     throw new MoneyError(403, 'VALIDATION_FAILED', 'This reseller is not allowed to sell this plan');
-  if (seller?.walletModel === 'revenue_share' && seller.shareBp !== undefined) {
-    return {
-      amountPaise: sharePaise(plan.pricePaise, seller.shareBp),
-      walletModel: 'revenue_share',
-      shareBp: seller.shareBp,
-    };
-  }
-  return { amountPaise: r?.walletPricePaise ?? plan.pricePaise, walletModel: 'prepaid' };
+  return termsOf(seller ?? { _id: resellerId }, plan, r);
 }
 
 export const walletPrice = async (db: Db, resellerId: ObjectId, plan: PlanDoc, session?: ClientSession) =>

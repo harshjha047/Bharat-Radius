@@ -4687,6 +4687,8 @@ export interface paths {
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
+                youPayPaise: number | null;
+                customerPricePaise: number | null;
                 gstRatePercent: number;
                 hsnSac: string;
                 extraAttributes: {
@@ -4822,6 +4824,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {
@@ -4918,6 +4922,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {
@@ -5049,6 +5055,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {
@@ -10441,6 +10449,8 @@ export interface paths {
                 simUse: number;
                 billingTypes: ('prepaid' | 'postpaid')[];
                 pricePaise: number;
+                youPayPaise: number | null;
+                customerPricePaise: number | null;
                 gstRatePercent: number;
                 hsnSac: string;
                 extraAttributes: {
@@ -10576,6 +10586,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {
@@ -14517,6 +14529,7 @@ export interface paths {
                 gstRatePercent: number;
                 walletPricePaise: number;
                 customerPricePaise: number;
+                yourCostPaise: number | null;
                 active: boolean;
                 custom: boolean;
               }[];
@@ -14594,6 +14607,7 @@ export interface paths {
                 gstRatePercent: number;
                 walletPricePaise: number;
                 customerPricePaise: number;
+                yourCostPaise: number | null;
                 active: boolean;
                 custom: boolean;
               }[];
@@ -22545,6 +22559,7 @@ export interface paths {
                 gstRatePercent: number;
                 walletPricePaise: number;
                 customerPricePaise: number;
+                yourCostPaise: number | null;
                 active: boolean;
                 custom: boolean;
               }[];
@@ -22622,6 +22637,7 @@ export interface paths {
                 gstRatePercent: number;
                 walletPricePaise: number;
                 customerPricePaise: number;
+                yourCostPaise: number | null;
                 active: boolean;
                 custom: boolean;
               }[];
@@ -23097,6 +23113,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {
@@ -23228,6 +23246,8 @@ export interface paths {
               simUse: number;
               billingTypes: ('prepaid' | 'postpaid')[];
               pricePaise: number;
+              youPayPaise: number | null;
+              customerPricePaise: number | null;
               gstRatePercent: number;
               hsnSac: string;
               extraAttributes: {

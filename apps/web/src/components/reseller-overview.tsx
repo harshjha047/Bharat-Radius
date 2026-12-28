@@ -38,11 +38,14 @@ export function ResellerOverview({
   d,
   onTab,
   showAccount = true,
+  children,
 }: {
   d: ResellerDetail;
   onTab?: OnTab;
   /** Off where the page header already shows the account details. */
   showAccount?: boolean;
+  /** Extra sections, above Recent activity. */
+  children?: ReactNode;
 }) {
   const can = useCan();
   return (
@@ -54,6 +57,7 @@ export function ResellerOverview({
         {can('nas.read') ? <Routers id={d.id} /> : null}
         {can('users.read') ? <SignIns id={d.id} onTab={onTab} /> : null}
       </div>
+      {children}
       <Activity id={d.id} />
     </div>
   );

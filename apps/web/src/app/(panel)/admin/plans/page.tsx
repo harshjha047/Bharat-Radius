@@ -148,11 +148,28 @@ export default function PlansPage() {
                 ),
             },
             { key: 'validity', header: 'Validity', cell: (p) => plural(p.validityDays, 'day') },
-            {
-              key: 'price',
-              header: 'Price',
-              cell: (p) => <span title={`+${p.gstRatePercent}% GST`}>{fmtRupees(p.pricePaise)}</span>,
-            },
+            ...(reseller
+              ? [
+                  { key: 'pay', header: 'You pay', cell: (p: Plan) => fmtRupees(p.youPayPaise ?? 0) },
+                  {
+                    key: 'customer',
+                    header: 'Customer price',
+                    cell: (p: Plan) => (
+                      <span title={`+${p.gstRatePercent}% GST`}>
+                        {fmtRupees(p.customerPricePaise ?? p.pricePaise)}
+                      </span>
+                    ),
+                  },
+                ]
+              : [
+                  {
+                    key: 'price',
+                    header: 'Price',
+                    cell: (p: Plan) => (
+                      <span title={`+${p.gstRatePercent}% GST`}>{fmtRupees(p.pricePaise)}</span>
+                    ),
+                  },
+                ]),
             {
               key: 'rate',
               header: 'MikroTik rate',

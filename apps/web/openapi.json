@@ -9098,6 +9098,12 @@
                           "pricePaise": {
                             "type": "number"
                           },
+                          "youPayPaise": {
+                            "type": ["number", "null"]
+                          },
+                          "customerPricePaise": {
+                            "type": ["number", "null"]
+                          },
                           "gstRatePercent": {
                             "type": "number"
                           },
@@ -9159,6 +9165,8 @@
                           "simUse",
                           "billingTypes",
                           "pricePaise",
+                          "youPayPaise",
+                          "customerPricePaise",
                           "gstRatePercent",
                           "hsnSac",
                           "extraAttributes",
@@ -9571,6 +9579,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -9632,6 +9646,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",
@@ -9864,6 +9880,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -9925,6 +9947,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",
@@ -10390,6 +10414,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -10451,6 +10481,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",
@@ -23936,6 +23968,12 @@
                           "pricePaise": {
                             "type": "number"
                           },
+                          "youPayPaise": {
+                            "type": ["number", "null"]
+                          },
+                          "customerPricePaise": {
+                            "type": ["number", "null"]
+                          },
                           "gstRatePercent": {
                             "type": "number"
                           },
@@ -23997,6 +24035,8 @@
                           "simUse",
                           "billingTypes",
                           "pricePaise",
+                          "youPayPaise",
+                          "customerPricePaise",
                           "gstRatePercent",
                           "hsnSac",
                           "extraAttributes",
@@ -24414,6 +24454,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -24475,6 +24521,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",
@@ -33599,6 +33647,9 @@
                           "customerPricePaise": {
                             "type": "number"
                           },
+                          "yourCostPaise": {
+                            "type": ["number", "null"]
+                          },
                           "active": {
                             "type": "boolean"
                           },
@@ -33613,6 +33664,7 @@
                           "gstRatePercent",
                           "walletPricePaise",
                           "customerPricePaise",
+                          "yourCostPaise",
                           "active",
                           "custom"
                         ],
@@ -33672,7 +33724,7 @@
             "session": []
           }
         ],
-        "x-permission": "resellers.write",
+        "x-permission": ["resellers.write", "recharges.override"],
         "parameters": [
           {
             "name": "id",
@@ -33806,6 +33858,9 @@
                           "customerPricePaise": {
                             "type": "number"
                           },
+                          "yourCostPaise": {
+                            "type": ["number", "null"]
+                          },
                           "active": {
                             "type": "boolean"
                           },
@@ -33820,6 +33875,7 @@
                           "gstRatePercent",
                           "walletPricePaise",
                           "customerPricePaise",
+                          "yourCostPaise",
                           "active",
                           "custom"
                         ],
@@ -50372,6 +50428,9 @@
                           "customerPricePaise": {
                             "type": "number"
                           },
+                          "yourCostPaise": {
+                            "type": ["number", "null"]
+                          },
                           "active": {
                             "type": "boolean"
                           },
@@ -50386,6 +50445,7 @@
                           "gstRatePercent",
                           "walletPricePaise",
                           "customerPricePaise",
+                          "yourCostPaise",
                           "active",
                           "custom"
                         ],
@@ -50445,7 +50505,7 @@
             "integrationKey": []
           }
         ],
-        "x-permission": "resellers.write",
+        "x-permission": ["resellers.write", "recharges.override"],
         "x-integration": {
           "scope": "reseller",
           "actor": true,
@@ -50584,6 +50644,9 @@
                           "customerPricePaise": {
                             "type": "number"
                           },
+                          "yourCostPaise": {
+                            "type": ["number", "null"]
+                          },
                           "active": {
                             "type": "boolean"
                           },
@@ -50598,6 +50661,7 @@
                           "gstRatePercent",
                           "walletPricePaise",
                           "customerPricePaise",
+                          "yourCostPaise",
                           "active",
                           "custom"
                         ],
@@ -51746,6 +51810,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -51807,6 +51877,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",
@@ -52277,6 +52349,12 @@
                     "pricePaise": {
                       "type": "number"
                     },
+                    "youPayPaise": {
+                      "type": ["number", "null"]
+                    },
+                    "customerPricePaise": {
+                      "type": ["number", "null"]
+                    },
                     "gstRatePercent": {
                       "type": "number"
                     },
@@ -52338,6 +52416,8 @@
                     "simUse",
                     "billingTypes",
                     "pricePaise",
+                    "youPayPaise",
+                    "customerPricePaise",
                     "gstRatePercent",
                     "hsnSac",
                     "extraAttributes",

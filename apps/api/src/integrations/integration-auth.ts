@@ -21,7 +21,7 @@ import { SessionUsers } from '../auth/session-users.js';
 import { branchContext } from '../auth/view-as.js';
 import { CONFIG, type Config } from '../config.js';
 import { AppError, forbidden, tooMany, unauthenticated } from '../errors.js';
-import type { EndpointOptions } from '../http/endpoint.js';
+import { permissionsOf, type EndpointOptions } from '../http/endpoint.js';
 import { MONGO } from '../infra/infra.module.js';
 import { countRateLimited } from '../metrics.js';
 import { TokenBuckets, type Cooldown, type Rate, type Take } from './token-bucket.js';
@@ -409,8 +409,7 @@ export class IntegrationAuth {
     const actor = actorId && actorName ? { id: actorId, name: actorName } : undefined;
 
     const sensitive =
-      opts.integration?.sensitive === true ||
-      (opts.permission !== undefined && SENSITIVE.has(opts.permission));
+      opts.integration?.sensitive === true || permissionsOf(opts).some((p) => SENSITIVE.has(p));
     await this.admit(c.doc, req, sensitive, need);
     if (opts.integration) await this.routeLimits(c.doc, req, opts.integration);
     if (opts.integration?.highImpact) await this.countHighImpact(c.doc, req);
