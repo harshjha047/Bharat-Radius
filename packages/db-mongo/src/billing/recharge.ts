@@ -355,6 +355,30 @@ export async function performRecharge(
   return { recharge: doc, subscriber: updated, replayed: false };
 }
 
+/** A reseller below level 1 may refund a recharge for this long. */
+const REFUND_WINDOW_HOURS = 24;
+
+/**
+ * Why `self`, a reseller below level 1, may not refund this recharge; null when it may. `payer` is the reseller whose
+ * wallet paid, `expiresAt` the customer's expiry now. ISP staff and level 1 have none of these limits.
+ */
+export function branchRefundProblem(
+  rc: RechargeDoc,
+  self: ObjectId,
+  payer: Pick<ResellerDoc, '_id' | 'ancestors'> | null | undefined,
+  expiresAt: Date | null | undefined,
+): string | null {
+  if (rc.channel === 'online')
+    return 'This recharge was paid online; only ISP staff or the level 1 reseller can refund it';
+  if (!rc.walletId || !payer || ![...payer.ancestors, payer._id].some((r) => r.equals(self)))
+    return 'No wallet in your branch paid for this recharge, so you cannot refund it';
+  if (Date.now() - rc.rechargeDate.getTime() > REFUND_WINDOW_HOURS * 3_600_000)
+    return `A recharge can only be refunded within ${REFUND_WINDOW_HOURS} hours`;
+  if (expiresAt?.getTime() !== rc.newExpiresAt.getTime())
+    return 'The customer’s expiry has changed since this recharge, so it cannot be refunded';
+  return null;
+}
+
 /**
  * Refund / reversal (accounts team §17): a new REFUND credit to the wallet that paid, recharge marked REVERSED,
  * credit note against its invoice, expiry and plan rolled back while this recharge is still the latest.
@@ -363,7 +387,14 @@ export async function performRecharge(
 export async function reverseRecharge(
   db: Db,
   session: ClientSession,
-  input: { tenant: BillingTenant; recharge: RechargeDoc; reason: string; actor: string },
+  input: {
+    tenant: BillingTenant;
+    recharge: RechargeDoc;
+    reason: string;
+    actor: string;
+    /** The refunding reseller when it is below level 1: branchRefundProblem applies. */
+    belowLevel1?: ObjectId | null;
+  },
 ): Promise<RechargeDoc> {
   const rc = await recharges(db).findOne(
     { _id: input.recharge._id, tenantId: input.recharge.tenantId },
@@ -371,6 +402,18 @@ export async function reverseRecharge(
   );
   if (!rc) throw new MoneyError(404, 'NOT_FOUND', 'Recharge not found');
   if (rc.status !== 'SUCCESS') throw new MoneyError(409, 'CONFLICT', 'This recharge is already reversed');
+  const sub = await db
+    .collection<SubscriberDoc>('subscribers')
+    .findOne({ _id: rc.subscriberId }, { session });
+  if (input.belowLevel1) {
+    const payer =
+      rc.siteResellerId &&
+      (await db
+        .collection<ResellerDoc>('resellers')
+        .findOne({ _id: rc.siteResellerId }, { session, projection: { ancestors: 1 } }));
+    const problem = branchRefundProblem(rc, input.belowLevel1, payer, sub?.expiresAt);
+    if (problem) throw new MoneyError(409, 'CONFLICT', problem);
+  }
 
   if (rc.unlimited && rc.walletId)
     await addToTotals(db, session, rc.walletId, 'refundedPaise', rc.amountPaise);
@@ -387,9 +430,6 @@ export async function reverseRecharge(
         })
       : null;
 
-  const sub = await db
-    .collection<SubscriberDoc>('subscribers')
-    .findOne({ _id: rc.subscriberId }, { session });
   if (sub && sub.expiresAt?.getTime() === rc.newExpiresAt.getTime()) {
     const set: Record<string, unknown> = { expiresAt: rc.oldExpiresAt ?? new Date() };
     if (rc.oldPlanId) set.planId = rc.oldPlanId;

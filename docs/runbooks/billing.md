@@ -51,6 +51,7 @@ Settings → SMS: the provider's HTTP GET URL with placeholders `{apiKey} {sende
 - Recharge popup edits (`recharges.override`: ISP Admin, Reseller Owner): customer total incl. GST (whole rupees) and valid-until (ends 23:59:59 IST), with a reason. Only the invoice, cash payment and expiry change; the wallet debit stays price/share × periods. Resellers may shorten the period but not extend it beyond what they paid for; staff may set any date after the period start. Recorded on the recharge (`override`: quoted → set) and in the audit log.
 - Recharges are refused with "Insufficient Wallet Balance" when the balance (plus credit limit) is short; nothing is deducted.
 - Refund: REFUND ledger entry, credit note, expiry rolled back if it was the latest recharge. Nothing is deleted.
+- Who can refund: anyone with `wallets.refund` (*Reverse & refund*). Resellers get it by a tick at every level, only from a parent that has it; it is never inherited. ISP staff and level 1 can refund any recharge. Below level 1 only within 24 hours, while the customer's expiry is still the one this recharge set, and only when a wallet in the reseller's own branch paid (not online, not staff cash). Credit notes on invoices: ISP staff and level 1 only.
 - Invoice numbers: `PREFIX/2627/00001`, consecutive per financial year; CGST+SGST when the customer's state is the ISP's GST state, otherwise IGST.
 
 ## Run a billing job by hand

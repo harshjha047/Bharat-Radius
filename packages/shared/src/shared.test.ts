@@ -73,7 +73,9 @@ describe('roles', () => {
 });
 
 describe('reseller permissions', () => {
-  const ordinary = RESELLER_PERMISSIONS.filter((p) => !L1_ONLY_PERMISSIONS.includes(p));
+  const ordinary = RESELLER_PERMISSIONS.filter(
+    (p) => !L1_ONLY_PERMISSIONS.includes(p) && p !== 'wallets.refund',
+  );
   it('absent lists inherit; each level can only narrow what is above it', () => {
     expect(effectiveResellerPermissions([{}])).toEqual(ordinary);
     expect(effectiveResellerPermissions([{}, {}])).toEqual(ordinary);
@@ -93,12 +95,8 @@ describe('reseller permissions', () => {
   });
 
   it('level-1-only permissions: ticked on level 1 only, never inherited, never below level 1', () => {
-    const l1 = { permissions: ['subscribers.read', 'subscribers.delete', 'wallets.refund'] };
-    expect(effectiveResellerPermissions([l1])).toEqual([
-      'subscribers.read',
-      'subscribers.delete',
-      'wallets.refund',
-    ]);
+    const l1 = { permissions: ['subscribers.read', 'subscribers.delete'] };
+    expect(effectiveResellerPermissions([l1])).toEqual(['subscribers.read', 'subscribers.delete']);
     expect(effectiveResellerPermissions([l1, {}])).toEqual(['subscribers.read']);
     expect(effectiveResellerPermissions([l1, { permissions: ['subscribers.delete'] }])).toEqual([]);
     expect(effectiveResellerPermissions([{}]).some((p) => L1_ONLY_PERMISSIONS.includes(p))).toBe(false);
@@ -109,6 +107,25 @@ describe('reseller permissions', () => {
     expect(effectiveResellerPermissions([plans])).toContain('plans.write');
     expect(effectiveResellerPermissions([plans, {}])).not.toContain('plans.write');
     expect(grantableToChild([plans])).not.toContain('plans.write');
+  });
+
+  it('Reverse & refund: any level, only through a parent that has it, never inherited', () => {
+    const yes = { permissions: ['subscribers.read', 'wallets.refund'] };
+    const no = { permissions: ['subscribers.read'] };
+    const has = (...chain: { permissions?: string[] }[]) =>
+      effectiveResellerPermissions(chain).includes('wallets.refund');
+    expect([has(yes), has(yes, yes), has(yes, yes, yes)]).toEqual([true, true, true]);
+    expect([has({}), has(yes, {}), has(yes, {}, yes), has(yes, yes, {})]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect([has(no, yes), has(yes, no, yes)]).toEqual([false, false]);
+    expect(grantableToChild([yes])).toContain('wallets.refund');
+    expect(grantableToChild([yes, yes])).toContain('wallets.refund');
+    expect(grantableToChild([yes, {}])).not.toContain('wallets.refund');
+    expect(grantableToChild([no])).not.toContain('wallets.refund');
   });
 });
 

@@ -14,8 +14,9 @@ const RULES = [
   'A parent can only give what it is allowed itself. ISP staff can give any reseller permission to a top-level reseller.',
   'A sign-in gets the permissions of its role, cut down to what its reseller is allowed. A role never adds more.',
   'Taking a permission away takes it from that reseller and every reseller below it, straight away. Their sign-ins are signed in again.',
-  'A reseller added with everything ticked inherits: it keeps whatever its parent has, including anything its parent is given later.',
-  '“Level 1 only” permissions (delete customers, export customers, reversals and refunds, assigning cases) can only be given by ISP staff to a reseller directly under the ISP. They are off until ticked, never inherited, and no reseller below level 1 can have them.',
+  'A reseller added with the ticks left as they are inherits: it keeps whatever its parent has, including anything its parent is given later, except what needs its own tick.',
+  '“Reverse & refund” needs its own tick at every level. It is off until ticked and never inherited, and a parent can only give it when it has it itself. Below level 1 a recharge can be refunded only within 24 hours, while it still sets the customer’s expiry, and only when a wallet in that reseller’s own branch paid; online payments are refunded by ISP staff or level 1. Credit notes on invoices stay with ISP staff and level 1.',
+  '“Level 1 only” permissions (delete customers, export customers, assigning cases, managing plans) can only be given by ISP staff to a reseller directly under the ISP. They are off until ticked, never inherited, and no reseller below level 1 can have them.',
   '“ISP staff only” permissions can never be given to a reseller.',
 ];
 

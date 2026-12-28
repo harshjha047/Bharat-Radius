@@ -11720,9 +11720,9 @@
                         "tickets.write",
                         "users.read",
                         "users.write",
+                        "wallets.refund",
                         "subscribers.delete",
                         "subscribers.export",
-                        "wallets.refund",
                         "tickets.assign",
                         "plans.write"
                       ]
@@ -12457,9 +12457,9 @@
                         "tickets.write",
                         "users.read",
                         "users.write",
+                        "wallets.refund",
                         "subscribers.delete",
                         "subscribers.export",
-                        "wallets.refund",
                         "tickets.assign",
                         "plans.write"
                       ]
@@ -24916,9 +24916,9 @@
                         "tickets.write",
                         "users.read",
                         "users.write",
+                        "wallets.refund",
                         "subscribers.delete",
                         "subscribers.export",
-                        "wallets.refund",
                         "tickets.assign",
                         "plans.write"
                       ]
@@ -25663,9 +25663,9 @@
                         "tickets.write",
                         "users.read",
                         "users.write",
+                        "wallets.refund",
                         "subscribers.delete",
                         "subscribers.export",
-                        "wallets.refund",
                         "tickets.assign",
                         "plans.write"
                       ]
@@ -30047,6 +30047,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -30075,6 +30078,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -30420,6 +30424,9 @@
                               }
                             ]
                           },
+                          "canRefund": {
+                            "type": "boolean"
+                          },
                           "replayed": {
                             "type": "boolean"
                           },
@@ -30448,6 +30455,7 @@
                           "sharePercent",
                           "override",
                           "reversal",
+                          "canRefund",
                           "createdAt"
                         ],
                         "additionalProperties": false
@@ -30733,6 +30741,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -30761,6 +30772,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -30803,7 +30815,7 @@
     },
     "/api/v1/recharges/{id}/refund": {
       "post": {
-        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers)",
+        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back. Resellers below level 1: within 24 hours, while it still sets the expiry, paid by a wallet in their branch",
         "tags": ["recharges"],
         "security": [
           {
@@ -31057,6 +31069,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -31085,6 +31100,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -47270,6 +47286,9 @@
                               }
                             ]
                           },
+                          "canRefund": {
+                            "type": "boolean"
+                          },
                           "replayed": {
                             "type": "boolean"
                           },
@@ -47298,6 +47317,7 @@
                           "sharePercent",
                           "override",
                           "reversal",
+                          "canRefund",
                           "createdAt"
                         ],
                         "additionalProperties": false
@@ -47630,6 +47650,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -47658,6 +47681,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -48109,6 +48133,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -48137,6 +48164,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -48576,7 +48604,7 @@
     },
     "/api/v1/integrations/reseller/recharges/{id}/refund": {
       "post": {
-        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back (ISP staff, level-1 resellers) (panel POST /recharges/:id/refund)",
+        "summary": "Reverse a recharge: REFUND entry, credit note, expiry rolled back. Resellers below level 1: within 24 hours, while it still sets the expiry, paid by a wallet in their branch (panel POST /recharges/:id/refund)",
         "tags": ["integrations-reseller"],
         "security": [
           {
@@ -48838,6 +48866,9 @@
                         }
                       ]
                     },
+                    "canRefund": {
+                      "type": "boolean"
+                    },
                     "replayed": {
                       "type": "boolean"
                     },
@@ -48866,6 +48897,7 @@
                     "sharePercent",
                     "override",
                     "reversal",
+                    "canRefund",
                     "createdAt"
                   ],
                   "additionalProperties": false
@@ -72058,6 +72090,9 @@
                               }
                             ]
                           },
+                          "canRefund": {
+                            "type": "boolean"
+                          },
                           "replayed": {
                             "type": "boolean"
                           },
@@ -72086,6 +72121,7 @@
                           "sharePercent",
                           "override",
                           "reversal",
+                          "canRefund",
                           "createdAt"
                         ],
                         "additionalProperties": false

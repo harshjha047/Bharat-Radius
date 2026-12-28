@@ -10,7 +10,7 @@ import { CopyButton, Field } from '@/components/ui/misc';
 import { applyServerErrors, changedOnly } from '@/lib/forms';
 import { useCan, type Permission } from '@/lib/auth';
 import { PermissionPicker } from '@/components/reseller-permissions';
-import { isL1Only } from '@/lib/permission-info';
+import { needsOwnTick } from '@/lib/permission-info';
 import type { Reseller } from '@/lib/queries';
 import { usePincodeAutofill } from '@/lib/pincode';
 import { cn, newPassword } from '@/lib/utils';
@@ -113,9 +113,9 @@ export function ResellerForm({
 }) {
   const editing = !!reseller;
   const canAddLogin = useCan()('users.write') && !editing;
-  // Level-1-only permissions are sensitive and never inherited: off until ISP staff tick them.
+  // Sensitive permissions are never inherited: off until ticked.
   const [picked, setPicked] = useState<Set<Permission>>(
-    () => new Set(grantable?.filter((p) => !isL1Only(p))),
+    () => new Set(grantable?.filter((p) => !needsOwnTick(p))),
   );
   const {
     register,
@@ -140,10 +140,10 @@ export function ResellerForm({
     const body = editing ? changedOnly(toBody(v, true), toBody(defaults(reseller), true)) : toBody(v, false);
     if (!staff) delete body.creditLimitPaise;
     if (canAddLogin && v.createLogin) body.owner = { password: v.loginPassword };
-    // Every ordinary permission ticked and no level-1-only one = inherit: it keeps whatever its parent has, now
-    // and later. Anything else is sent as an explicit list.
+    // Every ordinary permission ticked and no sensitive one = inherit: it keeps whatever its parent has, now and
+    // later. Anything else is sent as an explicit list.
     if (!editing && grantable) {
-      const inherit = grantable.every((p) => picked.has(p) !== isL1Only(p));
+      const inherit = grantable.every((p) => picked.has(p) !== needsOwnTick(p));
       if (!inherit) body.permissions = grantable.filter((p) => picked.has(p));
     }
     if (editing && !Object.keys(body).length) return onCancel();
@@ -232,8 +232,8 @@ export function ResellerForm({
           <fieldset className="space-y-3 rounded-xl border p-4 sm:col-span-2">
             <legend className="px-1 text-sm font-medium">Permissions</legend>
             <p className="text-xs text-muted-foreground">
-              What this reseller and its sign-ins may do. Leave everything ticked to give it all you have. You
-              can change this later on its page.
+              What this reseller and its sign-ins may do. Leave the ticks as they are to give it all you have
+              except what needs its own tick. You can change this later on its page.
             </p>
             <PermissionPicker
               grantable={grantable}

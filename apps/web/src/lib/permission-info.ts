@@ -139,8 +139,9 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
   'wallets.refund': {
     label: 'Reverse & refund',
     group: 'Wallet & billing',
-    allows: 'Reverse a recharge, payment or balance transfer.',
-    whenRemoved: 'Recharges and invoices can no longer be reversed from its panel; ask ISP staff.',
+    allows:
+      'Refund a recharge: the wallet that paid gets its money back and the expiry goes back. Below level 1 only within 24 hours, while the recharge still sets the customer’s expiry, and only when a wallet in its own branch paid (not online payments).',
+    whenRemoved: 'The Refund button is hidden, for it and every reseller below it; ask ISP staff.',
   },
   'wallets.adjust': {
     label: 'Manual wallet adjustment',
@@ -282,9 +283,9 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'tickets.write',
   'users.read',
   'users.write',
+  'wallets.refund',
   'subscribers.delete',
   'subscribers.export',
-  'wallets.refund',
   'tickets.assign',
   'plans.write',
 ];
@@ -295,12 +296,13 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
 export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
   'subscribers.delete',
   'subscribers.export',
-  'wallets.refund',
   'tickets.assign',
   'plans.write',
 ];
 const L1_SET: ReadonlySet<Permission> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1Only = (p: Permission) => L1_SET.has(p);
+/** Never inherited: off until ticked for each reseller itself. */
+export const needsOwnTick = (p: Permission) => p === 'wallets.refund' || isL1Only(p);
 const RESELLER_SET: ReadonlySet<Permission> = new Set(RESELLER_PERMISSIONS);
 export const isResellerGrantable = (p: Permission) => RESELLER_SET.has(p);
 
