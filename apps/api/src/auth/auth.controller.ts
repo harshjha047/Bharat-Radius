@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { MongoHandle, ResellerDoc, TenantDoc } from '@isp/db-mongo';
+import { belowLevel1 } from '../billing/common.js';
 import { AppError } from '../errors.js';
 import { MONGO } from '../infra/infra.module.js';
 import { brandingView, effectiveBranding } from '../resellers/branding.js';
@@ -39,6 +40,8 @@ const meView = z.object({
   viewAs: z
     .object({ resellerId: z.string(), code: z.string(), name: z.string(), byName: z.string() })
     .nullable(),
+  /** A reseller below level 1 (not directly under the ISP): it cannot change a customer's expiry date by hand. */
+  belowLevel1: z.boolean(),
   /** F-8: the reseller's (or nearest parent's) name and logo for the panel header; null = ISP default. */
   branding: brandingView.nullable(),
   /** The ISP admin turned on the sidebar Updates banner (ISP settings). */
@@ -200,6 +203,7 @@ export class AuthController {
       viewAs: v
         ? { resellerId: v.resellerId.toHexString(), code: v.code, name: v.name, byName: v.byName }
         : null,
+      belowLevel1: belowLevel1(ctx) !== null,
       branding,
       showUpdates: flags.showUpdates,
       features: { advancedAddressing: flags.advancedAddressing },

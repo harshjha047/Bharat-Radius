@@ -1305,6 +1305,9 @@
                         }
                       ]
                     },
+                    "belowLevel1": {
+                      "type": "boolean"
+                    },
                     "branding": {
                       "anyOf": [
                         {
@@ -1348,6 +1351,7 @@
                     "mfa",
                     "requireMfa",
                     "viewAs",
+                    "belowLevel1",
                     "branding",
                     "showUpdates",
                     "features"
@@ -11725,7 +11729,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 54,
+                    "maxItems": 56,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -11753,6 +11757,7 @@
                         "users.read",
                         "users.write",
                         "wallets.refund",
+                        "subscribers.cancel_plan",
                         "subscribers.delete",
                         "subscribers.export",
                         "tickets.assign",
@@ -12462,7 +12467,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 54,
+                    "maxItems": 56,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -12490,6 +12495,7 @@
                         "users.read",
                         "users.write",
                         "wallets.refund",
+                        "subscribers.cancel_plan",
                         "subscribers.delete",
                         "subscribers.export",
                         "tickets.assign",
@@ -16439,6 +16445,298 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscribers/{id}/cancel-plan": {
+      "post": {
+        "summary": "Cancel the running prepaid plan: it expires now and the session is disconnected; no money is returned",
+        "tags": ["subscribers"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "subscribers.cancel_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["reason"]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -24937,7 +25235,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 54,
+                    "maxItems": 56,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -24965,6 +25263,7 @@
                         "users.read",
                         "users.write",
                         "wallets.refund",
+                        "subscribers.cancel_plan",
                         "subscribers.delete",
                         "subscribers.export",
                         "tickets.assign",
@@ -25684,7 +25983,7 @@
                     "type": "boolean"
                   },
                   "permissions": {
-                    "maxItems": 54,
+                    "maxItems": 56,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -25712,6 +26011,7 @@
                         "users.read",
                         "users.write",
                         "wallets.refund",
+                        "subscribers.cancel_plan",
                         "subscribers.delete",
                         "subscribers.export",
                         "tickets.assign",
@@ -42626,6 +42926,7 @@
                         "subscribers.write",
                         "subscribers.delete",
                         "subscribers.kick",
+                        "subscribers.cancel_plan",
                         "subscribers.password.reveal",
                         "subscribers.export",
                         "kyc.view",
@@ -42790,6 +43091,7 @@
                         "subscribers.write",
                         "subscribers.delete",
                         "subscribers.kick",
+                        "subscribers.cancel_plan",
                         "subscribers.password.reveal",
                         "subscribers.export",
                         "kyc.view",
@@ -43537,6 +43839,303 @@
                     "required": ["type", "result", "reason", "nasIp", "errorCause", "latencyMs", "at"],
                     "additionalProperties": false
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message", "requestId"],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/reseller/customers/{id}/cancel-plan": {
+      "post": {
+        "summary": "Cancel the running prepaid plan: it expires now and the session is disconnected; no money is returned (panel POST /subscribers/:id/cancel-plan)",
+        "tags": ["integrations-reseller"],
+        "security": [
+          {
+            "integrationKey": []
+          }
+        ],
+        "x-permission": "subscribers.cancel_plan",
+        "x-integration": {
+          "scope": "reseller",
+          "actor": true,
+          "reseller": "write"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  }
+                },
+                "required": ["reason"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "customerNo": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "phone": {
+                      "type": "string"
+                    },
+                    "altPhone": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "address": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "gstin": {
+                      "type": ["string", "null"]
+                    },
+                    "billingType": {
+                      "type": "string",
+                      "enum": ["prepaid", "postpaid"]
+                    },
+                    "connectionType": {
+                      "type": "string",
+                      "enum": ["pppoe", "hotspot", "static"]
+                    },
+                    "planId": {
+                      "type": ["string", "null"]
+                    },
+                    "expiresAt": {
+                      "type": ["string", "null"]
+                    },
+                    "activatedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["active", "inactive", "new", "suspended", "disabled", "terminated"]
+                    },
+                    "suspendReason": {
+                      "type": ["string", "null"]
+                    },
+                    "passwordState": {
+                      "type": "string",
+                      "enum": ["set", "pending", "learned"]
+                    },
+                    "radiusState": {
+                      "type": "string",
+                      "enum": ["blocked", "expired", "fup", "active"]
+                    },
+                    "network": {
+                      "type": "object",
+                      "properties": {
+                        "staticIp": {
+                          "type": ["string", "null"]
+                        },
+                        "fixedNasId": {
+                          "type": ["string", "null"]
+                        },
+                        "macLock": {
+                          "type": ["string", "null"]
+                        },
+                        "macBindPendingSince": {
+                          "type": ["string", "null"]
+                        },
+                        "simUse": {
+                          "type": ["number", "null"]
+                        },
+                        "popName": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "staticIp",
+                        "fixedNasId",
+                        "macLock",
+                        "macBindPendingSince",
+                        "simUse",
+                        "popName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "fupActive": {
+                      "type": "boolean"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "kycStatus": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notes": {
+                      "type": ["string", "null"]
+                    },
+                    "syncStatus": {
+                      "type": "string",
+                      "enum": ["synced", "pending", "error"]
+                    },
+                    "reseller": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "code", "name"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nas": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ip": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "online": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["ip", "name", "online"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "pppoePassword": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "customerNo",
+                    "username",
+                    "name",
+                    "phone",
+                    "altPhone",
+                    "email",
+                    "address",
+                    "gstin",
+                    "billingType",
+                    "connectionType",
+                    "planId",
+                    "expiresAt",
+                    "activatedAt",
+                    "status",
+                    "suspendReason",
+                    "passwordState",
+                    "radiusState",
+                    "network",
+                    "fupActive",
+                    "kycStatus",
+                    "tags",
+                    "notes",
+                    "syncStatus",
+                    "reseller",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

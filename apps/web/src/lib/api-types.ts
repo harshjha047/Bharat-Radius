@@ -780,6 +780,7 @@ export interface paths {
                 name: string;
                 byName: string;
               } | null;
+              belowLevel1: boolean;
               branding: {
                 name: string | null;
                 logoUrl: string | null;
@@ -5638,6 +5639,7 @@ export interface paths {
               | 'users.read'
               | 'users.write'
               | 'wallets.refund'
+              | 'subscribers.cancel_plan'
               | 'subscribers.delete'
               | 'subscribers.export'
               | 'tickets.assign'
@@ -5935,6 +5937,7 @@ export interface paths {
               | 'users.read'
               | 'users.write'
               | 'wallets.refund'
+              | 'subscribers.cancel_plan'
               | 'subscribers.delete'
               | 'subscribers.export'
               | 'tickets.assign'
@@ -7367,6 +7370,120 @@ export interface paths {
         cookie?: never;
       };
       requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              warnings?: string[];
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/subscribers/{id}/cancel-plan': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel the running prepaid plan: it expires now and the session is disconnected; no money is returned */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            reason: string;
+          };
+        };
+      };
       responses: {
         /** @description OK */
         200: {
@@ -10768,6 +10885,7 @@ export interface paths {
               | 'users.read'
               | 'users.write'
               | 'wallets.refund'
+              | 'subscribers.cancel_plan'
               | 'subscribers.delete'
               | 'subscribers.export'
               | 'tickets.assign'
@@ -11065,6 +11183,7 @@ export interface paths {
               | 'users.read'
               | 'users.write'
               | 'wallets.refund'
+              | 'subscribers.cancel_plan'
               | 'subscribers.delete'
               | 'subscribers.export'
               | 'tickets.assign'
@@ -19034,6 +19153,7 @@ export interface paths {
               | 'subscribers.write'
               | 'subscribers.delete'
               | 'subscribers.kick'
+              | 'subscribers.cancel_plan'
               | 'subscribers.password.reveal'
               | 'subscribers.export'
               | 'kyc.view'
@@ -19189,6 +19309,7 @@ export interface paths {
               | 'subscribers.write'
               | 'subscribers.delete'
               | 'subscribers.kick'
+              | 'subscribers.cancel_plan'
               | 'subscribers.password.reveal'
               | 'subscribers.export'
               | 'kyc.view'
@@ -19519,6 +19640,120 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/customers/{id}/cancel-plan': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel the running prepaid plan: it expires now and the session is disconnected; no money is returned (panel POST /subscribers/:id/cancel-plan) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            reason: string;
+          };
+        };
+      };
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              customerNo: string;
+              username: string;
+              name: string;
+              phone: string;
+              altPhone: string | null;
+              email: string | null;
+              address: {
+                [key: string]: unknown;
+              };
+              gstin: string | null;
+              /** @enum {string} */
+              billingType: 'prepaid' | 'postpaid';
+              /** @enum {string} */
+              connectionType: 'pppoe' | 'hotspot' | 'static';
+              planId: string | null;
+              expiresAt: string | null;
+              activatedAt: string | null;
+              /** @enum {string} */
+              status: 'active' | 'inactive' | 'new' | 'suspended' | 'disabled' | 'terminated';
+              suspendReason: string | null;
+              /** @enum {string} */
+              passwordState: 'set' | 'pending' | 'learned';
+              /** @enum {string} */
+              radiusState: 'blocked' | 'expired' | 'fup' | 'active';
+              network: {
+                staticIp: string | null;
+                fixedNasId: string | null;
+                macLock: string | null;
+                macBindPendingSince: string | null;
+                simUse: number | null;
+                popName: string | null;
+              };
+              fupActive: boolean;
+              warnings?: string[];
+              kycStatus: string;
+              tags: string[];
+              notes: string | null;
+              /** @enum {string} */
+              syncStatus: 'synced' | 'pending' | 'error';
+              reseller: {
+                id: string;
+                code: string;
+                name: string;
+              } | null;
+              nas?: {
+                ip: string;
+                name: string | null;
+                online: boolean;
+              } | null;
+              createdAt: string;
+              updatedAt: string;
+              pppoePassword?: string;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

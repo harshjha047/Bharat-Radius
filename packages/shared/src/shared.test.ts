@@ -72,9 +72,16 @@ describe('roles', () => {
   });
 });
 
+describe('Cancel plan', () => {
+  it('of the built-in roles only ISP Admin and Reseller Owner have it', () => {
+    const having = BUILT_IN_ROLES.filter((r) => r.permissions.includes('subscribers.cancel_plan'));
+    expect(having.map((r) => r.name)).toEqual(['ISP Admin', 'Reseller Owner']);
+  });
+});
+
 describe('reseller permissions', () => {
   const ordinary = RESELLER_PERMISSIONS.filter(
-    (p) => !L1_ONLY_PERMISSIONS.includes(p) && p !== 'wallets.refund',
+    (p) => !L1_ONLY_PERMISSIONS.includes(p) && p !== 'wallets.refund' && p !== 'subscribers.cancel_plan',
   );
   it('absent lists inherit; each level can only narrow what is above it', () => {
     expect(effectiveResellerPermissions([{}])).toEqual(ordinary);
@@ -109,11 +116,14 @@ describe('reseller permissions', () => {
     expect(grantableToChild([plans])).not.toContain('plans.write');
   });
 
-  it('Reverse & refund: any level, only through a parent that has it, never inherited', () => {
-    const yes = { permissions: ['subscribers.read', 'wallets.refund'] };
+  it.each([
+    ['Reverse & refund', 'wallets.refund'],
+    ['Cancel plan', 'subscribers.cancel_plan'],
+  ] as const)('%s: any level, only through a parent that has it, never inherited', (_, perm) => {
+    const yes = { permissions: ['subscribers.read', perm] };
     const no = { permissions: ['subscribers.read'] };
     const has = (...chain: { permissions?: string[] }[]) =>
-      effectiveResellerPermissions(chain).includes('wallets.refund');
+      effectiveResellerPermissions(chain).includes(perm);
     expect([has(yes), has(yes, yes), has(yes, yes, yes)]).toEqual([true, true, true]);
     expect([has({}), has(yes, {}), has(yes, {}, yes), has(yes, yes, {})]).toEqual([
       false,
@@ -122,10 +132,10 @@ describe('reseller permissions', () => {
       false,
     ]);
     expect([has(no, yes), has(yes, no, yes)]).toEqual([false, false]);
-    expect(grantableToChild([yes])).toContain('wallets.refund');
-    expect(grantableToChild([yes, yes])).toContain('wallets.refund');
-    expect(grantableToChild([yes, {}])).not.toContain('wallets.refund');
-    expect(grantableToChild([no])).not.toContain('wallets.refund');
+    expect(grantableToChild([yes])).toContain(perm);
+    expect(grantableToChild([yes, yes])).toContain(perm);
+    expect(grantableToChild([yes, {}])).not.toContain(perm);
+    expect(grantableToChild([no])).not.toContain(perm);
   });
 });
 

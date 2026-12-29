@@ -9,6 +9,7 @@ export const PERMISSION_GROUPS: { label: string; items: [Permission, string][] }
       ['subscribers.write', 'Create, edit, suspend'],
       ['subscribers.delete', 'Delete subscribers'],
       ['subscribers.kick', 'Kick sessions'],
+      ['subscribers.cancel_plan', 'Cancel plan'],
       ['subscribers.password.reveal', 'See PPPoE passwords'],
       ['subscribers.export', 'Export to Excel'],
       ['kyc.view', 'Open KYC / CAF documents (logged)'],

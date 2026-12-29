@@ -26,6 +26,7 @@ import {
 } from '@isp/db-mongo';
 import {
   RESELLER_PERMISSIONS,
+  TICK_EVERY_LEVEL_PERMISSIONS,
   effectiveResellerPermissions,
   grantableToChild,
   type Permission,
@@ -517,8 +518,8 @@ export class ResellersService {
       this.assertGrantable(b.permissions, grantableToChild(above));
       const before = effectiveResellerPermissions([...above, cur]);
       removed = before.filter((p) => !b.permissions!.includes(p));
-      // Nobody below can hold it by right: a tick left from before a move must not come alive when this one gets it.
-      if (!before.includes('wallets.refund')) removed.push('wallets.refund');
+      // Nobody below can hold these by right: a tick left from before a move must not come alive when this one gets it.
+      removed.push(...TICK_EVERY_LEVEL_PERMISSIONS.filter((p) => !before.includes(p)));
     }
     const set: Record<string, unknown> = { updatedAt: new Date(), updatedBy: ctx.userId.toHexString() };
     const unset: Record<string, ''> = {};

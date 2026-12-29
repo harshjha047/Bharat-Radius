@@ -3,6 +3,7 @@ export const PERMISSIONS = [
   'subscribers.write',
   'subscribers.delete',
   'subscribers.kick',
+  'subscribers.cancel_plan',
   'subscribers.password.reveal',
   'subscribers.export',
   'kyc.view',
@@ -76,8 +77,13 @@ export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
 ];
 const L1_ONLY: ReadonlySet<string> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1OnlyPermission = (p: string): boolean => L1_ONLY.has(p);
+/** Any level may have these, but only by a tick at every level down to it. */
+export const TICK_EVERY_LEVEL_PERMISSIONS: readonly Permission[] = [
+  'wallets.refund',
+  'subscribers.cancel_plan',
+];
 /** Never inherited: a reseller has one only when it is ticked for that reseller itself. */
-const OWN_TICK: ReadonlySet<string> = new Set([...L1_ONLY_PERMISSIONS, 'wallets.refund']);
+const OWN_TICK: ReadonlySet<string> = new Set([...L1_ONLY_PERMISSIONS, ...TICK_EVERY_LEVEL_PERMISSIONS]);
 
 /** Permissions a reseller-scoped role may ever hold; the API refuses anything else on reseller roles. */
 export const RESELLER_PERMISSIONS: readonly Permission[] = [
@@ -103,7 +109,7 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'tickets.write',
   'users.read',
   'users.write',
-  'wallets.refund',
+  ...TICK_EVERY_LEVEL_PERMISSIONS,
   ...L1_ONLY_PERMISSIONS,
 ];
 
@@ -177,8 +183,8 @@ export const BUILT_IN_ROLES: readonly BuiltInRole[] = [
 /**
  * What a reseller may actually use. `chain` is every reseller from the top (level 1) down to it, so its length is the
  * reseller's level. Each level can only narrow what is above it; an absent list means "everything the level above
- * has". Level-1-only permissions count only when ticked on a level-1 reseller, and never below level 1; refunds only
- * when ticked at every level down to it.
+ * has". Level-1-only permissions count only when ticked on a level-1 reseller, and never below level 1; refunds and
+ * cancelling a plan only when ticked at every level down to it.
  */
 export function effectiveResellerPermissions(
   chain: readonly { permissions?: readonly string[] | undefined }[],

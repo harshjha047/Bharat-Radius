@@ -42,7 +42,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Add & edit customers',
     group: 'Customer accounts',
     allows:
-      'Add customers and change their details: login and CPE password, expiry, status, MAC binding, bandwidth and quota.',
+      'Add customers and change their details: login and CPE password, status, MAC binding, bandwidth and quota. The expiry date by hand only for ISP staff and level 1; shortening it also needs “Cancel plan”.',
     whenRemoved:
       'Customers become read-only. The reseller can no longer add customers or change any of these fields.',
   },
@@ -57,6 +57,13 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     group: 'Customer accounts',
     allows: 'Disconnect a customer’s live session so the router signs them in again.',
     whenRemoved: 'The Disconnect button is hidden on customers and live sessions.',
+  },
+  'subscribers.cancel_plan': {
+    label: 'Cancel plan',
+    group: 'Customer accounts',
+    allows:
+      'End a customer’s running prepaid plan now, with a reason. The customer is disconnected and no money is returned. Also needed to shorten an expiry date or remove a plan by hand.',
+    whenRemoved: 'Cancel plan is hidden, for it and every reseller below it; ask ISP staff.',
   },
   'subscribers.password.reveal': {
     label: 'View customer passwords',
@@ -285,6 +292,7 @@ export const RESELLER_PERMISSIONS: readonly Permission[] = [
   'users.read',
   'users.write',
   'wallets.refund',
+  'subscribers.cancel_plan',
   'subscribers.delete',
   'subscribers.export',
   'tickets.assign',
@@ -303,7 +311,8 @@ export const L1_ONLY_PERMISSIONS: readonly Permission[] = [
 const L1_SET: ReadonlySet<Permission> = new Set(L1_ONLY_PERMISSIONS);
 export const isL1Only = (p: Permission) => L1_SET.has(p);
 /** Never inherited: off until ticked for each reseller itself. */
-export const needsOwnTick = (p: Permission) => p === 'wallets.refund' || isL1Only(p);
+export const needsOwnTick = (p: Permission) =>
+  p === 'wallets.refund' || p === 'subscribers.cancel_plan' || isL1Only(p);
 const RESELLER_SET: ReadonlySet<Permission> = new Set(RESELLER_PERMISSIONS);
 export const isResellerGrantable = (p: Permission) => RESELLER_SET.has(p);
 

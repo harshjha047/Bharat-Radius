@@ -122,8 +122,8 @@ audit entries and response shapes as the panel. Headers on every call:
 
 With `X-Reseller-Id` the call gets exactly what the panel's "open reseller panel" (view-as) gives: the reseller
 permissions its chain allows it (level-1-only rights such as delete and export only for a level-1 reseller that has
-them ticked; `wallets.refund` needs a tick at every level and has the panel's limits below level 1, see
-[billing](billing.md)), scoped to its branch: its customers and those of resellers below it, never a sibling's or anything
+them ticked; `wallets.refund` and `subscribers.cancel_plan` need a tick at every level; refunds and the expiry date
+have the panel's limits below level 1, see [billing](billing.md)), scoped to its branch: its customers and those of resellers below it, never a sibling's or anything
 above it. **Trust is the header** (owner decision D1): whoever holds the key can name any reseller of the ISP; the key
 is the boundary, so keep it on the app server, rotate it if exposed.
 
@@ -176,7 +176,7 @@ is the boundary, so keep it on the app server, rotate it if exposed.
 Every other panel route a reseller can call answers under the same path here (`subscribers/…` becomes
 `customers/…`): the panel's own handler, schemas, audit and access log, with the rights and branch of
 `X-Reseller-Id` (`integrations/reseller-mirror.ts`; a unit test fails when a new panel route is left uncovered).
-That is: customer usage, device, auth-log, CoA log, CAF, consent, portal reset, live speed, expiring and summary;
+That is: customer cancel-plan, usage, device, auth-log, CoA log, CAF, consent, portal reset, live speed, expiring and summary;
 session summary, traffic, activity and lookup; billing summary and notifications; invoices (list, one, PDF, credit
 note); payments (list, one, cash entry, link); recharges (list, quote, one, create, refund); wallets (list, mine,
 one, ledger, report, settings, transfer, rates); top-up requests (list, ask, approve, reject, cancel); plans (one,

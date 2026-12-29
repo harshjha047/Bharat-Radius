@@ -66,7 +66,9 @@ const ok = (r: { status: number; body: unknown }, status = 200) =>
   expect(r.status, JSON.stringify(r.body)).toBe(status);
 const allow = async (r: string, permissions: readonly Permission[]) =>
   ok(await admin.req('PATCH', `/api/v1/resellers/${r}`, { permissions }));
-const FULL = RESELLER_PERMISSIONS.filter((p) => !L1_ONLY_PERMISSIONS.includes(p) && p !== 'wallets.refund');
+const FULL = RESELLER_PERMISSIONS.filter(
+  (p) => !L1_ONLY_PERMISSIONS.includes(p) && p !== 'wallets.refund' && p !== 'subscribers.cancel_plan',
+);
 
 async function customer(owner: string) {
   const r = await admin.req('POST', '/api/v1/subscribers', {
