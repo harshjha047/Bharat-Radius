@@ -118,16 +118,17 @@ new one with `rclone config` first. Start after the nightly run and finish the s
 OLD=<old remote>:<bucket>/<folder>  NEW=<new remote>:<bucket>/<folder>
 # 1. Copy everything (safe to repeat; it continues where it stopped)
 sudo rclone copy --checksum "$OLD" "$NEW"
-# 2. Compare by checksum: must say "0 differences found" and end with 0. If not, repeat 1 and 2.
+# 2. Compare by checksum: must say "0 differences found", nothing about "hashes could not be checked", and exit 0.
+#    If not, repeat 1 and 2.
 sudo rclone check "$OLD" "$NEW"; echo "exit $?"
 # 3. Switch (the old value stays in offload.env.old), then let it copy what is still missing
 sudo cp -p /etc/isp-logs/offload.env /etc/isp-logs/offload.env.old
 sudo sed -i "s|^LOG_REMOTE=.*|LOG_REMOTE=$NEW|" /etc/isp-logs/offload.env
 sudo /opt/isp-logs/logs-maint.sh offload
-# 4. Test a fetch: pick a day that is no longer on this server (first lines of OFFSITE.list), and find it in the panel
-sudo head -3 /var/log/isp-archive/MANIFEST/OFFSITE.list
+# 4. Test a fetch: pick a day from this list that is older than 60 days, and find one of its lines in the panel
+sudo grep -o '^nat/[^ ]*' /var/log/isp-archive/MANIFEST/OFFSITE.list | sort -t/ -k3 | head -5
 sudo /opt/isp-logs/logs-maint.sh fetch <YYYY-MM-DD>      # must end with "archive verified"
-# 5. Compare once more: every file of the old bucket is in the new one
+# 5. Compare once more, same result as 2: every file of the old bucket is in the new one
 sudo rclone check --one-way "$OLD" "$NEW"; echo "exit $?"
 ```
 
