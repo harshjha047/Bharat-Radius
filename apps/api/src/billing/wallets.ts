@@ -20,7 +20,8 @@ import {
   ensureMasterWallet,
   move,
   rates,
-  sharePaise,
+  rupees,
+  termsOf,
   transfer,
   canSendTo,
   isUnlimited,
@@ -37,6 +38,7 @@ import {
   planAssignedIn,
   planSelections,
   sellablePlans,
+  type Selections,
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
@@ -47,6 +49,7 @@ import { MONGO } from '../infra/infra.module.js';
 import { Outbox } from '../sync/outbox.js';
 import {
   assertStaff,
+  belowLevel1,
   idempotencyKey,
   istDayRange,
   requireTenant,
@@ -160,6 +163,8 @@ const rateView = z.object({
   gstRatePercent: z.number(),
   walletPricePaise: z.number(),
   customerPricePaise: z.number(),
+  /** What the caller itself pays for this plan, when it is the parent and below level 1; null = no lowest price. */
+  yourCostPaise: z.number().nullable(),
   active: z.boolean(),
   /** Set explicitly (false = following the plan price). */
   custom: z.boolean(),
@@ -167,7 +172,7 @@ const rateView = z.object({
 const ratesView = z.object({
   /** Caller may change wallet prices / sell-ability (it is the parent, or ISP staff). */
   canSetWalletPrices: z.boolean(),
-  /** Caller may change the reseller's own customer prices (the reseller itself, or ISP staff). */
+  /** Caller may change the reseller's own customer prices (the reseller itself with either right, or ISP staff). */
   canSetCustomerPrices: z.boolean(),
   /** `prepaid`: the wallet pays the wallet price per plan. `revenue_share`: sharePercent of the plan price. */
   walletModel: z.enum(['prepaid', 'revenue_share']),
@@ -204,6 +209,13 @@ const ratesBody = z
       .optional(),
   })
   .refine((b) => b.rates.length > 0 || !!b.model, 'nothing to change');
+
+/** The billing model as stored on the reseller. */
+const modelOf = (m: NonNullable<z.output<typeof ratesBody>['model']>) =>
+  m.walletModel === 'revenue_share'
+    ? { walletModel: m.walletModel, shareBp: Math.round(m.sharePercent * 100) }
+    : { walletModel: m.walletModel };
+const inr = (p: number) => rupees(p).replace('Rs. ', '₹');
 
 type WalletView = z.output<typeof walletView>;
 
@@ -524,16 +536,80 @@ export class WalletsService {
     if (!r || (self && !r._id.equals(self) && !r.ancestors.some((a) => a.equals(self))))
       throw notFound('Reseller');
     const staff = !self;
+    const write = ctx.permissions.has('resellers.write');
     return {
       r,
-      canSetWalletPrices: (staff || !!r.parentId?.equals(self!)) && ctx.permissions.has('resellers.write'),
-      canSetCustomerPrices: (staff || r._id.equals(self!)) && ctx.permissions.has('resellers.write'),
+      canSetWalletPrices: (staff || !!r.parentId?.equals(self!)) && write,
+      canSetCustomerPrices: staff
+        ? write
+        : r._id.equals(self!) && (write || ctx.permissions.has('recharges.override')),
     };
+  }
+
+  /** What the caller pays for a plan, when it is the parent of `r` and below level 1; null = free to set any price. */
+  private async ownCost(ctx: AuthContext, r: ResellerDoc): Promise<((p: PlanDoc) => number) | null> {
+    const self = belowLevel1(ctx);
+    if (!self || !r.parentId?.equals(self)) return null;
+    const [me, rows] = await Promise.all([
+      this.db.collection<ResellerDoc>('resellers').findOne({ _id: self, tenantId: r.tenantId }),
+      rates(this.db).find({ buyerId: self }).toArray(),
+    ]);
+    if (!me) throw notFound('Reseller');
+    const mine = new Map(rows.map((x) => [x.planId.toHexString(), x]));
+    return (p) => termsOf(me, p, mine.get(p._id.toHexString())).amountPaise;
+  }
+
+  /**
+   * Below level 1 a direct child never pays less than its parent for the same plan. Checks what this save sets (a
+   * price, a newly assigned plan, the billing model for every assigned plan); prices it does not touch stay.
+   */
+  private async assertNotBelowCost(
+    ctx: AuthContext,
+    r: ResellerDoc,
+    b: z.output<typeof ratesBody>,
+    parentSel: Selections,
+  ) {
+    const cost = await this.ownCost(ctx, r);
+    if (!cost) return;
+    const saved = await rates(this.db).find({ buyerId: r._id }).toArray();
+    const rows = new Map<string, Partial<ResellerRateDoc>>(saved.map((x) => [x.planId.toHexString(), x]));
+    const touched = new Set<string>();
+    for (const { planId, walletPricePaise, active } of b.rates) {
+      const cur = rows.get(planId);
+      if (walletPricePaise !== undefined || (active && !cur?.active)) touched.add(planId);
+      rows.set(planId, {
+        ...cur,
+        ...(walletPricePaise !== undefined ? { walletPricePaise } : {}),
+        ...(active !== undefined ? { active } : {}),
+      });
+    }
+    const assigned = b.model ? [...rows].filter(([, x]) => x.active).map(([k]) => k) : [];
+    const plans = await this.db
+      .collection<PlanDoc>('plans')
+      .find({
+        _id: { $in: [...new Set([...touched, ...assigned])].map((k) => new ObjectId(k)) },
+        tenantId: r.tenantId,
+      })
+      .sort({ name: 1 })
+      .toArray();
+    const seller = b.model ? { _id: r._id, ...modelOf(b.model) } : r;
+    for (const p of plans) {
+      const k = p._id.toHexString();
+      // The model charges only plans that can be sold: not one the level above has lost.
+      if (!touched.has(k) && !planAssignedIn(p, r.ancestors, parentSel)) continue;
+      const pays = termsOf(seller, p, rows.get(k)).amountPaise;
+      if (pays < cost(p))
+        throw new AppError(
+          400,
+          'VALIDATION_FAILED',
+          `${p.name} costs you ${inr(cost(p))}, so this reseller cannot pay ${inr(pays)} for it`,
+        );
+    }
   }
 
   async getRates(ctx: AuthContext, id: ObjectId) {
     const { r, canSetWalletPrices, canSetCustomerPrices } = await this.resellerFor(ctx, id);
-    const [all, rows, parentSel] = await Promise.all([
+    const [all, rows, parentSel, cost] = await Promise.all([
       this.db
         .collection<PlanDoc>('plans')
         .find(
@@ -543,6 +619,7 @@ export class WalletsService {
         .toArray(),
       rates(this.db).find({ buyerId: r._id }).toArray(),
       planSelections(this.db, r.ancestors),
+      this.ownCost(ctx, r),
     ]);
     // Only what the level above may sell itself can be passed down; the reseller's own plans need no selection.
     const plans = all.filter((p) => planAssignedIn(p, r.ancestors, parentSel));
@@ -560,9 +637,9 @@ export class WalletsService {
           planName: p.name,
           planPricePaise: p.pricePaise,
           gstRatePercent: p.gstRatePercent,
-          walletPricePaise:
-            share !== null ? sharePaise(p.pricePaise, share) : (x?.walletPricePaise ?? p.pricePaise),
+          walletPricePaise: termsOf(r, p, x).amountPaise,
           customerPricePaise: x?.customerPricePaise ?? p.pricePaise,
+          yourCostPaise: cost ? cost(p) : null,
           active: x?.active ?? false,
           custom: x?.walletPricePaise !== undefined || x?.customerPricePaise !== undefined,
         };
@@ -573,28 +650,8 @@ export class WalletsService {
   /** The parent (or ISP staff) sets wallet prices and what may be sold; the reseller sets its own customer prices. */
   async putRates(ctx: AuthContext, id: ObjectId, b: z.output<typeof ratesBody>) {
     const { r, canSetWalletPrices, canSetCustomerPrices } = await this.resellerFor(ctx, id);
-    let model: { before: object; after: object } | null = null;
-    if (b.model) {
-      if (!canSetWalletPrices) throw forbidden('The billing model is set by the reseller directly above');
-      const shareBp = b.model.walletModel === 'revenue_share' ? Math.round(b.model.sharePercent * 100) : null;
-      const set = { updatedAt: new Date(), updatedBy: ctx.userId.toHexString() };
-      await this.db
-        .collection<ResellerDoc>('resellers')
-        .updateOne(
-          { _id: r._id, tenantId: r.tenantId },
-          shareBp !== null
-            ? { $set: { ...set, walletModel: 'revenue_share', shareBp }, $inc: { version: 1 } }
-            : { $set: { ...set, walletModel: 'prepaid' }, $unset: { shareBp: '' }, $inc: { version: 1 } },
-        );
-      model = {
-        before: { walletModel: r.walletModel ?? 'prepaid', shareBp: r.shareBp ?? null },
-        after: { walletModel: b.model.walletModel, shareBp },
-      };
-      if (!b.rates.length) {
-        noteChange({ before: model.before, after: model.after, entityId: r._id });
-        return this.getRates(ctx, id);
-      }
-    }
+    if (b.model && !canSetWalletPrices)
+      throw forbidden('The billing model is set by the reseller directly above');
     for (const x of b.rates) {
       if ((x.walletPricePaise !== undefined || x.active !== undefined) && !canSetWalletPrices) {
         throw forbidden('Wallet prices are set by the reseller directly above');
@@ -603,6 +660,7 @@ export class WalletsService {
         throw forbidden('Customer prices are set by the reseller itself');
       }
     }
+    if (!canSetWalletPrices && !canSetCustomerPrices) throw forbidden();
     const planIds = b.rates.map((x) => new ObjectId(x.planId));
     const plans = new Map(
       (
@@ -623,8 +681,31 @@ export class WalletsService {
           `${plans.get(x.planId)!.name} is not assigned to the level above`,
         );
     }
+    await this.assertNotBelowCost(ctx, r, b, parentSel);
     const now = new Date();
     const actor = ctx.userId.toHexString();
+    // Nothing is written until the whole request is allowed.
+    let model: { before: object; after: object } | null = null;
+    if (b.model) {
+      const { walletModel, shareBp } = modelOf(b.model);
+      const set = { updatedAt: now, updatedBy: actor, walletModel };
+      await this.db
+        .collection<ResellerDoc>('resellers')
+        .updateOne(
+          { _id: r._id, tenantId: r.tenantId },
+          shareBp !== undefined
+            ? { $set: { ...set, shareBp }, $inc: { version: 1 } }
+            : { $set: set, $unset: { shareBp: '' }, $inc: { version: 1 } },
+        );
+      model = {
+        before: { walletModel: r.walletModel ?? 'prepaid', shareBp: r.shareBp ?? null },
+        after: { walletModel, shareBp: shareBp ?? null },
+      };
+      if (!b.rates.length) {
+        noteChange({ before: model.before, after: model.after, entityId: r._id });
+        return this.getRates(ctx, id);
+      }
+    }
     const before = await rates(this.db)
       .find({ buyerId: r._id, planId: { $in: planIds } })
       .toArray();
@@ -796,7 +877,8 @@ export class WalletsController {
       'Set rates: wallet price / sell-ability (parent or staff), customer price (the reseller or staff)',
     tags: ['resellers'],
     audit: 'reseller.rates',
-    permission: 'resellers.write',
+    // The service splits them: a reseller's own customer price needs either, everything else resellers.write.
+    permission: ['resellers.write', 'recharges.override'],
     params: idParams,
     body: ratesBody,
     response: ratesView,

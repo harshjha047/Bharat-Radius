@@ -5,7 +5,9 @@ import { burstProblem, mikrotikRateLimit } from '@isp/shared';
 import {
   assignedPlanIds,
   PLAN_ADDRESS_TYPES,
+  rates,
   ScopedDb,
+  termsOf,
   type MongoHandle,
   type PlanDoc,
   type ResellerDoc,
@@ -147,6 +149,9 @@ export const planView = z.object({
   simUse: z.number(),
   billingTypes: z.array(z.enum(['prepaid', 'postpaid'])),
   pricePaise: z.number(),
+  /** The signed-in reseller's own cost and customer price per period, before GST; null for ISP staff. */
+  youPayPaise: z.number().nullable(),
+  customerPricePaise: z.number().nullable(),
   gstRatePercent: z.number(),
   hsnSac: z.string(),
   extraAttributes: z.array(z.object({ attribute: z.string(), op: z.string(), value: z.string() })),
@@ -158,7 +163,9 @@ export const planView = z.object({
 });
 
 type OwnerRef = z.output<typeof ownerRef>;
-const toView = (p: PlanDoc, owners: Map<string, OwnerRef> = new Map()): z.output<typeof planView> => ({
+type OwnPrices = Pick<z.output<typeof planView>, 'youPayPaise' | 'customerPricePaise'>;
+type Seller = Pick<ResellerDoc, '_id' | 'ancestors' | 'walletModel' | 'shareBp'>;
+const toView = (p: PlanDoc, owners: Map<string, OwnerRef>, own: OwnPrices): z.output<typeof planView> => ({
   id: p._id.toHexString(),
   reseller: p.resellerId
     ? (owners.get(p.resellerId.toHexString()) ?? { id: p.resellerId.toHexString(), code: '', name: '' })
@@ -179,6 +186,7 @@ const toView = (p: PlanDoc, owners: Map<string, OwnerRef> = new Map()): z.output
   simUse: p.simUse,
   billingTypes: p.billingTypes,
   pricePaise: p.pricePaise,
+  ...own,
   gstRatePercent: p.gstRatePercent,
   hsnSac: p.hsnSac,
   extraAttributes: p.extraAttributes,
@@ -237,8 +245,42 @@ export class PlansService {
     );
   }
 
-  async view(p: PlanDoc) {
-    return toView(p, await this.owners([p]));
+  /** The signed-in reseller; null = ISP staff. */
+  private async seller(ctx: AuthContext): Promise<Seller | null> {
+    if (ctx.scope.kind !== 'branch') return null;
+    const r = await this.mongo.db
+      .collection<ResellerDoc>('resellers')
+      .findOne<Seller>(
+        { _id: ctx.scope.resellerId, tenantId: ctx.scope.tenantId },
+        { projection: { ancestors: 1, walletModel: 1, shareBp: 1 } },
+      );
+    if (!r) throw notFound('Reseller');
+    return r;
+  }
+
+  /** What the seller pays and charges for these plans: one query for the whole page. */
+  private async ownPrices(seller: Seller | null, docs: PlanDoc[]): Promise<(p: PlanDoc) => OwnPrices> {
+    if (!seller) return () => ({ youPayPaise: null, customerPricePaise: null });
+    const rows = await rates(this.mongo.db)
+      .find({ buyerId: seller._id, planId: { $in: docs.map((d) => d._id) } })
+      .toArray();
+    const byPlan = new Map(rows.map((x) => [x.planId.toHexString(), x]));
+    return (p) => {
+      const x = byPlan.get(p._id.toHexString());
+      return {
+        youPayPaise: termsOf(seller, p, x).amountPaise,
+        customerPricePaise: x?.customerPricePaise ?? p.pricePaise,
+      };
+    };
+  }
+
+  private async views(seller: Seller | null, docs: PlanDoc[]) {
+    const [owners, own] = await Promise.all([this.owners(docs), this.ownPrices(seller, docs)]);
+    return (p: PlanDoc) => toView(p, owners, own(p));
+  }
+
+  async view(ctx: AuthContext, p: PlanDoc) {
+    return (await this.views(await this.seller(ctx), [p]))(p);
   }
 
   /** A reseller may change only its own plans (ISP plans are read-only to it). */
@@ -248,18 +290,12 @@ export class PlansService {
     }
   }
 
-  /** A reseller sees its own plans and the plans selected for it by the level above; null = no restriction. */
-  private async assigned(ctx: AuthContext): Promise<ObjectId[] | null> {
-    if (ctx.scope.kind !== 'branch') return null;
-    const r = await this.mongo.db
-      .collection<ResellerDoc>('resellers')
-      .findOne({ _id: ctx.scope.resellerId, tenantId: ctx.scope.tenantId }, { projection: { ancestors: 1 } });
-    return r ? assignedPlanIds(this.mongo.db, ctx.scope.tenantId, [...r.ancestors, r._id]) : [];
-  }
-
   async list(ctx: AuthContext, q: z.output<typeof listQuery>) {
     const f: Filter<PlanDoc> = {};
-    const ids = await this.assigned(ctx);
+    // A reseller sees its own plans and the plans selected for it by the level above; staff see all.
+    const seller = await this.seller(ctx);
+    const ids =
+      seller && (await assignedPlanIds(this.mongo.db, ctx.tenantId!, [...seller.ancestors, seller._id]));
     if (ids) f._id = { $in: ids };
     if (q.status) f.status = q.status;
     if (q.cursor) f._id = { ...(ids ? { $in: ids } : {}), $lt: new ObjectId(q.cursor) };
@@ -267,8 +303,7 @@ export class PlansService {
     const docs = await this.col(ctx)
       .find(f, { sort: { _id: -1 }, limit: q.limit + 1 })
       .toArray();
-    const owners = await this.owners(docs);
-    return pageOf(docs, q.limit, (d) => toView(d, owners));
+    return pageOf(docs, q.limit, await this.views(seller, docs));
   }
 
   async get(ctx: AuthContext, id: ObjectId) {
@@ -318,7 +353,7 @@ export class PlansService {
       await this.outbox.enqueue(session, ctx.tenantId!, 'plan', doc._id);
     });
     noteChange({ after: doc, entityId: doc._id });
-    return this.view(doc);
+    return this.view(ctx, doc);
   }
 
   async update(ctx: AuthContext, id: ObjectId, b: z.output<typeof updateBody>) {
@@ -399,7 +434,7 @@ export class PlansService {
       );
       return u;
     });
-    return this.view(updated);
+    return this.view(ctx, updated);
   }
 }
 
@@ -449,7 +484,7 @@ export class PlansController {
     response: planView,
   })
   async get(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }) {
-    return this.plans.view(await this.plans.get(ctx, p.id));
+    return this.plans.view(ctx, await this.plans.get(ctx, p.id));
   }
 
   @Patch(':id')

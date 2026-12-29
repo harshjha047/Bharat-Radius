@@ -6,7 +6,8 @@ import type { MongoHandle } from '@isp/db-mongo';
 import { CONFIG, type Config } from '../config.js';
 import { MONGO } from '../infra/infra.module.js';
 import { AppError, forbidden, notFound, unauthenticated } from '../errors.js';
-import { ENDPOINT, type EndpointOptions } from '../http/endpoint.js';
+import { ENDPOINT, permissionsOf, type EndpointOptions } from '../http/endpoint.js';
+import type { Permission } from '@isp/shared';
 import { IntegrationAuth } from '../integrations/integration-auth.js';
 import { PortalAuth } from '../portal/portal-auth.js';
 import { scopeFor, type AuthContext } from './context.js';
@@ -16,6 +17,10 @@ import { Tokens } from './tokens.js';
 import { branchContext } from './view-as.js';
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+const allowed = (o: EndpointOptions, has: ReadonlySet<Permission>) => {
+  const need = permissionsOf(o);
+  return !need.length || need.some((p) => has.has(p));
+};
 export const VIEW_AS_HEADER = 'x-view-as';
 
 /**
@@ -69,7 +74,7 @@ export class AuthGuard implements CanActivate {
     // Server-to-server (bearer key, no cookies), so Origin/CSRF checks do not apply.
     if (opts.auth === 'integration') {
       req.ctx = await this.integrations.authenticate(req, opts);
-      if (opts.permission && !req.ctx.permissions.has(opts.permission)) throw forbidden();
+      if (!allowed(opts, req.ctx.permissions)) throw forbidden();
       req.log = req.log.child({
         integration: req.ctx.integration!.clientId.toHexString(),
         tenantId: req.ctx.tenantId!.toHexString(),
@@ -119,7 +124,7 @@ export class AuthGuard implements CanActivate {
       throw new AppError(403, 'MFA_ENROLLMENT_REQUIRED', 'Turn on two-factor sign-in to continue');
     }
     if (opts.platformOnly && u.type !== 'superadmin') throw notFound();
-    if (opts.permission && !su.permissions.has(opts.permission)) throw forbidden();
+    if (!allowed(opts, su.permissions)) throw forbidden();
 
     req.ctx = {
       userId: u._id,
@@ -135,7 +140,7 @@ export class AuthGuard implements CanActivate {
     const viewAs = req.headers[VIEW_AS_HEADER];
     if (typeof viewAs === 'string' && viewAs) {
       req.ctx = await this.viewAs(req.ctx, viewAs, req.url.split('?')[0]!);
-      if (opts.permission && !req.ctx.permissions.has(opts.permission)) throw forbidden();
+      if (!allowed(opts, req.ctx.permissions)) throw forbidden();
     }
     req.log = req.log.child({
       userId: u._id.toHexString(),

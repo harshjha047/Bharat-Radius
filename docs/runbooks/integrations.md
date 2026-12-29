@@ -165,7 +165,7 @@ is the boundary, so keep it on the app server, rotate it if exposed.
 | `GET nas`, `GET nas/:id` | `nas.read` | `GET /nas`, `GET /nas/:id` |
 | `POST nas`, `PATCH nas/:id` | `nas.write` | `POST /nas`, `PATCH /nas/:id` |
 | `GET nas/:id/secret` | `nas.write` | `GET /nas/:id/secret` |
-| `GET plans` | `plans.read` | `GET /plans` |
+| `GET plans` | `plans.read` | `GET /plans`; `youPayPaise` and `customerPricePaise` are the named reseller's own prices before GST |
 | `GET resellers`, `GET resellers/:id` | `resellers.read` | `GET /resellers`, `GET /resellers/:id` |
 | `POST resellers`, `PATCH resellers/:id` | `resellers.write` | `POST /resellers`, `PATCH /resellers/:id` |
 | `GET resellers/:id/branding` | `resellers.read` | `GET /resellers/:id/branding` |

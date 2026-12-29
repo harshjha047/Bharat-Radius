@@ -18,7 +18,8 @@ export interface EndpointOptions {
   summary: string;
   tags: string[];
   auth?: AuthMode;
-  permission?: Permission;
+  /** A list = any one of them; the handler then checks what each allows. */
+  permission?: Permission | readonly Permission[];
   /** Audit action (e.g. "subscriber.update"); required on every change and every secret reveal (unit-tested). */
   audit?: string;
   /**
@@ -61,6 +62,10 @@ export interface EndpointOptions {
 
 /** Which service result a money route returns, so its amount can be read (integrations/money-cap.ts). */
 export type MoneyKind = 'transfer' | 'recharge' | 'refund' | 'cash' | 'credit_note' | 'topup_approve';
+
+/** The permissions a route accepts (any one is enough); [] = none needed. */
+export const permissionsOf = (o: Pick<EndpointOptions, 'permission'>): readonly Permission[] =>
+  o.permission === undefined ? [] : typeof o.permission === 'string' ? [o.permission] : o.permission;
 
 export const ENDPOINT = 'isp:endpoint';
 

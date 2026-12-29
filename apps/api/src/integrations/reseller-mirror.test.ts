@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RESELLER_PERMISSIONS } from '@isp/shared';
 import { API_PREFIX } from '../app.js';
+import { permissionsOf } from '../http/endpoint.js';
 import { listRoutes } from '../http/openapi.js';
 import { MIRRORS, mirrorPath, panelRoute } from './reseller-mirror.js';
 
@@ -33,8 +34,7 @@ describe('reseller app API: panel parity', () => {
   const panel = routes
     .filter(
       (r) =>
-        r.opts.permission &&
-        RESELLER.has(r.opts.permission) &&
+        permissionsOf(r.opts).some((p) => RESELLER.has(p)) &&
         (r.opts.auth ?? 'session') === 'session' &&
         !r.opts.platformOnly,
     )

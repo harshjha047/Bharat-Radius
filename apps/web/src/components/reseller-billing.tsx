@@ -78,7 +78,14 @@ interface RateEdit {
 }
 
 /** Parent (or staff) sets the wallet price and what may be sold; the reseller sets its own customer price. */
-export function ResellerRates({ resellerId }: { resellerId: string }) {
+export function ResellerRates({
+  resellerId,
+  mine = false,
+}: {
+  resellerId: string;
+  /** My prices on the reseller's own page: its assigned plans, what it pays and what it charges. */
+  mine?: boolean;
+}) {
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['rates', resellerId],
@@ -96,6 +103,7 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
     onSuccess: (n) => {
       qc.setQueryData(['rates', resellerId], n);
       setEdits({});
+      void qc.invalidateQueries({ queryKey: ['plans'] });
       toast.success('Prices saved.');
     },
   });
@@ -118,7 +126,7 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
       toast.success('Billing model saved.');
     },
   });
-  const rows = useMemo(() => q.data?.items ?? [], [q.data]);
+  const rows = useMemo(() => (q.data?.items ?? []).filter((r) => !mine || r.active), [q.data, mine]);
   const share = q.data?.walletModel === 'revenue_share';
   const m = model ?? {
     walletModel: q.data?.walletModel ?? 'prepaid',
@@ -169,85 +177,109 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const set = (planId: string, patch: Partial<RateEdit>) =>
     setEdits((x) => ({ ...x, [planId]: { ...value(planId), ...patch } }));
+  const withGst = (paise: number | null, rate: number) => (
+    <span className="block text-xs text-muted-foreground">
+      {paise !== null ? `${fmtRupees(grossPaise(paise, rate))} with GST` : ''}
+    </span>
+  );
+  /** The signed-in parent's own cost, below level 1 only: a price under it is marked and cannot be saved again. */
+  const costNote = (r: (typeof rows)[number]) => {
+    if (r.yourCostPaise === null) return null;
+    const pays = share ? r.walletPricePaise : toPaise(value(r.planId).walletPrice);
+    return (
+      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        You pay {fmtRupees(r.yourCostPaise)}
+        {pays !== null && pays < r.yourCostPaise ? <Badge tone="warning">Below your cost</Badge> : null}
+      </span>
+    );
+  };
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border p-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Billing model" htmlFor="bm-model" className="min-w-56">
-            {q.data?.canSetWalletPrices ? (
-              <Select
-                id="bm-model"
-                value={m.walletModel}
-                onChange={(e) =>
-                  setModel({ ...m, walletModel: e.target.value as 'prepaid' | 'revenue_share' })
-                }
-              >
-                <option value="prepaid">Prepaid top-up (wallet price per plan)</option>
-                <option value="revenue_share">Revenue share (% of plan price)</option>
-              </Select>
-            ) : (
-              <p className="text-sm font-medium">
-                {share ? `Revenue share · ${q.data?.sharePercent}% of plan price` : 'Prepaid top-up'}
-              </p>
-            )}
-          </Field>
-          {q.data?.canSetWalletPrices && m.walletModel === 'revenue_share' ? (
-            <Field
-              label="Debited per recharge (%)"
-              htmlFor="bm-share"
-              error={m.share && !shareOk ? '0.01–100' : undefined}
-            >
-              <Input
-                id="bm-share"
-                inputMode="decimal"
-                className="w-28"
-                value={m.share}
-                onChange={(e) => setModel({ ...m, share: e.target.value })}
-              />
-            </Field>
-          ) : null}
-          {q.data?.canSetWalletPrices ? (
-            <div className="ml-auto flex items-center gap-2">
-              {saveModel.error ? (
-                <span className="text-sm text-destructive">{(saveModel.error as Error).message}</span>
+      {mine ? null : (
+        <>
+          <div className="rounded-xl border p-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="Billing model" htmlFor="bm-model" className="min-w-56">
+                {q.data?.canSetWalletPrices ? (
+                  <Select
+                    id="bm-model"
+                    value={m.walletModel}
+                    onChange={(e) =>
+                      setModel({ ...m, walletModel: e.target.value as 'prepaid' | 'revenue_share' })
+                    }
+                  >
+                    <option value="prepaid">Prepaid top-up (wallet price per plan)</option>
+                    <option value="revenue_share">Revenue share (% of plan price)</option>
+                  </Select>
+                ) : (
+                  <p className="text-sm font-medium">
+                    {share ? `Revenue share · ${q.data?.sharePercent}% of plan price` : 'Prepaid top-up'}
+                  </p>
+                )}
+              </Field>
+              {q.data?.canSetWalletPrices && m.walletModel === 'revenue_share' ? (
+                <Field
+                  label="Debited per recharge (%)"
+                  htmlFor="bm-share"
+                  error={m.share && !shareOk ? '0.01–100' : undefined}
+                >
+                  <Input
+                    id="bm-share"
+                    inputMode="decimal"
+                    className="w-28"
+                    value={m.share}
+                    onChange={(e) => setModel({ ...m, share: e.target.value })}
+                  />
+                </Field>
               ) : null}
-              <Button
-                variant="outline"
-                loading={saveModel.isPending}
-                disabled={!modelDirty || (m.walletModel === 'revenue_share' && !shareOk)}
-                onClick={() =>
-                  saveModel.mutate(
-                    m.walletModel === 'revenue_share'
-                      ? { walletModel: 'revenue_share', sharePercent: sharePct }
-                      : { walletModel: 'prepaid' },
-                  )
-                }
-              >
-                Save model
-              </Button>
+              {q.data?.canSetWalletPrices ? (
+                <div className="ml-auto flex items-center gap-2">
+                  {saveModel.error ? (
+                    <span className="text-sm text-destructive">{(saveModel.error as Error).message}</span>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    loading={saveModel.isPending}
+                    disabled={!modelDirty || (m.walletModel === 'revenue_share' && !shareOk)}
+                    onClick={() =>
+                      saveModel.mutate(
+                        m.walletModel === 'revenue_share'
+                          ? { walletModel: 'revenue_share', sharePercent: sharePct }
+                          : { walletModel: 'prepaid' },
+                      )
+                    }
+                  >
+                    Save model
+                  </Button>
+                </div>
+              ) : null}
             </div>
-          ) : null}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          {m.walletModel === 'revenue_share'
-            ? 'Each recharge debits this share of the plan price (excl. GST) from the reseller’s wallet; it keeps the rest of what the customer pays. Top-ups still come from the level above.'
-            : 'The level above sends money to this wallet; each recharge debits the wallet price set below.'}
-        </p>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Wallet price: debited from this reseller’s wallet per recharge
-        {share
-          ? ` (${q.data?.sharePercent}% of the plan price under revenue share)`
-          : ' (set by the level above; defaults to the plan price)'}
-        . Customer price: what this reseller charges, before GST. Only plans ticked under Assigned are shown
-        to this reseller and its customers; new plans start unticked.
-      </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {m.walletModel === 'revenue_share'
+                ? 'Each recharge debits this share of the plan price (excl. GST) from the reseller’s wallet; it keeps the rest of what the customer pays. Top-ups still come from the level above.'
+                : 'The level above sends money to this wallet; each recharge debits the wallet price set below.'}
+            </p>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Wallet price: debited from this reseller’s wallet per recharge
+            {share
+              ? ` (${q.data?.sharePercent}% of the plan price under revenue share)`
+              : ' (set by the level above; defaults to the plan price)'}
+            . Customer price: what this reseller charges, before GST. Only plans ticked under Assigned are
+            shown to this reseller and its customers; new plans start unticked.
+          </p>
+        </>
+      )}
       <DataTable
-        caption="Plan prices"
+        caption={mine ? 'My prices' : 'Plan prices'}
         loading={q.isLoading}
         rows={rows}
         rowKey={(r) => r.planId}
-        empty="No plans to assign: the level above has none assigned."
+        empty={
+          mine
+            ? 'No plans are assigned to you yet.'
+            : 'No plans to assign: the level above has none assigned.'
+        }
         columns={[
           {
             key: 'plan',
@@ -256,26 +288,30 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
               <div>
                 <span className="font-medium">{r.planName}</span>
                 <div className="text-xs text-muted-foreground">
-                  MRP {fmtRupees(r.planPricePaise)} + {r.gstRatePercent}% GST
+                  {mine ? '' : `MRP ${fmtRupees(r.planPricePaise)} `}+ {r.gstRatePercent}% GST
                 </div>
               </div>
             ),
           },
           {
             key: 'wallet',
-            header: 'Wallet price (₹)',
-            cell: (r) =>
-              q.data?.canSetWalletPrices && !share ? (
-                <Input
-                  aria-label={`Wallet price for ${r.planName}`}
-                  inputMode="decimal"
-                  className="w-28"
-                  value={value(r.planId).walletPrice}
-                  onChange={(e) => set(r.planId, { walletPrice: e.target.value })}
-                />
-              ) : (
-                fmtRupees(r.walletPricePaise)
-              ),
+            header: mine ? 'You pay' : 'Wallet price (₹)',
+            cell: (r) => (
+              <>
+                {q.data?.canSetWalletPrices && !share ? (
+                  <Input
+                    aria-label={`Wallet price for ${r.planName}`}
+                    inputMode="decimal"
+                    className="w-28"
+                    value={value(r.planId).walletPrice}
+                    onChange={(e) => set(r.planId, { walletPrice: e.target.value })}
+                  />
+                ) : (
+                  fmtRupees(r.walletPricePaise)
+                )}
+                {costNote(r)}
+              </>
+            ),
           },
           {
             key: 'customer',
@@ -290,33 +326,35 @@ export function ResellerRates({ resellerId }: { resellerId: string }) {
                     value={value(r.planId).customerPrice}
                     onChange={(e) => set(r.planId, { customerPrice: e.target.value })}
                   />
-                  <span className="text-xs text-muted-foreground">
-                    {(() => {
-                      const p = toPaise(value(r.planId).customerPrice);
-                      return p !== null ? `${fmtRupees(grossPaise(p, r.gstRatePercent))} with GST` : '';
-                    })()}
-                  </span>
+                  {withGst(toPaise(value(r.planId).customerPrice), r.gstRatePercent)}
                 </div>
               ) : (
-                fmtRupees(r.customerPricePaise)
+                <>
+                  {fmtRupees(r.customerPricePaise)}
+                  {withGst(r.customerPricePaise, r.gstRatePercent)}
+                </>
               ),
           },
-          {
-            key: 'sell',
-            header: 'Assigned',
-            cell: (r) =>
-              q.data?.canSetWalletPrices ? (
-                <Checkbox
-                  aria-label={`Assign ${r.planName}`}
-                  checked={value(r.planId).active}
-                  onChange={(e) => set(r.planId, { active: e.target.checked })}
-                />
-              ) : r.active ? (
-                <Badge tone="success">Yes</Badge>
-              ) : (
-                <Badge>No</Badge>
-              ),
-          },
+          ...(mine
+            ? []
+            : [
+                {
+                  key: 'sell',
+                  header: 'Assigned',
+                  cell: (r: (typeof rows)[number]) =>
+                    q.data?.canSetWalletPrices ? (
+                      <Checkbox
+                        aria-label={`Assign ${r.planName}`}
+                        checked={value(r.planId).active}
+                        onChange={(e) => set(r.planId, { active: e.target.checked })}
+                      />
+                    ) : r.active ? (
+                      <Badge tone="success">Yes</Badge>
+                    ) : (
+                      <Badge>No</Badge>
+                    ),
+                },
+              ]),
         ]}
       />
       {q.data?.canSetWalletPrices || q.data?.canSetCustomerPrices ? (

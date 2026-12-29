@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { ResellerRates } from '@/components/reseller-billing';
 import { ResellerOverview } from '@/components/reseller-overview';
 import { PageSkeleton } from '@/components/shell';
 import { ResellerState } from '@/components/status';
@@ -35,7 +36,18 @@ export default function MyBusinessPage() {
         }
         description={`${d.code} · level ${d.level} · your account, customers, wallet, routers and activity`}
       />
-      <ResellerOverview d={d} />
+      <ResellerOverview d={d}>
+        <section aria-labelledby="my-prices">
+          <h2 id="my-prices" className="mb-1 text-base font-bold">
+            My prices
+          </h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            You pay: what one period costs you, set by the level above. Customer price: what your own
+            customers pay, before GST.
+          </p>
+          <ResellerRates resellerId={d.id} mine />
+        </section>
+      </ResellerOverview>
     </>
   );
 }

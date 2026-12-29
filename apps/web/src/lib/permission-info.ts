@@ -115,7 +115,8 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
   'recharges.override': {
     label: 'Price override & discount',
     group: 'Plans & recharges',
-    allows: 'Change the customer price of a recharge (discount or plan value change).',
+    allows:
+      'Change the customer price of a recharge (discount or plan value change), and set the reseller’s own customer prices under My prices.',
     whenRemoved: 'Recharges always use the plan’s set customer price.',
   },
   'billing.read': {
@@ -166,7 +167,7 @@ export const PERMISSION_INFO: Readonly<Record<Permission, PermissionInfo>> = {
     label: 'Manage sub-resellers',
     group: 'Sub-resellers & staff',
     allows:
-      'Add, edit, suspend, move and delete sub-resellers, and set their permissions (never more than its own).',
+      'Add, edit, suspend, move and delete sub-resellers, and set their permissions (never more than its own). Also set the reseller’s own customer prices under My prices.',
     whenRemoved:
       'Sub-resellers become read-only. “May add its own sub-resellers” must also be on for the reseller to add any.',
   },
