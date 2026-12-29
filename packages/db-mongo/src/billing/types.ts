@@ -137,6 +137,9 @@ export interface RechargeDoc {
   /** Periods bought at once; absent = 1. amountPaise / customerPricePaise are totals. */
   quantity?: number;
   oldPlanId: ObjectId | null;
+  /** The recharge made a suspended or disabled customer active: what a refund puts back. */
+  oldStatus?: 'suspended' | 'disabled';
+  oldSuspendReason?: string;
   /** How the wallet debit was worked out (absent = prepaid wallet price). */
   walletModel?: 'prepaid' | 'revenue_share';
   shareBp?: number;

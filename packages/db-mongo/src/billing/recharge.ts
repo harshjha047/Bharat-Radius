@@ -154,8 +154,9 @@ export function assertNotTerminated(s: Pick<SubscriberDoc, 'status'>) {
 
 /**
  * Prepaid recharge (accounts team §12, TRD §6.5) in the caller's transaction: idempotency check → conditional
- * debit of the recharging level's wallet only → recharge + RECHARGE ledger entry → new expiry and plan → RADIUS
- * sync with the CoA that restores speed → paid GST invoice → receipt SMS. Short balance → nothing changes.
+ * debit of the recharging level's wallet only → recharge + RECHARGE ledger entry → new expiry and plan, a suspended
+ * or disabled customer active again → RADIUS sync with the CoA that restores speed → paid GST invoice → receipt SMS.
+ * Short balance → nothing changes.
  */
 export async function performRecharge(
   db: Db,
@@ -248,19 +249,23 @@ export async function performRecharge(
     ? taxableForGross(o.customerTotalPaise!, r.plan.gstRatePercent)
     : r.customerPricePaise * qty;
   const days = Math.round((newExpiresAt.getTime() + 1000 - period.start.getTime()) / 86_400_000);
+  const oldStatus = s.status === 'suspended' || s.status === 'disabled' ? s.status : null;
   const updated = await updateSubscriber(
     db,
     session,
     s,
-    // A plan activates a `new` (imported, not yet activated) subscriber.
+    // A plan activates a `new` (imported, not yet activated) subscriber, and a suspended or disabled one.
     {
       planId: r.plan._id,
       expiresAt: newExpiresAt,
-      ...(s.status === 'new' ? { status: 'active' } : {}),
+      ...(s.status === 'new' || oldStatus ? { status: 'active' } : {}),
       ...fixed,
     },
-    // A plan of another kind releases a fixed public IP (its address is then free for someone else).
-    (r.plan.addressType !== 'public_fixed' && releaseFixedIp(s)) || {},
+    {
+      // A plan of another kind releases a fixed public IP (its address is then free for someone else).
+      ...((r.plan.addressType !== 'public_fixed' && releaseFixedIp(s)) || {}),
+      ...(oldStatus ? { suspendReason: '' } : {}),
+    },
     r.actor,
     // Another kind of address (type or pool name): a new address, which needs a reconnect, not a speed CoA.
     previous && addressKind(previous) !== addressKind(r.plan)
@@ -318,6 +323,7 @@ export async function performRecharge(
     periodStart: period.start,
     ...(qty > 1 ? { quantity: qty } : {}),
     oldPlanId: s.planId ?? null,
+    ...(oldStatus ? { oldStatus, ...(s.suspendReason ? { oldSuspendReason: s.suspendReason } : {}) } : {}),
     ...(r.wallet?.walletModel === 'revenue_share'
       ? { walletModel: 'revenue_share' as const, shareBp: r.wallet.shareBp! }
       : {}),
@@ -381,8 +387,8 @@ export function branchRefundProblem(
 
 /**
  * Refund / reversal (accounts team §17): a new REFUND credit to the wallet that paid, recharge marked REVERSED,
- * credit note against its invoice, expiry and plan rolled back while this recharge is still the latest.
- * Nothing is edited or deleted.
+ * credit note against its invoice; expiry, plan and the status it lifted rolled back while this recharge is still
+ * the latest. Nothing is edited or deleted.
  */
 export async function reverseRecharge(
   db: Db,
@@ -433,6 +439,11 @@ export async function reverseRecharge(
   if (sub && sub.expiresAt?.getTime() === rc.newExpiresAt.getTime()) {
     const set: Record<string, unknown> = { expiresAt: rc.oldExpiresAt ?? new Date() };
     if (rc.oldPlanId) set.planId = rc.oldPlanId;
+    // Suspended again or terminated since: that newer decision stays.
+    if (rc.oldStatus && sub.status === 'active') {
+      set.status = rc.oldStatus;
+      if (rc.oldSuspendReason) set.suspendReason = rc.oldSuspendReason;
+    }
     await updateSubscriber(db, session, sub, set, {}, input.actor);
   }
 

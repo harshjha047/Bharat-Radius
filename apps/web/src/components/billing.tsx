@@ -316,7 +316,7 @@ export function RechargeDialog({
   open,
   onOpenChange,
 }: {
-  subscriber: Pick<Subscriber, 'id' | 'name' | 'planId' | 'reseller'>;
+  subscriber: Pick<Subscriber, 'id' | 'name' | 'planId' | 'reseller' | 'status'>;
   open: boolean;
   onOpenChange: (o: boolean) => void;
 }) {
@@ -419,6 +419,11 @@ export function RechargeDialog({
             m.mutate();
           }}
         >
+          {subscriber.status === 'suspended' || subscriber.status === 'disabled' ? (
+            <p className="text-sm text-warning-text" role="status">
+              This customer is {subscriber.status}. The recharge will activate it.
+            </p>
+          ) : null}
           <Field label="Plan" htmlFor="rc-plan">
             <Select
               id="rc-plan"
