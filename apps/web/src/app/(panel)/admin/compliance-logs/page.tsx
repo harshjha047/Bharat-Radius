@@ -11,7 +11,7 @@ import { SegmentedList, SegmentedTrigger, Tabs } from '@/components/ui/tabs';
 import { api, download, unwrap, type ApiData, type paths } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { toast } from '@/lib/toast';
-import { fmtNum } from '@/lib/utils';
+import { fmtDateTime, fmtNum } from '@/lib/utils';
 
 type Kind = 'session' | 'nat';
 type Preview = ApiData<'/api/v1/compliance/logs'>;
@@ -78,6 +78,11 @@ export default function ComplianceLogsPage() {
     queryKey: ['nas', 'all'],
     queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),
     staleTime: 5 * 60_000,
+  });
+  const natRouters = useQuery({
+    queryKey: ['compliance', 'nat-routers'],
+    queryFn: () => unwrap(api.GET('/api/v1/compliance/nat-routers')),
+    enabled: can('compliance.export'),
   });
   const preview = useQuery({
     queryKey: ['compliance', 'logs', applied],
@@ -398,6 +403,37 @@ export default function ComplianceLogsPage() {
           )}
         </div>
       )}
+
+      <section className="mt-6 space-y-2" aria-labelledby="cl-last-nat">
+        <h2 id="cl-last-nat" className="text-sm font-semibold">
+          NAT logs by router
+        </h2>
+        {natRouters.isError ? (
+          <ErrorState error={natRouters.error} onRetry={() => void natRouters.refetch()} />
+        ) : natRouters.data && !natRouters.data.configured ? (
+          <p className="text-sm text-muted-foreground">
+            The NAT log archive is not set up on this server yet (Compliance logs runbook).
+          </p>
+        ) : (
+          <DataTable
+            caption="Last NAT log received from each router"
+            loading={natRouters.isLoading}
+            rows={natRouters.data?.items}
+            rowKey={(r) => r.ip}
+            empty="No routers yet."
+            columns={[
+              { key: 'name', header: 'Router', cell: (r) => r.name },
+              { key: 'ip', header: 'IP', cell: (r) => <span className="font-mono text-xs">{r.ip}</span> },
+              {
+                key: 'last',
+                header: 'Last NAT log received',
+                className: 'whitespace-nowrap',
+                cell: (r) => (r.lastNatLogAt ? fmtDateTime(r.lastNatLogAt) : 'Never'),
+              },
+            ]}
+          />
+        )}
+      </section>
     </>
   );
 }

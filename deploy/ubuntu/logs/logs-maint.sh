@@ -6,10 +6,12 @@
 #     previous one, so removing or editing an old file or manifest breaks the chain (verify: logs-maint.sh verify)
 #  3. the manifests also go into the encrypted nightly backup (backup.sh), so deleting the newest one is caught too
 #  4. write node-exporter metrics (archive size, free space, newest file per router) for the alerts
-#  5. off-site (when LOG_REMOTE is set in /etc/isp-logs/offload.env): sealed files (already gzip -9) older than
-#     KEEP_LOCAL_DAYS are uploaded as they are (LOG_ENCRYPT=yes: age-encrypted to the backup key first), checked
-#     against the bucket's SHA-1, listed in MANIFEST/OFFSITE.list and only then removed here. `fetch <from> <to>`
-#     brings days back (encrypted ones need the private key: AGE_IDENTITY).
+#  5. off-site (when LOG_REMOTE is set in /etc/isp-logs/offload.env): every sealed file (already gzip -9) that is not
+#     in the bucket yet is uploaded as it is (LOG_ENCRYPT=yes: age-encrypted to the backup key first), checked against
+#     the bucket's SHA-1 and listed in MANIFEST/OFFSITE.list. Files older than KEEP_LOCAL_DAYS are removed here once
+#     the bucket confirms its copy again. `fetch <from> <to>` brings days back (encrypted ones need the private key:
+#     AGE_IDENTITY).
+#  nat/<router-ip>/.last: its time is the router's last NAT line (sealing and fetching change the files' own times).
 set -Eeuo pipefail
 umask 0027
 ROOT="${ARCHIVE_ROOT:-/var/log/isp-archive}"
@@ -26,6 +28,7 @@ LOG_ENCRYPT="${LOG_ENCRYPT:-no}"
 if [[ -z ${AGE_RECIPIENT:-} && -r /etc/isp-backup/backup.env ]]; then
   AGE_RECIPIENT="$(sed -n 's/^AGE_RECIPIENT=//p' /etc/isp-backup/backup.env)"
 fi
+LOCK="${LOCK:-/run/isp-logs-offload.lock}"
 TODAY="$(date +%F)"
 log() { printf '%s %s\n' "$(date +%T)" "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -49,6 +52,7 @@ seal() {
     gz="$f.gz"
     # rsyslog reopened a sealed day (late packet): keep both, never overwrite a sealed file
     [[ ! -e $gz ]] || gz="${f%.log}.late-$(date +%s).log.gz"
+    if [[ $f == "$ROOT"/nat/*/* && $f -nt ${f%/*}/.last ]]; then touch -r "$f" "${f%/*}/.last"; fi
     gzip -9 -c "$f" >"$gz.tmp" && gzip -t "$gz.tmp" && mv "$gz.tmp" "$gz" && rm -f "$f"
     chmod 0440 "$gz"; chgrp isp-archive "$gz"
     (cd "$ROOT" && sha256sum "${gz#"$ROOT"/}") >>"$man.tmp"
@@ -76,43 +80,71 @@ prune() {
   fi
 }
 
-offloaded() { [[ -s $OFFSITE_LIST ]] && awk -v r="$1" '$1 == r { f = 1 } END { exit !f }' "$OFFSITE_LIST"; }
+# OFFSITE.list: "<file> <day uploaded> age|plain <SHA-1 of the bucket copy>" (lines from before 2027 have no SHA-1)
+unlist() { awk -v r="$1" '$1 != r' "$OFFSITE_LIST" >"$OFFSITE_LIST.tmp"; chmod 0440 "$OFFSITE_LIST.tmp"; chgrp isp-archive "$OFFSITE_LIST.tmp"; mv -f "$OFFSITE_LIST.tmp" "$OFFSITE_LIST"; }
+bucket_sha() { rclone hashsum sha1 "$LOG_REMOTE/$1" 2>/dev/null | cut -d' ' -f1 || true; }
+# The local file is still what was sealed (a file no manifest names cannot be checked here).
+unchanged() {
+  local lines; lines="$(grep -hF -- "  $1" "$MANIFESTS"/*.sha256 || true)"
+  [[ -z $lines ]] || (cd "$ROOT" && sha256sum -c --status <<<"$lines")
+}
 
 offload() {
   [[ -n $LOG_REMOTE ]] || return 0
   command -v rclone >/dev/null || { log "offload: rclone missing; skipped"; return 0; }
-  local enc=no
   if [[ $LOG_ENCRYPT == yes ]]; then
     [[ -n ${AGE_RECIPIENT:-} ]] && command -v age >/dev/null || { log "offload: LOG_ENCRYPT=yes needs age + AGE_RECIPIENT; skipped"; return 0; }
-    enc=yes
   fi
-  local f rel tmp up name local_sha remote_sha n=0 kept=0
-  touch "$OFFSITE_LIST"; chmod 0440 "$OFFSITE_LIST"; chgrp isp-archive "$OFFSITE_LIST"
+  # disk-guard.sh also starts this, every few minutes while the disk is filling
+  exec 9>"$LOCK"
+  flock -n 9 || { log "offload: already running"; return 0; }
+  local f rel mt tmp up name mode want got x rc=0 sent=0 gone=0 kept=0
+  local -A in_bucket=() modes=() shas=()
   tmp="$(mktemp -d)"
-  # File mtime = when it was sealed (or fetched back), so a fetched day stays KEEP_LOCAL_DAYS before going again.
-  while IFS= read -r -d '' f; do
-    rel="${f#"$ROOT"/}"
-    if ! offloaded "$rel"; then
-      if [[ $enc == yes ]]; then age -r "$AGE_RECIPIENT" -o "$tmp/x.age" "$f"; up="$tmp/x.age"; name="$rel.age"
-      else up="$f"; name="$rel"; fi
-      local_sha="$(sha1sum "$up" | cut -d' ' -f1)"
-      if ! rclone copyto --retries 3 "$up" "$LOG_REMOTE/$name"; then
-        log "offload: upload of $rel failed; kept locally"; kept=$((kept + 1)); continue
+  # 3 = the folder does not exist yet: nothing is in the bucket. Any other failure: touch nothing, try again tomorrow.
+  rclone lsf -R --files-only "$LOG_REMOTE" >"$tmp/names" 2>"$tmp/err" || rc=$?
+  if ((rc != 0 && rc != 3)); then
+    log "offload: cannot read the bucket; nothing uploaded or removed: $(tail -1 "$tmp/err")"; rm -rf "$tmp"; return 0
+  fi
+  touch "$OFFSITE_LIST"; chmod 0440 "$OFFSITE_LIST"; chgrp isp-archive "$OFFSITE_LIST"
+  while IFS= read -r x; do in_bucket[$x]=1; done <"$tmp/names"
+  while read -r rel x mode want; do modes[$rel]="${mode:-age}"; shas[$rel]="$want"; done <"$OFFSITE_LIST"
+  while IFS= read -r -d '' x; do
+    # File time = when it was sealed (or fetched back), so a fetched day stays KEEP_LOCAL_DAYS before going again.
+    mt="${x%% *}"; rel="${x#* }"; f="$ROOT/$rel"
+    mode="${modes[$rel]:-}"; name="$rel"; [[ $mode != age ]] || name="$rel.age"
+    # Not in this bucket (new, or LOG_REMOTE changed), or an encrypted copy whose SHA-1 was never noted: upload.
+    if [[ -z $mode || -z ${in_bucket[$name]:-} || ( $mode == age && -z ${shas[$rel]} ) ]]; then
+      [[ -z $mode ]] || unlist "$rel"
+      if [[ $LOG_ENCRYPT == yes ]]; then
+        mode=age; up="$tmp/x.age"; name="$rel.age"
+        age -r "$AGE_RECIPIENT" -o "$up" "$f" || { log "offload: could not encrypt $rel; kept here"; kept=$((kept + 1)); continue; }
+      else mode=plain; up="$f"; name="$rel"; fi
+      # --checksum: a damaged copy with the right size and time must not count as uploaded
+      if ! rclone copyto --checksum --retries 3 "$up" "$LOG_REMOTE/$name"; then
+        log "offload: upload of $rel failed; kept here"; kept=$((kept + 1)); continue
       fi
-      remote_sha="$(rclone hashsum sha1 "$LOG_REMOTE/$name" 2>/dev/null | cut -d' ' -f1)"
-      if [[ $local_sha != "$remote_sha" ]]; then
-        log "offload: $rel did not verify in the bucket; kept locally"; kept=$((kept + 1)); continue
+      want="$(sha1sum "$up" | cut -d' ' -f1)"
+      if [[ $want != "$(bucket_sha "$name")" ]]; then
+        log "offload: $rel did not verify in the bucket; kept here"; kept=$((kept + 1)); continue
       fi
-      printf '%s %s %s\n' "$rel" "$TODAY" "$([[ $enc == yes ]] && echo age || echo plain)" >>"$OFFSITE_LIST"
+      printf '%s %s %s %s\n' "$rel" "$TODAY" "$mode" "$want" >>"$OFFSITE_LIST"
+      shas[$rel]="$want"; sent=$((sent + 1))
     fi
-    rm -f "$f"; n=$((n + 1))
-  done < <(find "$ROOT" -path "$MANIFESTS" -prune -o -type f -name '*.log.gz' -mtime +"$KEEP_LOCAL_DAYS" -print0 | sort -z)
+    (($(date +%s) - ${mt%.*} >= (KEEP_LOCAL_DAYS + 1) * 86400)) || continue
+    if ! unchanged "$rel"; then log "offload: $rel differs from its manifest; kept here"; kept=$((kept + 1)); continue; fi
+    want="${shas[$rel]:-$(sha1sum "$f" | cut -d' ' -f1)}"; got="$(bucket_sha "$name")"
+    if [[ -n $got && $got == "$want" ]]; then rm -f "$f"; gone=$((gone + 1)); continue; fi
+    log "offload: the bucket did not confirm $rel; kept here"; kept=$((kept + 1))
+    # A damaged bucket copy is replaced on the next run; no answer at all is only retried.
+    [[ -z $got ]] || unlist "$rel"
+  done < <(find "$ROOT" -path "$MANIFESTS" -prune -o -type f -name '*.log.gz' -printf '%T@ %P\0' | sort -z -k2)
   rm -rf "$tmp"
   find "$ROOT" -mindepth 3 -type d -empty -delete
-  ((n + kept == 0)) || log "offload: $n file(s) moved to $LOG_REMOTE, $kept kept for retry"
+  ((sent + gone + kept == 0)) || log "offload: $sent file(s) copied off-site, $gone old one(s) removed here, $kept kept for retry"
 }
 
-# fetch <from YYYY-MM-DD> <to YYYY-MM-DD>: decrypt offloaded days back into the archive (panel lookups see them again)
+# fetch <from YYYY-MM-DD> <to YYYY-MM-DD>: bring off-site days back into the archive (panel lookups see them again)
 fetch() {
   local from="${1:-}" to="${2:-${1:-}}" rel mode tmp n=0
   [[ $from =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && $to =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "usage: fetch YYYY-MM-DD [YYYY-MM-DD]"
@@ -125,16 +157,28 @@ fetch() {
     if [[ $mode == age ]]; then
       [[ -r ${AGE_IDENTITY:-} ]] || die "$rel is encrypted: set AGE_IDENTITY to the private backup key file"
       rclone copyto "$LOG_REMOTE/$rel.age" "$tmp/x.age"
-      age -d -i "$AGE_IDENTITY" -o "$ROOT/$rel" "$tmp/x.age"
+      age -d -i "$AGE_IDENTITY" -o "$ROOT/$rel.tmp" "$tmp/x.age"
     else
-      rclone copyto "$LOG_REMOTE/$rel" "$ROOT/$rel"
+      rclone copyto "$LOG_REMOTE/$rel" "$ROOT/$rel.tmp"
     fi
-    chmod 0440 "$ROOT/$rel"; chgrp isp-archive "$ROOT/$rel"; n=$((n + 1))
+    # rclone keeps the old file time: without touch the day would leave again tonight
+    touch "$ROOT/$rel.tmp"; chmod 0440 "$ROOT/$rel.tmp"; chgrp isp-archive "$ROOT/$rel.tmp"
+    mv "$ROOT/$rel.tmp" "$ROOT/$rel"; n=$((n + 1))
   done < <(awk -v a="$from" -v b="$to" '{ k = split($1, p, "/"); d = substr(p[k], 1, 10); m = ($3 == "" ? "age" : $3)
     if (d >= a && d <= b) print $1, m }' "$OFFSITE_LIST")
   rm -rf "$tmp"
   log "fetched $n file(s) for $from … $to; they stay $KEEP_LOCAL_DAYS days"
   verify
+}
+
+# Time of the router's last NAT line: the open file, else the marker that seal() keeps.
+last_nat() {
+  local dir="$1" gz at
+  if [[ ! -e $dir/.last ]]; then # archive from before the marker: read it once from the newest sealed file
+    gz="$(find "$dir" -name '*.log.gz' | sort | tail -1)"
+    if [[ -n $gz ]] && at="$(zcat "$gz" | tail -1 | cut -d' ' -f1)" && [[ -n $at ]]; then touch -d "$at" "$dir/.last" || true; fi
+  fi
+  find "$dir" \( -name '*.log' -o -name .last \) -printf '%T@\n' | sort -n | tail -1
 }
 
 metrics() {
@@ -155,17 +199,20 @@ metrics() {
     echo '# TYPE isp_logarchive_last_seal_timestamp_seconds gauge'
     echo "isp_logarchive_last_seal_timestamp_seconds $(date +%s)"
     if [[ -n $LOG_REMOTE ]]; then
-      echo '# HELP isp_logarchive_offload_pending_files Sealed files past KEEP_LOCAL_DAYS + 2 still only on this server.'
+      echo '# HELP isp_logarchive_offload_pending_files Files sealed over 2 days ago that are not in the bucket.'
       echo '# TYPE isp_logarchive_offload_pending_files gauge'
-      echo "isp_logarchive_offload_pending_files $(find "$ROOT" -path "$MANIFESTS" -prune -o -type f -name '*.log.gz' -mtime +"$((KEEP_LOCAL_DAYS + 2))" -print | wc -l)"
+      echo "isp_logarchive_offload_pending_files $(find "$ROOT" -path "$MANIFESTS" -prune -o -type f -name '*.log.gz' -mmin +2880 -printf '%P\n' |
+        awk -v list="$OFFSITE_LIST" 'BEGIN { while ((getline l < list) > 0) { split(l, x, " "); off[x[1]] = 1 } } !($0 in off) { n++ } END { print n + 0 }')"
     fi
-    echo '# HELP isp_logarchive_source_last_write_timestamp_seconds Newest archive file per router and kind.'
+    echo '# HELP isp_logarchive_source_last_write_timestamp_seconds Last log written per router and kind.'
     echo '# TYPE isp_logarchive_source_last_write_timestamp_seconds gauge'
     for dir in "$ROOT"/routers/* "$ROOT"/nat/*; do
       [[ -d $dir ]] || continue
       ip="$(basename "$dir")"
-      newest="$(find "$dir" -type f -printf '%T@\n' | sort -n | tail -1)"
-      [[ -n $newest ]] && echo "isp_logarchive_source_last_write_timestamp_seconds{kind=\"$(basename "$(dirname "$dir")")\",source=\"$ip\"} ${newest%.*}"
+      if [[ $dir == "$ROOT"/nat/* ]]; then newest="$(last_nat "$dir")"
+      else newest="$(find "$dir" -type f -printf '%T@\n' | sort -n | tail -1)"; fi
+      # 0 = set by hand for a router that was taken out (docs/runbooks/compliance-logs.md)
+      [[ -z $newest || ${newest%.*} == 0 ]] || echo "isp_logarchive_source_last_write_timestamp_seconds{kind=\"$(basename "$(dirname "$dir")")\",source=\"$ip\"} ${newest%.*}"
     done
   } >"$tmp"
   chmod 0644 "$tmp"; mv "$tmp" "$OUT_DIR/isp_logarchive.prom"
@@ -181,7 +228,7 @@ verify() {
     # The first manifest after a 3-year prune legitimately points at a deleted one.
     if [[ $want != "$got" && -n $prev ]]; then echo "CHAIN BROKEN at $man"; bad=1; fi
     # Files past the retention period were deleted on purpose; check everything else.
-    # Files moved off-site (OFFSITE.list) are checked there by SHA-1 at upload; check the rest here.
+    # Files that are only off-site (OFFSITE.list) were checked there by SHA-1 before they left; check the rest here.
     (cd "$ROOT" && tail -n +2 "$MANIFESTS/$man" |
       awk -v c="$cutoff" -v root="$ROOT" -v list="$OFFSITE_LIST" '
         BEGIN { while ((getline l < list) > 0) { split(l, x, " "); off[x[1]] = 1 } }

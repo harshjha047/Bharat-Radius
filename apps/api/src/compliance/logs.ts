@@ -5,7 +5,13 @@ import { ObjectId } from 'mongodb';
 import type pg from 'pg';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { z } from 'zod';
-import { USERNAME_COLLATION, type MongoHandle, type ResellerDoc, type SubscriberDoc } from '@isp/db-mongo';
+import {
+  USERNAME_COLLATION,
+  type MongoHandle,
+  type NasDeviceDoc,
+  type ResellerDoc,
+  type SubscriberDoc,
+} from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { assertStaff, requireTenant } from '../billing/common.js';
@@ -132,6 +138,13 @@ export const logsPreview = z.object({
   natMissingDays: z.array(z.string()),
 });
 
+export const natRouters = z.object({
+  /** NAT archive configured on this server. */
+  configured: z.boolean(),
+  /** Every router of the ISP, by name. */
+  items: z.array(z.object({ name: z.string(), ip: z.string(), lastNatLogAt: z.string().nullable() })),
+});
+
 const istDayKey = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
 const istStart = (d: string) => new Date(`${d}T00:00:00+05:30`);
 /** "2026-08-30T00:14:00.018+05:30" */
@@ -206,6 +219,28 @@ export class ComplianceLogs {
 
   private filtersForAudit(q: LogsQuery) {
     return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined));
+  }
+
+  async natRouters(ctx: AuthContext): Promise<z.output<typeof natRouters>> {
+    assertStaff(ctx, 'read compliance logs');
+    const routers = await this.mongo.db
+      .collection<NasDeviceDoc>('nas_devices')
+      .find(
+        { tenantId: requireTenant(ctx), status: { $ne: 'deleted' }, ip: { $type: 'string' } },
+        { projection: { name: 1, ip: 1 } },
+      )
+      .sort({ name: 1 })
+      .toArray();
+    return {
+      configured: this.archive.configured,
+      items: await Promise.all(
+        routers.map(async (r) => ({
+          name: r.name,
+          ip: r.ip!,
+          lastNatLogAt: (await this.archive.lastReceived(r.ip!))?.toISOString() ?? null,
+        })),
+      ),
+    };
   }
 
   async preview(ctx: AuthContext, q: LogsQuery): Promise<z.output<typeof logsPreview>> {
@@ -559,6 +594,17 @@ export class ComplianceLogsController {
   })
   preview(@Ctx() ctx: AuthContext, @Query() q: LogsQuery) {
     return this.s.preview(ctx, q);
+  }
+
+  @Get('nat-routers')
+  @Endpoint({
+    summary: 'Every router with the time its last NAT log line arrived (null = never)',
+    tags: ['compliance'],
+    permission: 'compliance.export',
+    response: natRouters,
+  })
+  natRouters(@Ctx() ctx: AuthContext) {
+    return this.s.natRouters(ctx);
   }
 
   @Get('logs/export')

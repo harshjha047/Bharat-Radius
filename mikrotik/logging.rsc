@@ -6,13 +6,18 @@
 # NAT logging adds log=yes + log-prefix=ISPNAT to this router's existing srcnat masquerade/src-nat rules (nothing else
 # about them changes). It logs the first packet of every connection: try it on one router first and watch its CPU.
 {
-:local syslogIp "154.49.142.251"
+# Address of your Bharat Radius server (the one that keeps the logs). Required.
+:local syslogIp ""
 :local syslogPort 514
 # Source IP for syslog packets; must be the IP added with logs-allow.sh ("" = routing decides)
 :local srcAddress ""
 # true = log NAT translations (needed when customers share public IPs); false = PPP/system logs only
 :local natLog true
 :local act "isp-archive"
+
+:if ([:len $syslogIp] = 0) do={
+  :error "isp-logs: nothing changed. Set syslogIp at the top of logging.rsc to your server's address, then import it again."
+}
 
 /system logging remove [find where action=$act]
 /system logging action remove [find where name=$act]

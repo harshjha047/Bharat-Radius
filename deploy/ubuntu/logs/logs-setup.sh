@@ -49,11 +49,12 @@ systemctl restart rsyslog
 systemctl enable -q rsyslog
 
 install -d -m 0755 /opt/isp-logs
-# Off-site copy of old archive days (same bucket as backups); empty LOG_REMOTE = everything stays here.
+# Nightly off-site copy of every finished day (same bucket as backups); empty LOG_REMOTE = everything stays here.
 install -d -m 0700 /etc/isp-logs
 [[ -f /etc/isp-logs/offload.env ]] || cat >/etc/isp-logs/offload.env <<'CONF'
-# rclone remote for sealed log days older than KEEP_LOCAL_DAYS, e.g. offsite:my-bucket/isp-logs (empty = keep all here)
+# rclone remote that gets every finished log day the next night, e.g. offsite:my-bucket/isp-logs (empty = keep all here)
 LOG_REMOTE=
+# Days older than this are removed here once the bucket confirms its copy
 KEEP_LOCAL_DAYS=60
 # Day files are already gzip -9. yes = also age-encrypt to the backup key (fetching then needs the private key).
 LOG_ENCRYPT=no

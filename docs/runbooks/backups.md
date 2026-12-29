@@ -44,7 +44,7 @@ Use a bucket key that can write and list but not delete versions (object lock / 
 
 B2 has no India region. Backups are age-encrypted on the server before upload (they include every server secret);
 log days go up compressed only (owner's decision, 18 Nov 2026). Do *Setup (once)* above first (your age key).
-One bucket, two folders: `isp-backups/` (nightly backups, 35 days) and `isp-logs/` (log days older than 60 days).
+One bucket, two folders: `isp-backups/` (nightly backups, 35 days) and `isp-logs/` (every finished log day, copied the next night).
 
 In the Backblaze web console:
 
@@ -64,7 +64,7 @@ sudo rclone lsd offsite:<bucket>                                     # works = k
 sudo sed -i 's|^RCLONE_REMOTE=.*|RCLONE_REMOTE=offsite:<bucket>/isp-backups|' /etc/isp-backup/backup.env
 sudo sed -i 's|^LOG_REMOTE=.*|LOG_REMOTE=offsite:<bucket>/isp-logs|' /etc/isp-logs/offload.env
 sudo systemctl start isp-backup.service && journalctl -u isp-backup -n 20 --no-pager   # "off-site: copying …"
-sudo /opt/isp-logs/logs-maint.sh run                                                    # "offload: …" once days are 60+ old
+sudo /opt/isp-logs/logs-maint.sh run                                                    # "offload: N file(s) copied off-site"
 ```
 
 `hard_delete false`: rclone's prune only hides files; B2 deletes them 30 days later (lifecycle rule), so a stolen
