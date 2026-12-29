@@ -166,6 +166,8 @@ echo "== mikrotik/logging.rsc"
 R="$HERE/../../../mikrotik/logging.rsc"
 ok "no server address in it" 'grep -q "^:local syslogIp \"\"" "$R" && ! grep -qE "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$R"'
 ok "stops before it changes anything" 'e="$(grep -n ":error" "$R" | head -1 | cut -d: -f1)"; [[ -n $e && $e -lt $(grep -nE "^/(system|ip)" "$R" | head -1 | cut -d: -f1) ]]'
+ok "finds the NAT rules with !disabled (disabled=no finds none on RouterOS 7.25)" '! grep -q "find .*disabled=no" "$R"'
+ok "action name has letters and digits only (RouterOS 7.25)" 'grep -qE "^:local act \"[a-z0-9]+\"" "$R"'
 
 ((fail == 0)) && echo "log archive: all cases correct"
 exit "$fail"
