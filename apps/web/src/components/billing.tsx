@@ -811,6 +811,72 @@ function usePaged<T>(
   });
 }
 
+/** Mounted only while open. */
+export function RefundDialog({ recharge, onClose }: { recharge: Recharge; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState('');
+  const refund = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/recharges/{id}/refund', {
+          params: { path: { id: recharge.id } },
+          body: { reason },
+        }),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['recharges'] });
+      void qc.invalidateQueries({ queryKey: ['wallet'] });
+      void qc.invalidateQueries({ queryKey: ['subscriber', recharge.subscriber.id] });
+      toast.success('Refunded: wallet credited, credit note issued.');
+      onClose();
+    },
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title="Refund this recharge?"
+        description="Credits the wallet that paid, issues a credit note and rolls the expiry back if this is the latest recharge. Nothing is deleted."
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            refund.mutate();
+          }}
+        >
+          <Field
+            label="Reason"
+            htmlFor="rf-reason"
+            error={refund.error ? errorText(refund.error) : undefined}
+          >
+            <Input
+              id="rf-reason"
+              minLength={5}
+              maxLength={200}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+          <div className={dialogActions}>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              loading={refund.isPending}
+              disabled={reason.trim().length < 5}
+            >
+              Refund
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function RechargesTable({
   query,
   showSubscriber = true,
@@ -818,9 +884,7 @@ export function RechargesTable({
   query: Record<string, string>;
   showSubscriber?: boolean;
 }) {
-  const qc = useQueryClient();
   const [refunding, setRefunding] = useState<Recharge | null>(null);
-  const [reason, setReason] = useState('');
   const q = usePaged(['recharges', query], (cursor) =>
     unwrap(
       api.GET('/api/v1/recharges', {
@@ -828,23 +892,6 @@ export function RechargesTable({
       }),
     ),
   );
-  const refund = useMutation({
-    meta: { silent: true },
-    mutationFn: () =>
-      unwrap(
-        api.POST('/api/v1/recharges/{id}/refund', {
-          params: { path: { id: refunding!.id } },
-          body: { reason },
-        }),
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['recharges'] });
-      void qc.invalidateQueries({ queryKey: ['wallet'] });
-      toast.success('Refunded: wallet credited, credit note issued.');
-      setRefunding(null);
-      setReason('');
-    },
-  });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <>
@@ -964,47 +1011,7 @@ export function RechargesTable({
           },
         ]}
       />
-      <Dialog open={!!refunding} onOpenChange={(o) => !o && setRefunding(null)}>
-        <DialogContent
-          title="Refund this recharge?"
-          description="Credits the wallet that paid, issues a credit note and rolls the expiry back if this is the latest recharge. Nothing is deleted."
-        >
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              refund.mutate();
-            }}
-          >
-            <Field
-              label="Reason"
-              htmlFor="rf-reason"
-              error={refund.error ? errorText(refund.error) : undefined}
-            >
-              <Input
-                id="rf-reason"
-                minLength={5}
-                maxLength={200}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </Field>
-            <div className={dialogActions}>
-              <Button type="button" variant="outline" onClick={() => setRefunding(null)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                loading={refund.isPending}
-                disabled={reason.trim().length < 5}
-              >
-                Refund
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {refunding ? <RefundDialog recharge={refunding} onClose={() => setRefunding(null)} /> : null}
     </>
   );
 }

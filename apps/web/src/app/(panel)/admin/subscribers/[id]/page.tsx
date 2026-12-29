@@ -2,6 +2,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
+  CalendarX2,
   CircleOff,
   Eye,
   Fingerprint,
@@ -25,6 +26,7 @@ import { CONNECTION_LABEL } from '@/lib/connection';
 import { toast } from '@/lib/toast';
 import { actionLabel, AuditChanges } from '@/components/audit-changes';
 import { PaymentLinkDialog, RechargeDialog, SubscriberBilling } from '@/components/billing';
+import { CancelPlanDialog, canCancelPlan } from '@/components/cancel-plan';
 import { ConnectionBadge, ConnectionDetails } from '@/components/connection-status';
 import { DeviceMac, useMacLockEditor } from '@/components/device-mac';
 import { FixedIp } from '@/components/fixed-ip';
@@ -67,7 +69,8 @@ const UsageChart = dynamic(() => import('@/components/usage-chart'), {
   loading: () => <Skeleton className="h-64 w-full" />,
 });
 
-type Action = 'kick' | 'suspend' | 'activate' | 'terminate' | 'delete' | 'reveal' | 'portal' | null;
+type Action =
+  'kick' | 'cancel' | 'suspend' | 'activate' | 'terminate' | 'delete' | 'reveal' | 'portal' | null;
 
 export default function SubscriberPage() {
   const { id } = useParams<{ id: string }>();
@@ -299,6 +302,8 @@ function Actions({ s }: { s: Subscriber }) {
 
   const write = can('subscribers.write');
   const del = can('subscribers.delete');
+  const cancels = can('subscribers.cancel_plan') && canCancelPlan(s);
+  const { byId } = usePlans();
   const mac = useMacLockEditor(s);
   const [billing, setBilling] = useState<'recharge' | 'link' | null>(null);
   const prepaid = s.billingType === 'prepaid';
@@ -359,7 +364,7 @@ function Actions({ s }: { s: Subscriber }) {
           <PlayCircle /> Activate
         </Button>
       ) : null}
-      {write || del || can('subscribers.password.reveal') || sells ? (
+      {write || del || can('subscribers.password.reveal') || sells || cancels ? (
         <Menu>
           <MenuTrigger asChild>
             <Button variant="outline" size="icon" aria-label="More actions">
@@ -400,6 +405,14 @@ function Actions({ s }: { s: Subscriber }) {
                 <Link2 /> Send payment link
               </MenuItem>
             ) : null}
+            {cancels ? (
+              <>
+                <MenuSeparator />
+                <MenuItem destructive onSelect={() => setOpen('cancel')}>
+                  <CalendarX2 /> Cancel plan
+                </MenuItem>
+              </>
+            ) : null}
             {write && s.status !== 'terminated' ? (
               <>
                 <MenuSeparator />
@@ -426,6 +439,14 @@ function Actions({ s }: { s: Subscriber }) {
       ) : null}
 
       {mac.dialogs}
+      {open === 'cancel' ? (
+        <CancelPlanDialog
+          s={s}
+          planName={byId.get(s.planId!)?.name ?? '—'}
+          onClose={() => setOpen(null)}
+          onDone={done('Plan cancelled and disconnected.')}
+        />
+      ) : null}
       <ConfirmDialog
         open={open === 'portal'}
         onOpenChange={(o) => setOpen(o ? 'portal' : null)}

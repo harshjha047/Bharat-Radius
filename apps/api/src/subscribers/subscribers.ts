@@ -53,6 +53,7 @@ import { noteChange } from '../audit/audit.js';
 import { ResellersService } from '../resellers/resellers.js';
 import { SessionsService, type LastNas } from '../sessions/sessions.js';
 import { actorOf, type AuthContext } from '../auth/context.js';
+import { belowLevel1 } from '../billing/common.js';
 import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import {
@@ -167,6 +168,7 @@ export const updateBody = z
     resellerId: objectId.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to change');
+const cancelPlanBody = z.object({ reason: z.string().trim().min(5).max(200) });
 export const listQuery = pageQuery.extend({
   q: z.string().trim().min(1).max(64).optional(),
   status: z.enum([...LIVE_SUBSCRIBER_STATUSES, 'expired']).optional(),
@@ -813,8 +815,28 @@ export class SubscribersService {
     }
   }
 
+  /**
+   * The expiry date by hand: never below level 1 (only a recharge moves it there); ISP staff and level 1 may extend
+   * it. Ending service early (a sooner date, or no plan) needs `subscribers.cancel_plan`. The same date sent back is
+   * no change.
+   */
+  private assertExpiryChange(ctx: AuthContext, cur: SubscriberDoc, b: z.output<typeof updateBody>) {
+    const refuse = (path: string, message: string) =>
+      new AppError(403, 'FORBIDDEN', message, { issues: [{ in: 'body', path, message }] });
+    // No date = no end, as RADIUS reads it.
+    const end = (d: Date | null | undefined) => d?.getTime() ?? Infinity;
+    const dateChanged = b.expiresAt !== undefined && end(b.expiresAt) !== end(cur.expiresAt);
+    if (dateChanged && belowLevel1(ctx))
+      throw refuse('expiresAt', 'You cannot change the expiry date by hand; a recharge extends it');
+    if (!cur.planId || ctx.permissions.has('subscribers.cancel_plan')) return;
+    if (dateChanged && end(b.expiresAt) < end(cur.expiresAt))
+      throw refuse('expiresAt', 'Shortening the expiry date needs the “Cancel plan” permission');
+    if (b.planId === null) throw refuse('planId', 'Removing the plan needs the “Cancel plan” permission');
+  }
+
   async update(ctx: AuthContext, id: ObjectId, b: z.output<typeof updateBody>) {
     const cur = await this.find(ctx, id);
+    this.assertExpiryChange(ctx, cur, b);
     const billingType = b.billingType ?? cur.billingType;
     const planId = b.planId === null ? undefined : (b.planId ?? cur.planId);
     const moving = b.resellerId !== undefined && String(b.resellerId) !== String(cur.resellerId);
@@ -997,6 +1019,21 @@ export class SubscribersService {
     // The fixed public IP (given or still waited for) goes back to the pool; staff assign a new one on return.
     if (status === 'terminated') Object.assign(unset, releaseFixedIp(cur), { 'network.fixedIpPending': '' });
     return this.view(ctx, await this.apply(ctx, cur, set, unset));
+  }
+
+  /** Ends a running prepaid period now; RADIUS then treats the customer as expired. No money moves. */
+  async cancelPlan(ctx: AuthContext, id: ObjectId, reason: string) {
+    const cur = await this.find(ctx, id);
+    const now = new Date();
+    if (cur.status === 'terminated')
+      throw conflict('This customer is terminated, so there is no plan to cancel.');
+    if (cur.billingType !== 'prepaid')
+      throw conflict('This customer is postpaid; only a prepaid plan can be cancelled.');
+    if (!cur.planId || (cur.expiresAt && cur.expiresAt <= now))
+      throw conflict('This customer has no running plan to cancel.');
+    const u = await this.apply(ctx, cur, { expiresAt: now }, {});
+    noteChange({ before: cur, after: { ...u, reason }, entityId: id });
+    return this.view(ctx, u);
   }
 
   async remove(ctx: AuthContext, id: ObjectId) {
@@ -1189,6 +1226,22 @@ export class SubscribersController {
   })
   terminate(@Ctx() ctx: AuthContext, @Param() p: Id) {
     return this.subs.setStatus(ctx, p.id, 'terminated');
+  }
+
+  @Post(':id/cancel-plan')
+  @HttpCode(200)
+  @Endpoint({
+    summary:
+      'Cancel the running prepaid plan: it expires now and the session is disconnected; no money is returned',
+    tags: ['subscribers'],
+    audit: 'subscriber.cancel_plan',
+    permission: 'subscribers.cancel_plan',
+    params: idParams,
+    body: cancelPlanBody,
+    response: subscriberView,
+  })
+  cancelPlan(@Ctx() ctx: AuthContext, @Param() p: Id, @Body() b: z.output<typeof cancelPlanBody>) {
+    return this.subs.cancelPlan(ctx, p.id, b.reason);
   }
 
   @Delete(':id')

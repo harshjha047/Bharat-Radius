@@ -59,6 +59,7 @@ export const MIRRORS: readonly Mirror[] = [
   { c: SubscribersController, m: 'expiring' },
   { c: SubscribersController, m: 'summary' },
   { c: SubscribersController, m: 'coaLog' },
+  { c: SubscribersController, m: 'cancelPlan' },
   { c: SessionsController, m: 'usage' },
   { c: SessionsController, m: 'device' },
   { c: SessionsController, m: 'authLog' },
