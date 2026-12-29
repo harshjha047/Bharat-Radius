@@ -505,6 +505,7 @@ export function SubscriberForm({
               id="expiresAt"
               type="date"
               readOnly={expiryLocked}
+              className={expiryLocked ? 'bg-muted text-muted-foreground' : undefined}
               {...register('expiresAt', { onChange: () => editing || setExpiryTouched(true) })}
             />
           </Field>
