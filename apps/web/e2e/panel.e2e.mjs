@@ -13,6 +13,7 @@ const BASE = process.env.E2E_BASE ?? 'http://localhost:3000';
 const TENANT = 'e2e';
 const ADMIN = { login: 'admin@e2e.test', password: process.env.E2E_PASSWORD ?? 'Monsoon-Fibre-42' };
 const SUPPORT = { login: 'support@e2e.test', password: ADMIN.password };
+const TECHNICIAN = { login: 'technician@e2e.test', password: ADMIN.password };
 const ART = 'e2e-artifacts';
 mkdirSync(ART, { recursive: true });
 
@@ -48,7 +49,9 @@ before(async () => {
   page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   // Any script or style the CSP blocks would break the page silently; fail the run instead.
+  // The TR-069 demo tries to re-read its own page; its policy blocks that on purpose and it carries on.
   page.on('console', (m) => {
+    if (m.location().url.includes('/tr069-demo/')) return;
     if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) errors.push(m.text());
   });
 });
@@ -307,6 +310,65 @@ step('billing: top up a reseller, cash recharge, GST invoice', async () => {
   await page.getByText('Cash').first().waitFor();
 });
 
+step('TR-069 opens the demo inside the panel, cut off from the panel', async () => {
+  const link = await sidebarLink('TR-069');
+  assert.equal(await link.getAttribute('target'), null);
+  const [demo] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/tr069-demo/index.html')),
+    link.click(),
+  ]);
+  await page.waitForURL(/\/admin\/tr069$/);
+  assert.match(demo.headers()['content-security-policy'], /^default-src 'none';.*; sandbox allow-scripts$/);
+  assert.equal(demo.headers()['x-robots-tag'], 'noindex');
+  await page.getByRole('heading', { name: 'TR-069' }).waitFor();
+  await page.getByText('Demo data').waitFor();
+  // Its scripts ran: the prototype drew its own tabs and they switch.
+  const inside = page.frameLocator('iframe[title="TR-069 demo"]');
+  await inside.getByRole('button', { name: 'Readiness', exact: true }).click();
+  await inside.getByText('17 of 22 checks pass').waitFor();
+  // The panel has a cookie and a page; the frame gets neither.
+  assert.match(await page.evaluate(() => document.cookie), /isp_csrf=/);
+  const frame = page.frames().find((f) => f.url().includes('/tr069-demo/'));
+  const reach = await frame.evaluate(() => {
+    const tryTo = (fn) => {
+      try {
+        return `read: ${fn()}`;
+      } catch (e) {
+        return e.name;
+      }
+    };
+    return {
+      origin: window.origin,
+      cookie: tryTo(() => document.cookie),
+      storage: tryTo(() => window.localStorage.length),
+      parent: tryTo(() => window.parent.document.title),
+    };
+  });
+  assert.deepEqual(reach, {
+    origin: 'null',
+    cookie: 'SecurityError',
+    storage: 'SecurityError',
+    parent: 'SecurityError',
+  });
+  // Opened on its own (no frame), the policy alone still cuts it off.
+  const tab = await page.context().newPage();
+  await tab.goto(`${BASE}/tr069-demo/index.html`);
+  assert.equal(await tab.evaluate(() => window.origin), 'null');
+  await tab.close();
+  // One scrollbar: the panel page itself has nothing to scroll.
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 860 },
+  ]) {
+    await page.setViewportSize(size);
+    const over = await page.evaluate(() => {
+      const d = document.documentElement;
+      return [d.scrollHeight - d.clientHeight, d.scrollWidth - d.clientWidth];
+    });
+    assert.deepEqual(over, [0, 0], `panel page scrolls at ${size.width}px`);
+  }
+});
+
 step('phone layout: cards, no sideways scrolling, menu works', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/admin/subscribers`);
@@ -359,6 +421,17 @@ step('Support sees only what the role allows', async () => {
   await page.getByRole('menuitem', { name: /^(Add|Edit) MAC ID$/ }).waitFor();
   await page.getByRole('menuitem', { name: 'Reset MAC ID', exact: true }).waitFor();
   await page.keyboard.press('Escape');
+});
+
+step('a role without nas.read cannot open TR-069', async () => {
+  await page.context().clearCookies();
+  await signIn(page, TECHNICIAN);
+  await page.waitForURL(/\/admin$/);
+  await (await sidebarLink('Subscribers')).waitFor();
+  assert.equal(await mainNav().getByRole('link', { name: 'TR-069' }).count(), 0);
+  await page.goto(`${BASE}/admin/tr069`);
+  await page.getByText('Your role does not allow this.').waitFor();
+  assert.equal(await page.locator('iframe').count(), 0);
 });
 
 step('no uncaught page errors', async () => {

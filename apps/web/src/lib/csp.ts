@@ -19,6 +19,23 @@ export function contentSecurityPolicy(nonce: string, dev = process.env.NODE_ENV 
   ].join('; ');
 }
 
+/**
+ * Only for the static TR-069 demo in public/tr069-demo: it needs inline scripts and eval, so `sandbox` takes away
+ * the panel's origin (no cookies, storage or panel pages), even when the file is opened outside our frame.
+ */
+export const TR069_DEMO_CSP = [
+  "default-src 'none'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'self'",
+  'sandbox allow-scripts',
+].join('; ');
+
 export function newNonce(): string {
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);

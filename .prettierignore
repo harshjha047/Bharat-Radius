@@ -7,3 +7,4 @@ deploy
 docs
 apps/web/next-env.d.ts
 apps/api/src/pincodes/data.ts
+apps/web/public/tr069-demo

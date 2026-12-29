@@ -98,8 +98,9 @@ jobs:
             --city Noida --state 'Uttar Pradesh' --pincode 201301 --line1 '1 Sector 18'
           echo "$E2E_PASSWORD" | cli create-user --tenant e2e --name 'E2E Admin' --email admin@e2e.test --role 'ISP Admin'
           echo "$E2E_PASSWORD" | cli create-user --tenant e2e --name 'E2E Support' --email support@e2e.test --role Support
+          echo "$E2E_PASSWORD" | cli create-user --tenant e2e --name 'E2E Technician' --email technician@e2e.test --role Technician
           node apps/api/dist/main.js > apps/web/api.log 2>&1 &
-          (cd apps/web/.next/standalone/apps/web && cp -r ../../../static .next/static && \
+          (cd apps/web/.next/standalone/apps/web && cp -r ../../../static .next/static && cp -r ../../../../public . && \
             PORT=3000 HOSTNAME=127.0.0.1 node server.js > ../../../../web.log 2>&1 &)
           for _ in $(seq 1 60); do curl -fs http://127.0.0.1:4100/livez >/dev/null && curl -fs http://127.0.0.1:3000/livez >/dev/null && break; sleep 1; done
           pnpm --filter @isp/web exec playwright install --with-deps chromium
