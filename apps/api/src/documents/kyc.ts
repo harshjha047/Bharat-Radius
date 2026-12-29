@@ -11,21 +11,24 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { crc32, inflateSync } from 'node:zlib';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ObjectId } from 'mongodb';
 import PDFDocument from 'pdfkit';
 import { z } from 'zod';
 import {
   ScopedDb,
+  l1Of,
+  resellerSellerOf,
   type KycDocumentDoc,
   type KycKind,
   type MongoHandle,
+  type ResellerDoc,
   type SubscriberDoc,
-  type TenantDoc,
 } from '@isp/db-mongo';
 import { AuditService, noteChange } from '../audit/audit.js';
 import { actorOf, type AuthContext } from '../auth/context.js';
-import { AppError, notFound } from '../errors.js';
+import { AppError, conflict, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
@@ -325,34 +328,34 @@ export class KycService {
     return no;
   }
 
-  /** Customer Application Form, pre-filled, to print, sign and upload back as `caf_signed`. */
+  /**
+   * Customer Application Form, pre-filled, to print, sign and upload back as `caf_signed`. Issued in the name of
+   * the customer's level 1 reseller (as its GST invoices are), never the ISP's: a direct customer gets none.
+   */
   async caf(ctx: AuthContext, id: ObjectId): Promise<{ name: string; data: Buffer }> {
     const s = await this.subscriber(ctx, id);
-    const [tenant, plan] = await Promise.all([
-      this.db.collection<TenantDoc>('tenants').findOne({ _id: s.tenantId }),
+    const l1Id = l1Of(s);
+    const l1 = l1Id
+      ? await this.db.collection<ResellerDoc>('resellers').findOne({ _id: l1Id, tenantId: s.tenantId })
+      : null;
+    if (!l1)
+      throw conflict(
+        "Move this customer under a level 1 company first. The CAF is issued in that company's name.",
+      );
+    const { name, address, gstin } = resellerSellerOf(l1, '');
+    const logoKey = l1.branding?.logo?.key;
+    const [plan, logo] = await Promise.all([
       s.planId
         ? this.db
             .collection<{ _id: ObjectId; name: string }>('plans')
             .findOne({ _id: s.planId }, { projection: { name: 1 } })
         : null,
+      // Storage trouble costs the logo, not the form.
+      logoKey ? this.files.get(logoKey).catch(() => null) : null,
     ]);
     const no = await this.cafNo(s);
     const data = await renderCaf({
-      isp: {
-        name: tenant?.legalName || tenant?.name || '',
-        address: tenant
-          ? [
-              tenant.address.line1,
-              tenant.address.line2,
-              tenant.address.city,
-              tenant.address.state,
-              tenant.address.pincode,
-            ]
-              .filter(Boolean)
-              .join(', ')
-          : '',
-        gstin: tenant?.gstin ?? null,
-      },
+      company: { name, address, gstin, phone: l1.phone, email: l1.email, logo },
       cafNo: no,
       customerNo: s.customerNo,
       name: s.name,
@@ -405,7 +408,14 @@ const istDate = (d: Date) =>
   new Date(d.getTime() + IST).toISOString().slice(0, 10).split('-').reverse().join('-');
 
 interface CafData {
-  isp: { name: string; address: string; gstin: string | null };
+  company: {
+    name: string;
+    address: string;
+    gstin: string | undefined;
+    phone: string | undefined;
+    email: string | undefined;
+    logo: Buffer | null;
+  };
   cafNo: string;
   customerNo: string;
   name: string;
@@ -419,11 +429,85 @@ interface CafData {
   date: Date;
 }
 
-export function renderCaf(c: CafData): Promise<Buffer> {
+const LOGO = { width: 120, height: 50 };
+/** shortcut: larger PNGs are left out, their pixels are unpacked in memory; raise it if a real logo needs more. */
+const MAX_LOGO_PIXELS = 10_000_000;
+const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const ONE_PASS = [[0, 0, 1, 1]] as const;
+const ADAM7 = [
+  [0, 0, 8, 8],
+  [4, 0, 8, 8],
+  [0, 4, 4, 8],
+  [2, 0, 4, 4],
+  [0, 2, 2, 4],
+  [1, 0, 2, 2],
+  [0, 1, 1, 2],
+] as const;
+
+/**
+ * Throws unless the PNG is whole. pdfkit unpacks transparent and interlaced PNGs in a callback, where a damaged
+ * one would stop the API instead of failing the request.
+ */
+function checkPng(b: Buffer) {
+  const bad = () => new Error('unusable PNG');
+  const idat: Buffer[] = [];
+  let head: Buffer | undefined;
+  let alpha = false;
+  for (let p = 8, type = ''; type !== 'IEND';) {
+    const len = b.readUInt32BE(p);
+    const end = p + 8 + len;
+    type = b.toString('latin1', p + 4, p + 8);
+    if (crc32(b.subarray(p + 4, end)) !== b.readUInt32BE(end)) throw bad();
+    if (type === 'IHDR' && len === 13) head = b.subarray(p + 8, end);
+    else if (!head || type === 'IHDR') throw bad();
+    if (type === 'IDAT') idat.push(b.subarray(p + 8, end));
+    if (type === 'tRNS') alpha = true;
+    p = end + 4;
+  }
+  if (!head) throw bad();
+  const width = head.readUInt32BE(0);
+  const height = head.readUInt32BE(4);
+  const [bits, colour, , , interlaced] = head.subarray(8) as unknown as [number, number, 0, 0, number];
+  const channels = CHANNELS[colour];
+  if (!channels || !width || !height || width * height > MAX_LOGO_PIXELS) throw bad();
+  // pdfkit garbles pixels smaller than a byte when it has to unpack them.
+  if (bits < 8 && (interlaced || (alpha && colour === 3))) throw bad();
+  const passes = (interlaced ? ADAM7 : ONE_PASS).map(([x, y, dx, dy]) => ({
+    rows: Math.ceil((height - y) / dy),
+    bytes: 1 + Math.ceil((Math.ceil((width - x) / dx) * bits * channels) / 8),
+  }));
+  const size = passes.reduce((n, x) => n + x.rows * x.bytes, 0);
+  const pixels = inflateSync(Buffer.concat(idat), { maxOutputLength: size });
+  if (pixels.length !== size) throw bad();
+  let at = 0;
+  for (const { rows, bytes } of passes)
+    for (let i = 0; i < rows; i++, at += bytes) if (pixels[at]! > 4) throw bad();
+}
+
+/** Draws the logo in the top right corner; false (nothing drawn) for WebP, damaged and other unusable files. */
+function drawLogo(doc: PDFKit.PDFDocument, logo: Buffer): boolean {
+  try {
+    if (sniff(logo, ['image/png'])) checkPng(logo);
+    // A JPEG cut short has no end marker after its last scan.
+    else if (logo.lastIndexOf('ffd9', undefined, 'hex') <= logo.lastIndexOf('ffda', undefined, 'hex'))
+      return false;
+    doc.image(logo, doc.page.width - 40 - LOGO.width, 40, {
+      fit: [LOGO.width, LOGO.height],
+      align: 'right',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Always one A4 page: a form too long for it (longest names and addresses) is drawn again, scaled to fit. */
+export function renderCaf(c: CafData, scale = 1): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
-      margin: 40,
+      // No room limit at the bottom, so nothing starts a second page; checked at the end.
+      margins: { top: 40, left: 40, right: 40, bottom: -10_000 },
       info: { Title: `Customer Application Form ${c.cafNo}` },
     });
     const chunks: Buffer[] = [];
@@ -431,15 +515,26 @@ export function renderCaf(c: CafData): Promise<Buffer> {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
     const W = doc.page.width - 80;
-    doc.font('Helvetica-Bold').fontSize(14).text(c.isp.name);
-    doc.font('Helvetica').fontSize(9).text(c.isp.address, { width: 330 });
-    if (c.isp.gstin) doc.text(`GSTIN: ${c.isp.gstin}`);
+    doc.scale(scale, scale, { origin: [doc.page.width / 2, 40] });
+    const { company } = c;
+    const logo = !!company.logo && drawLogo(doc, company.logo);
+    doc.font('Helvetica-Bold').fontSize(14).text(company.name, 40, 40, { width: 330 });
+    doc.font('Helvetica').fontSize(9);
+    if (company.address) doc.text(company.address, { width: 330 });
+    if (company.gstin) doc.text(`GSTIN: ${company.gstin}`, { width: 330 });
+    const contact = [company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`];
+    if (contact.some(Boolean)) doc.text(contact.filter(Boolean).join('    '), { width: 330 });
+    if (logo) doc.y = Math.max(doc.y, 40 + LOGO.height);
     doc.moveDown(0.8);
-    doc.font('Helvetica-Bold').fontSize(13).text('CUSTOMER APPLICATION FORM (CAF)', { align: 'center' });
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(13)
+      .text('CUSTOMER APPLICATION FORM (CAF)', { width: W, align: 'center' });
     doc
       .font('Helvetica')
       .fontSize(9)
       .text(`CAF No. ${c.cafNo}    Customer No. ${c.customerNo}    Date ${istDate(c.date)}`, {
+        width: W,
         align: 'center',
       });
     // Photo box
@@ -525,6 +620,9 @@ export function renderCaf(c: CafData): Promise<Buffer> {
           align: 'center',
         },
       );
+    const room = doc.page.height - 80;
+    const used = doc.y - 40;
+    if (scale === 1 && used > room) return resolve(renderCaf(c, room / used));
     doc.end();
   });
 }

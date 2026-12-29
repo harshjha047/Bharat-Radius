@@ -44,8 +44,13 @@ upload and removal stay in the record and audit log.
 
 ## CAF
 
-Subscriber → KYC → *Create CAF form*: a pre-filled PDF (ISP, customer, address, plan, username, declaration incl.
+Subscriber → KYC → *Create CAF form*: a pre-filled PDF (company, customer, address, plan, username, declaration incl.
 DPDP consent). The CAF number `CAF/<customer no.>` is assigned the first time. Print, sign, upload as *Signed CAF*.
+
+The company is the customer's level 1 reseller, as on its GST invoices: its name, address, GSTIN, phone, email and logo.
+What it has not filled in is left out. Logo: PNG or JPEG; a WebP, damaged, over 10-megapixel or small-palette
+transparent PNG logo is left out of the form. A customer directly under the ISP gets no CAF: move it under a level 1
+company first.
 
 ## Old CAF files (22 on the BharatRadius server)
 
