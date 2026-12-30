@@ -111,6 +111,7 @@ function endedNow(s: SubscriberDoc) {
 
 const DATE = /cannot set an expiry date.*recharge/i;
 const POSTPAID = /postpaid/i;
+const NEW_PLAN = /^Choose the new plan in a recharge\.$/;
 
 beforeAll(async () => {
   h = await startHarness();
@@ -222,6 +223,28 @@ describe.each(BOUND)('below level 1: %s', (_who, by) => {
     expect(r.body).toMatchObject({ planId: id.plan2, expiresAt: null, radiusState: 'active' });
   });
 
+  it('the plan of a running prepaid period changes only in a recharge; other edits and the same plan are fine', async () => {
+    const s = await existing({ planId: id.plan, expiresAt: inDays(10) });
+    const before = await sub(s);
+    refusal(await by()('PATCH', `/${s}`, { planId: id.plan2 }), 'planId', NEW_PLAN);
+    refusal(await by()('PATCH', `/${s}`, { name: 'New Name', planId: id.plan2 }), 'planId', NEW_PLAN);
+    expect(await sub(s)).toEqual(before);
+    const same = await by()('PATCH', `/${s}`, { name: 'New Name', planId: id.plan });
+    expect(same.status, JSON.stringify(same.body)).toBe(200);
+    // Days left without a plan are not a way around it.
+    const bare = await existing({ expiresAt: inDays(10) });
+    refusal(await by()('PATCH', `/${bare}`, { planId: id.plan }), 'planId', NEW_PLAN);
+  });
+
+  it('an expired customer can still be given another plan, and stays expired', async () => {
+    const s = await existing({ planId: id.plan, expiresAt: inDays(-1) });
+    const old = (await sub(s)).expiresAt;
+    const r = await by()('PATCH', `/${s}`, { planId: id.plan2 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ planId: id.plan2, radiusState: 'expired' });
+    expect((await sub(s)).expiresAt).toEqual(old);
+  });
+
   it('a prepaid customer cannot be switched to postpaid', async () => {
     const s = await existing({ planId: id.plan, expiresAt: inDays(10) });
     const before = await sub(s);
@@ -273,6 +296,15 @@ describe.each(FREE)('as before: %s', (_who, by) => {
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect((await sub(s)).expiresAt).toBeUndefined();
     }
+  });
+});
+
+describe.each(FREE)('plan of a running period: %s', (_who, by) => {
+  it('changes by hand as before', async () => {
+    const s = await made(by(), { planId: id.plan, expiresAt: inDays(10) });
+    const r = await by()('PATCH', `/${s}`, { planId: id.plan2 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ planId: id.plan2, radiusState: 'active' });
   });
 });
 
@@ -332,6 +364,13 @@ describe('the first recharge', () => {
     const reply = await login(after);
     expect(reply).not.toHaveProperty('Auth-Type');
     expect(reply).toHaveProperty('Cleartext-Password');
+  });
+
+  it('a recharge with another plan changes the plan of a running period', async () => {
+    const s = await existing({ planId: id.plan, expiresAt: inDays(10) });
+    const r = await as.a3.req('POST', '/api/v1/recharges', { subscriberId: s, planId: id.plan2 }, key());
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await sub(s)).planId!.toHexString()).toBe(id.plan2);
   });
 
   it('a short wallet: the customer is saved, the recharge is refused and nothing changes', async () => {

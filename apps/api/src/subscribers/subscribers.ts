@@ -850,6 +850,10 @@ export class SubscribersService {
     const billingType = b.billingType ?? cur.billingType;
     const toPostpaid = billingType === 'postpaid' && cur.billingType !== 'postpaid';
     if (toPostpaid && belowLevel1(ctx)) throw refuse('billingType', NO_POSTPAID);
+    // Below level 1: another plan for days already paid for (also after removing the plan) is only sold in a recharge.
+    const running = cur.billingType === 'prepaid' && !!cur.expiresAt && cur.expiresAt > new Date();
+    if (belowLevel1(ctx) && running && b.planId && String(b.planId) !== String(cur.planId))
+      throw refuse('planId', 'Choose the new plan in a recharge.');
     const planId = b.planId === null ? undefined : (b.planId ?? cur.planId);
     const moving = b.resellerId !== undefined && String(b.resellerId) !== String(cur.resellerId);
     const newOwner = moving ? await this.owner(ctx, b.resellerId) : null;

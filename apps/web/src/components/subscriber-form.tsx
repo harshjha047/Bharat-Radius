@@ -250,6 +250,14 @@ export function SubscriberForm({
   // The API refuses it too: below level 1 only a recharge gives days, so no date by hand and no postpaid.
   const recharged = !!me?.belowLevel1;
   const expiryLocked = editing && recharged;
+  const [openedAt] = useState(() => new Date());
+  const planLocked =
+    recharged &&
+    subscriber?.billingType === 'prepaid' &&
+    !!subscriber.expiresAt &&
+    new Date(subscriber.expiresAt) > openedAt &&
+    // The server's word comes first: this computer's clock may be behind.
+    !(subscriber.planId && subscriber.radiusState === 'expired');
   const [original] = useState<ResellerRef | null>(() => subscriber?.reseller ?? null);
   const [reseller, setReseller] = useState<ResellerRef | null>(original ?? initialReseller ?? null);
   const [resellerTouched, setResellerTouched] = useState(false);
@@ -436,14 +444,21 @@ export function SubscriberForm({
               ) : null}
             </Field>
           ) : null}
-          <Field label="Plan" htmlFor="planId" error={err('planId')}>
+          <Field
+            label="Plan"
+            htmlFor="planId"
+            error={err('planId')}
+            hint={planLocked ? 'Choose the new plan in a recharge.' : undefined}
+          >
             <Select id="planId" {...register('planId')}>
               <option value="">No plan</option>
               {plans
                 .filter(
                   (p) =>
                     p.id === subscriber?.planId ||
-                    (p.status === 'active' && (!staffUser || planFitsOwner(p, reseller?.id ?? null))),
+                    (!planLocked &&
+                      p.status === 'active' &&
+                      (!staffUser || planFitsOwner(p, reseller?.id ?? null))),
                 )
                 .map((p) => (
                   <option key={p.id} value={p.id}>
