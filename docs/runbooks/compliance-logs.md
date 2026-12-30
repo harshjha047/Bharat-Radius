@@ -28,6 +28,7 @@ in pieces; the collector joins them to **one line per connection** and writes it
 
 - 3 minutes without traffic = over (RouterOS' own UDP limit). A TCP connection that goes on after a longer silence
   gets another line.
+- A connection that uses exactly the same addresses and ports as one that ended less than 3 minutes before is joined to it.
 - A connection of more than 3 minutes may still be running, because the router reports only every 30 minutes: it is
   written up to 35 minutes after its last report, and shows as *Still open* until then.
 - A connection longer than 24 hours gets a line every 24 hours.
