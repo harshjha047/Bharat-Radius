@@ -29,7 +29,7 @@ const { SubscriberForm } = await import('./subscriber-form');
 const HINT = 'Choose the new plan in a recharge.';
 
 /** The plan names offered when editing a customer whose period ends in `days` (null: no date). */
-function offered(days: number | null) {
+function offered(days: number | null, radiusState = days !== null && days < 0 ? 'expired' : 'active') {
   const customer = {
     id: 's1',
     username: 'test1',
@@ -40,6 +40,7 @@ function offered(days: number | null) {
     connectionType: 'pppoe',
     planId: 'p1',
     expiresAt: days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString(),
+    radiusState,
     network: {},
     tags: [],
   } as unknown as Subscriber;
@@ -69,6 +70,10 @@ it.each([
 ])('below level 1, %s: every plan', (_what, days) => {
   expect(offered(days)).toEqual(['Basic 100', 'Basic 200']);
   expect(screen.queryByText(HINT)).toBeNull();
+});
+
+it('below level 1, just expired while the clock of this computer is behind the server: every plan', () => {
+  expect(offered(0.001, 'expired')).toEqual(['Basic 100', 'Basic 200']);
 });
 
 it('level 1: every plan, also in a running period', () => {

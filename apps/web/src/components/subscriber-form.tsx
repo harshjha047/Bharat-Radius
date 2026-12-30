@@ -255,7 +255,9 @@ export function SubscriberForm({
     recharged &&
     subscriber?.billingType === 'prepaid' &&
     !!subscriber.expiresAt &&
-    new Date(subscriber.expiresAt) > openedAt;
+    new Date(subscriber.expiresAt) > openedAt &&
+    // The server's word comes first: this computer's clock may be behind.
+    !(subscriber.planId && subscriber.radiusState === 'expired');
   const [original] = useState<ResellerRef | null>(() => subscriber?.reseller ?? null);
   const [reseller, setReseller] = useState<ResellerRef | null>(original ?? initialReseller ?? null);
   const [resellerTouched, setResellerTouched] = useState(false);
