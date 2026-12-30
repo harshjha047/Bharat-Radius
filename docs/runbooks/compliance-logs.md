@@ -6,7 +6,7 @@ Not legal advice: retention below is the owner's choice (11 Nov 2026) pending th
 |---|---|---|
 | DoT licence (internet access) | Subscriber log-in/log-out details, ≥ 2 years | RADIUS sessions (`radacct`): never deleted; login attempts (`radpostauth`): 1,100 days |
 | DPDP Rules 2025, r. 6 (in force 13 May 2027) | Processing logs + personal data ≥ 1 year; access control, monitoring | Archive 3 years; audit log (changes) indefinitely; access log (who viewed a customer) 1,100 days |
-| CERT-In directions 2022 | Logs of all ICT systems 180 days, in India; NTP-synced clocks | Archive 3 years: last 60 days on the VPS (India), older days compressed in Backblaze B2, not encrypted (outside India; owner's decision 18 Nov 2026; ask O-11); `ClockNotSynced` alert |
+| CERT-In directions 2022 | Logs of all ICT systems 180 days, in India; NTP-synced clocks | Archive 3 years: last 60 days on the VPS (India); every finished day also compressed in Backblaze B2, not encrypted (outside India; owner's decision 18 Nov 2026; ask O-11); `ClockNotSynced` alert |
 
 ## What is archived
 
@@ -43,13 +43,13 @@ ls /var/log/isp-archive/app/                        # isp-api, isp-workers, … 
 
 ## Adding a router (at its cutover)
 
-1. Provider firewall: inbound **UDP 514** from the router open (once per server): br-prod (production,
-   151.158.118.179) at V-Connect; acs-prod (standby, 154.49.142.251) at NetForChoice only once it also collects logs
-   (HA Part 5).
+1. Provider firewall: inbound **UDP 514** from the router open (once per server): br-prod (production) at V-Connect;
+   acs-prod (standby) at NetForChoice only once it also collects logs (HA Part 5).
 2. Allow the router: `sudo /opt/isp-logs/logs-allow.sh add <router public IP> <pop-name>` (list / remove the same way).
-3. On the router: edit the top of `mikrotik/logging.rsc` (`syslogIp`, `srcAddress`, `natLog`), upload, `/import file-name=logging.rsc`.
+3. On the router: edit the top of `mikrotik/logging.rsc` (`syslogIp` = your server's address, required: without it the import stops and changes nothing; `srcAddress`, `natLog`), upload, `/import file-name=logging.rsc`.
    It sends PPP, account, system, warning/error logs, and with `natLog true` turns on `log=yes log-prefix=ISPNAT` on the router's existing srcnat masquerade/src-nat rules. Rollback: `/import remove.rsc`.
 4. Check within a minute: `sudo ls -l /var/log/isp-archive/routers/<router-ip>/ /var/log/isp-archive/nat/<router-ip>/`
+   or Panel → **Compliance logs** → *NAT logs by router*.
 
 Customers with their own public IP need no NAT log (set `natLog false`); the RADIUS session already says who had the IP.
 
@@ -77,15 +77,29 @@ by default, never resellers). Every search and download is in the audit log (`co
   router. Columns: Date & Time (IST, `+05:30`), Protocol, Src, Dst, NAT.
 - One sheet per IST day, named `DD-MM-YYYY`, newest first. At most 200,000 sessions / 300,000 NAT lines per file:
   narrow the dates or add a filter (usually the IP from the request).
+- **NAT logs by router** (bottom of the page): every router with its *Last NAT log received*, or *Never*.
 - Days with no NAT file on the server are listed on the page: older than 60 days are off-site, so fetch them first
   (below) and search again.
 
-## Off-site copy of older days (100 GB disk)
+## Off-site copy, every night
 
-NAT logs grow by gigabytes a day once routers send them, and the VPS has 100 GB. With `LOG_REMOTE` set in
-`/etc/isp-logs/offload.env`, the nightly seal moves every sealed file older than `KEEP_LOCAL_DAYS` (60) to the bucket
-as it is (gzip -9; not encrypted, owner's decision 18 Nov 2026; `LOG_ENCRYPT=yes` age-encrypts to the backup key
-instead), checks the bucket's SHA-1, lists it in `MANIFEST/OFFSITE.list` (in the nightly backup), then deletes it here.
+With `LOG_REMOTE` set in `/etc/isp-logs/offload.env`, the nightly run (00:20) does this after the seal:
+
+1. **Copy.** Every sealed file that is not in the bucket yet is uploaded, whatever its age, as it is (gzip -9; not
+   encrypted, owner's decision 18 Nov 2026; `LOG_ENCRYPT=yes` age-encrypts to the backup key instead). The bucket's
+   SHA-1 must match; then the file is listed in `MANIFEST/OFFSITE.list` (in the nightly backup).
+2. **Free the disk.** A file older than `KEEP_LOCAL_DAYS` (60) is deleted here only when the bucket confirms, at that
+   moment, that it has the same copy, and the file here still matches its manifest.
+
+Anything that fails stays here and is tried again the next night. `LogOffloadStuck` fires when a sealed file is still
+not in the bucket after 2 days. After updating from the older version (copy only after 60 days), install it and make
+the first, large copy at once instead of waiting for the night:
+
+```bash
+sudo bash deploy/ubuntu/logs/logs-setup.sh
+sudo /opt/isp-logs/logs-maint.sh offload     # "offload: N file(s) copied off-site, …"; safe to run again
+```
+
 The panel's IP lookup sees the last 60 days. For an older request, bring the days back, then search as usual:
 
 ```bash
@@ -94,6 +108,32 @@ sudo /opt/isp-logs/logs-maint.sh fetch 2026-07-01 2026-07-03     # encrypted day
 
 Fetched days stay 60 days, then go again (no second upload). Bucket setup: `docs/runbooks/backups.md` → Backblaze B2.
 Bucket access = these logs (customer IPs and connections): keep the bucket private and its key on the server only.
+
+### Moving to another bucket
+
+Nothing is deleted before the last step. `OLD` and `NEW` are rclone remotes with the folder, as in `LOG_REMOTE`; add the
+new one with `rclone config` first. Start after the nightly run and finish the same day.
+
+```bash
+OLD=<old remote>:<bucket>/<folder>  NEW=<new remote>:<bucket>/<folder>
+# 1. Copy everything (safe to repeat; it continues where it stopped)
+sudo rclone copy --checksum "$OLD" "$NEW"
+# 2. Compare by checksum: must say "0 differences found", nothing about "hashes could not be checked", and exit 0.
+#    If not, repeat 1 and 2.
+sudo rclone check "$OLD" "$NEW"; echo "exit $?"
+# 3. Switch (the old value stays in offload.env.old), then let it copy what is still missing
+sudo cp -p /etc/isp-logs/offload.env /etc/isp-logs/offload.env.old
+sudo sed -i "s|^LOG_REMOTE=.*|LOG_REMOTE=$NEW|" /etc/isp-logs/offload.env
+sudo /opt/isp-logs/logs-maint.sh offload
+# 4. Test a fetch: pick a day from this list that is older than 60 days, and find one of its lines in the panel
+sudo grep -o '^nat/[^ ]*' /var/log/isp-archive/MANIFEST/OFFSITE.list | sort -t/ -k3 | head -5
+sudo /opt/isp-logs/logs-maint.sh fetch <YYYY-MM-DD>      # must end with "archive verified"
+# 5. Compare once more, same result as 2: every file of the old bucket is in the new one
+sudo rclone check --one-way "$OLD" "$NEW"; echo "exit $?"
+```
+
+Only when 2, 4 and 5 are good, and the next nightly run was fine too, remove the old copies in the old provider's
+console. To go back before that, restore `offload.env.old`.
 
 ## Lab test (before any real router)
 
@@ -117,8 +157,9 @@ Subscriber → **Viewed by** (permission `audit.view`): every opening of the rec
 | LogArchiveDiskLow (critical) | < 15 % free on the archive disk |
 | LogArchiveSealStale | Daily seal did not run for 26 h |
 | RouterLogsSilent | A router that sent syslog before has been silent for 3 h |
+| NatLogsSilent | A router that sent NAT logs before has sent none for 24 h (see *NAT logs by router* on the Compliance logs page). Router taken out, or NAT logging turned off on purpose: `sudo touch -d @0 /var/log/isp-archive/nat/<router-ip>/.last` ends the alert, and a new line starts it again. No log is touched |
 | ClockNotSynced | Server clock not NTP-synced (timestamps would be wrong) |
-| LogOffloadStuck | Files older than 62 days could not be moved off-site for 6 h (bucket key, network) |
+| LogOffloadStuck | A sealed file is still not in the bucket after 2 days (bucket key, network, bucket full). Nothing is lost: it stays on this server. `journalctl -u isp-logs-maint` says why |
 
 ## Not covered yet
 

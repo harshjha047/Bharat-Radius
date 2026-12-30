@@ -334,10 +334,10 @@ groups:
 
       - alert: LogOffloadStuck
         expr: isp_logarchive_offload_pending_files > 0
-        for: 6h
+        for: 1h
         labels: { severity: warning }
         annotations:
-          summary: '{{ $value }} old log file(s) could not be moved off-site and are filling this disk'
+          summary: '{{ $value }} sealed log file(s) are still not in the off-site bucket after 2 days; they stay on this server'
           runbook: docs/runbooks/compliance-logs.md
 
       - alert: RouterLogsSilent
@@ -346,6 +346,14 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: 'No syslog from router {{ $labels.source }} for over 3 hours'
+          runbook: docs/runbooks/compliance-logs.md
+
+      - alert: NatLogsSilent
+        expr: time() - isp_logarchive_source_last_write_timestamp_seconds{kind="nat"} > 24 * 3600
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: 'No NAT log from router {{ $labels.source }} for over 24 hours'
           runbook: docs/runbooks/compliance-logs.md
 
       - alert: ClockNotSynced

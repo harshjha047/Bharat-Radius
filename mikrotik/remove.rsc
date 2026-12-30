@@ -63,8 +63,14 @@
   }
 } on-error={ :put "isp-radius: certificates kept (could not check them)" }
 # logging.rsc
-/system logging remove [find where action="isp-archive"]
-/system logging action remove [find where name="isp-archive"]
+# (isp-archive: its name before RouterOS allowed only letters and digits. The check matters: for an unknown action name
+# RouterOS 7.25 finds the default rules.)
+:foreach a in={"isp-archive";"isparchive"} do={
+  :if ([:len [/system logging action find where name=$a]] > 0) do={
+    /system logging remove [find where action=$a]
+    /system logging action remove [find where name=$a]
+  }
+}
 /ip firewall nat set [find where log-prefix="ISPNAT"] log=no log-prefix=""
 :put "isp-radius entries removed"
 }

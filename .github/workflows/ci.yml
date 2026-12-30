@@ -145,6 +145,10 @@ jobs:
           # only lets rsyslogd read /etc/rsyslog*).
           sudo install -m 0644 deploy/ubuntu/logs/rsyslog-isp.conf /etc/rsyslog.d/30-isp-archive.conf
           sudo rsyslogd -N1
+      - name: Log archive (nightly off-site copy, delete, fetch) with a local folder as the bucket
+        run: |
+          sudo apt-get install -y -qq rclone age >/dev/null
+          sudo bash deploy/ubuntu/logs/test-logs.sh
 
   radius:
     runs-on: ubuntu-24.04

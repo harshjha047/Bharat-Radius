@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -50,6 +50,29 @@ describe('parseNatLine', () => {
     expect(
       parseNatLine('2026-11-16T12:03:31+05:30 203.0.113.9 pppoe,info <pppoe-sita>: authenticated'),
     ).toBeNull();
+  });
+});
+
+describe('NatArchive.lastReceived', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nat-last-'));
+  const nat = new NatArchive(root);
+  const file = (router: string, name: string, at: string) => {
+    mkdirSync(join(root, router), { recursive: true });
+    writeFileSync(join(root, router, name), 'x');
+    utimesSync(join(root, router, name), new Date(at), new Date(at));
+  };
+
+  it('is the newest of the open file and the marker; sealed and fetched files do not count', async () => {
+    file('203.0.113.9', '.last', '2026-11-15T10:00:00Z');
+    file('203.0.113.9', '2026-11-15.log.gz', '2026-11-20T00:20:00Z');
+    expect((await nat.lastReceived('203.0.113.9'))?.toISOString()).toBe('2026-11-15T10:00:00.000Z');
+    file('203.0.113.9', '2026-11-21.log', '2026-11-21T08:00:00Z');
+    expect((await nat.lastReceived('203.0.113.9'))?.toISOString()).toBe('2026-11-21T08:00:00.000Z');
+  });
+  it('is null for a router that never sent one, and for one marked as taken out', async () => {
+    expect(await nat.lastReceived('198.51.100.4')).toBeNull();
+    file('198.51.100.5', '.last', '1970-01-01T00:00:00Z');
+    expect(await nat.lastReceived('198.51.100.5')).toBeNull();
   });
 });
 

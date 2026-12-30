@@ -108,6 +108,29 @@ export class NatArchive {
     return !!this.root;
   }
 
+  /**
+   * When this router's last NAT line arrived; null = never. Sealing and fetching change the times of .gz files, so
+   * only the open file and the `.last` marker (kept by logs-maint.sh) count.
+   */
+  async lastReceived(router: string): Promise<Date | null> {
+    if (!this.root) return null;
+    const dir = join(this.root, router);
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const times = await Promise.all(
+      names
+        .filter((f) => f === '.last' || f.endsWith('.log'))
+        // The nightly seal may remove a .log between the two calls.
+        .map((f) =>
+          stat(join(dir, f)).then(
+            (s) => s.mtimeMs,
+            () => 0,
+          ),
+        ),
+    );
+    const last = Math.max(0, ...times);
+    return last > 0 ? new Date(last) : null;
+  }
+
   async search(q: NatQuery): Promise<NatSearchResult> {
     if (!this.root) return { hits: [], filesScanned: 0, bytesScanned: 0, truncated: false };
     if (this.busy) throw new Error('BUSY');

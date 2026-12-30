@@ -263,6 +263,25 @@ tests:
               summary: 'No syslog from router 198.51.100.4 for over 3 hours'
               runbook: docs/runbooks/compliance-logs.md
 
+  - interval: 5m
+    input_series:
+      - series: 'isp_logarchive_source_last_write_timestamp_seconds{kind="nat",source="198.51.100.4"}'
+        values: '0x400'
+      # still sending
+      - series: 'isp_logarchive_source_last_write_timestamp_seconds{kind="nat",source="198.51.100.5"}'
+        values: '0+300x400'
+    alert_rule_test:
+      - eval_time: 23h55m
+        alertname: NatLogsSilent
+        exp_alerts: []
+      - eval_time: 24h30m
+        alertname: NatLogsSilent
+        exp_alerts:
+          - exp_labels: { severity: warning, kind: nat, source: 198.51.100.4 }
+            exp_annotations:
+              summary: 'No NAT log from router 198.51.100.4 for over 24 hours'
+              runbook: docs/runbooks/compliance-logs.md
+
   - interval: 1m
     input_series:
       - series: 'node_filesystem_avail_bytes{fstype="ext4",mountpoint="/"}'
@@ -326,15 +345,15 @@ tests:
       - series: 'isp_logarchive_offload_pending_files'
         values: '0 3x120'
     alert_rule_test:
-      - eval_time: 5h
+      - eval_time: 30m
         alertname: LogOffloadStuck
         exp_alerts: []
-      - eval_time: 8h
+      - eval_time: 2h
         alertname: LogOffloadStuck
         exp_alerts:
           - exp_labels: { severity: warning }
             exp_annotations:
-              summary: '3 old log file(s) could not be moved off-site and are filling this disk'
+              summary: '3 sealed log file(s) are still not in the off-site bucket after 2 days; they stay on this server'
               runbook: docs/runbooks/compliance-logs.md
 
   - interval: 1m

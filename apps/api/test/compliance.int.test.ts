@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -9,6 +9,7 @@ import readXlsxFile from 'read-excel-file/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   roleId,
+  seedNas,
   seedSubscriber,
   seedTenant,
   seedUser,
@@ -34,6 +35,7 @@ const routerIp = `198.19.${oct}.1`;
 const otherRouter = `198.19.${oct}.2`;
 const pub = `203.0.${oct}.9`;
 const at = new Date(Date.now() - 3600_000);
+const lastNat = new Date(Math.floor(at.getTime() / 1000) * 1000);
 const iso = (d: Date) => d.toISOString().replace('Z', '+00:00');
 
 const line = (t: Date, router: string, ifc: string, priv: string, pport: number, pubPort: number) =>
@@ -55,6 +57,8 @@ beforeAll(async () => {
       ].join('\n') + '\n',
     ),
   );
+  writeFileSync(join(root, routerIp, '.last'), '');
+  utimesSync(join(root, routerIp, '.last'), lastNat, lastNat);
   // Another ISP's router: must never show up.
   writeFileSync(
     join(root, otherRouter, `${day}.log`),
@@ -302,6 +306,29 @@ describe('compliance logs page (session + NAT, preview and Excel download)', () 
     expect(rows).toEqual([
       [expect.stringMatching(/\+05:30$/), 'TCP', '100.67.0.10:51515', '142.250.1.1:443', `${pub}:40001`],
     ]);
+  });
+
+  it('last NAT log per router: every router of this ISP, "never" as null; same permission as the page', async () => {
+    const tenantId = (await h.db.collection('tenants').findOne({ slug: `nat${run}` }))!._id;
+    const otherTenant = (await h.db.collection('tenants').findOne({ slug: `natb${run}` }))!._id;
+    const quiet = `198.19.${oct}.3`;
+    await seedNas(h, tenantId, routerIp);
+    await seedNas(h, tenantId, quiet);
+    const gone = await seedNas(h, tenantId, `198.19.${oct}.4`);
+    await h.db.collection('nas_devices').updateOne({ _id: gone }, { $set: { status: 'deleted' } });
+    await seedNas(h, otherTenant, otherRouter);
+    const url = '/api/v1/compliance/nat-routers';
+    const r = await admin.req('GET', url);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.configured).toBe(true);
+    const seen = new Map(
+      r.body.items.map((x: { ip: string; lastNatLogAt: string | null }) => [x.ip, x.lastNatLogAt]),
+    );
+    expect([...seen.keys()].sort()).toEqual([routerIp, quiet]);
+    expect(seen.get(quiet)).toBeNull();
+    expect(seen.get(routerIp)).toBe(lastNat.toISOString());
+    expect((await other.req('GET', url)).body.items.map((x: { ip: string }) => x.ip)).toEqual([otherRouter]);
+    expect((await support.req('GET', url)).status).toBe(403);
   });
 
   it('limits: dates checked, other ISPs see nothing of ours, staff without the permission are refused', async () => {
