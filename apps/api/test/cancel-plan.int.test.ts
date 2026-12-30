@@ -483,17 +483,4 @@ describe('the expiry date by hand', () => {
     expect(r.body.errors[0]).toMatchObject({ column: 'username', message: 'Already used by a subscriber' });
     expect(await sub(c)).toEqual(before);
   });
-
-  it('creating a customer stays as it is: a level 3 reseller still sets the first date', async () => {
-    const r = await as.a3.req('POST', '/api/v1/subscribers', {
-      username: `cancel${n++}`,
-      name: 'Test Customer',
-      phone: '9876543210',
-      address: { line1: '1 Main Rd', city: 'Delhi', state: 'Delhi', pincode: '110001' },
-      planId: id.plan,
-      expiresAt: inDays(12),
-    });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    expect(r.body.expiresAt).not.toBeNull();
-  });
 });

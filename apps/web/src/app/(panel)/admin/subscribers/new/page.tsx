@@ -2,12 +2,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
+import { RechargeDialog } from '@/components/billing';
 import { PageSkeleton } from '@/components/shell';
 import { SubscriberForm } from '@/components/subscriber-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { PageHeader, SecretBox } from '@/components/ui/misc';
 import { api, unwrap } from '@/lib/api';
+import { useCan, useMe } from '@/lib/auth';
 import type { Subscriber } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
@@ -21,6 +23,12 @@ function NewSubscriber() {
   });
   const qc = useQueryClient();
   const [created, setCreated] = useState<Subscriber | null>(null);
+  const [recharging, setRecharging] = useState(false);
+  // Below level 1 the customer is offline until recharged: offer that next.
+  const mayRecharge = useCan()('recharges.create');
+  const offer = !!useMe().data?.belowLevel1 && mayRecharge;
+  const openCustomer = (s: Subscriber) => router.replace(`/admin/subscribers/${s.id}`);
+  const next = (s: Subscriber) => (offer ? setRecharging(true) : openCustomer(s));
   const create = useMutation({
     meta: { silent: true },
     mutationFn: (body: Record<string, unknown>) =>
@@ -28,8 +36,8 @@ function NewSubscriber() {
     onSuccess: (s) => {
       void qc.invalidateQueries({ queryKey: ['subscribers'] });
       for (const w of s.warnings ?? []) toast.warning(w);
-      if (s.pppoePassword) setCreated(s);
-      else router.replace(`/admin/subscribers/${s.id}`);
+      setCreated(s);
+      if (!s.pppoePassword) next(s);
     },
   });
 
@@ -53,9 +61,12 @@ function NewSubscriber() {
           onCancel={() => router.back()}
         />
       )}
+      {created && recharging ? (
+        <RechargeDialog subscriber={created} open onOpenChange={(o) => !o && openCustomer(created)} />
+      ) : null}
       <Dialog
-        open={!!created}
-        onOpenChange={(o) => !o && created && router.replace(`/admin/subscribers/${created.id}`)}
+        open={!!created?.pppoePassword && !recharging}
+        onOpenChange={(o) => !o && created && next(created)}
       >
         <DialogContent
           title="Subscriber created"
@@ -69,8 +80,8 @@ function NewSubscriber() {
                 The password is shown once. Staff with permission can reveal it later (recorded in the audit
                 log).
               </p>
-              <Button className="w-full" onClick={() => router.replace(`/admin/subscribers/${created.id}`)}>
-                Open subscriber
+              <Button className="w-full" onClick={() => next(created)}>
+                {offer ? 'Continue to recharge' : 'Open subscriber'}
               </Button>
             </div>
           ) : null}

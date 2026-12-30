@@ -404,6 +404,11 @@ export function duplicate(e: unknown): never {
   throw e;
 }
 
+const refuse = (path: string, message: string) =>
+  new AppError(403, 'FORBIDDEN', message, { issues: [{ in: 'body', path, message }] });
+const NO_POSTPAID =
+  'You cannot make a customer postpaid; your customers are prepaid and get days from a recharge';
+
 @Injectable()
 export class SubscribersService {
   constructor(
@@ -740,6 +745,13 @@ export class SubscribersService {
   async create(ctx: AuthContext, b: z.output<typeof createBody>) {
     if (!ctx.tenantId)
       throw new AppError(400, 'VALIDATION_FAILED', 'Subscribers belong to an ISP; sign in as its staff');
+    // Below level 1 only a recharge gives days, so the customer starts expired.
+    if (belowLevel1(ctx)) {
+      if (b.billingType === 'postpaid') throw refuse('billingType', NO_POSTPAID);
+      if (b.expiresAt)
+        throw refuse('expiresAt', 'You cannot set an expiry date; the customer gets days from a recharge');
+      if (b.planId) b = { ...b, expiresAt: new Date() };
+    }
     const owner = await this.owner(ctx, b.resellerId);
     if (b.planId) await this.assertPlan(ctx, b.planId, b.billingType, owner.ancestors);
     const warning = b.network?.staticIp
@@ -821,8 +833,6 @@ export class SubscribersService {
    * no change.
    */
   private assertExpiryChange(ctx: AuthContext, cur: SubscriberDoc, b: z.output<typeof updateBody>) {
-    const refuse = (path: string, message: string) =>
-      new AppError(403, 'FORBIDDEN', message, { issues: [{ in: 'body', path, message }] });
     // No date = no end, as RADIUS reads it.
     const end = (d: Date | null | undefined) => d?.getTime() ?? Infinity;
     const dateChanged = b.expiresAt !== undefined && end(b.expiresAt) !== end(cur.expiresAt);
@@ -838,6 +848,8 @@ export class SubscribersService {
     const cur = await this.find(ctx, id);
     this.assertExpiryChange(ctx, cur, b);
     const billingType = b.billingType ?? cur.billingType;
+    const toPostpaid = billingType === 'postpaid' && cur.billingType !== 'postpaid';
+    if (toPostpaid && belowLevel1(ctx)) throw refuse('billingType', NO_POSTPAID);
     const planId = b.planId === null ? undefined : (b.planId ?? cur.planId);
     const moving = b.resellerId !== undefined && String(b.resellerId) !== String(cur.resellerId);
     const newOwner = moving ? await this.owner(ctx, b.resellerId) : null;
@@ -865,6 +877,12 @@ export class SubscribersService {
     ] as const) {
       if (b[k] === null) unset[k] = '';
       else if (b[k] !== undefined) set[k] = b[k];
+    }
+    // Below level 1 only a recharge gives days: a first plan, or leaving postpaid, without a date starts expired.
+    const starts = (b.planId && !cur.planId) || cur.billingType === 'postpaid';
+    if (belowLevel1(ctx) && billingType === 'prepaid' && !cur.expiresAt && starts) {
+      set.expiresAt = new Date();
+      delete unset.expiresAt;
     }
     if (b.address)
       set.address = { ...compact(b.address), stateCode: b.address.stateCode ?? cur.address.stateCode };

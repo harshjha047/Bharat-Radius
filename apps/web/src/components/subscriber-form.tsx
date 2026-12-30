@@ -247,8 +247,9 @@ export function SubscriberForm({
   const { plans, byId } = usePlans();
   const me = useMe().data;
   const staffUser = me?.user.type !== 'reseller';
-  // The API refuses it too: below level 1 only a recharge moves an existing customer's date.
-  const expiryLocked = editing && !!me?.belowLevel1;
+  // The API refuses it too: below level 1 only a recharge gives days, so no date by hand and no postpaid.
+  const recharged = !!me?.belowLevel1;
+  const expiryLocked = editing && recharged;
   const [original] = useState<ResellerRef | null>(() => subscriber?.reseller ?? null);
   const [reseller, setReseller] = useState<ResellerRef | null>(original ?? initialReseller ?? null);
   const [resellerTouched, setResellerTouched] = useState(false);
@@ -291,7 +292,7 @@ export function SubscriberForm({
     queryFn: () => unwrap(api.GET('/api/v1/nas', { params: { query: { limit: 200 } } })),
     enabled: fixedPlan,
   });
-  const planExpiry = !editing && planDays > 0 ? planValidUntil(planDays) : '';
+  const planExpiry = !editing && !recharged && planDays > 0 ? planValidUntil(planDays) : '';
   useEffect(() => {
     // No plan, no validity, or not prepaid: an untouched date is cleared (postpaid never expires by date).
     if (!editing && !expiryTouched)
@@ -473,42 +474,50 @@ export function SubscriberForm({
           <Field label="Billing" htmlFor="billingType" error={err('billingType')}>
             <Select id="billingType" {...register('billingType')}>
               <option value="prepaid">Prepaid</option>
-              <option value="postpaid">Postpaid</option>
+              {recharged && subscriber?.billingType !== 'postpaid' ? null : (
+                <option value="postpaid">Postpaid</option>
+              )}
             </Select>
           </Field>
-          <Field
-            label="Valid until"
-            htmlFor="expiresAt"
-            error={err('expiresAt')}
-            hint={
-              expiryLocked ? (
-                'Only a recharge extends this date.'
-              ) : (
-                <>
-                  {planExpiry && !expiryTouched
-                    ? `Filled from the plan (${planDays} days). Edit to change it for this customer. `
-                    : null}
-                  End of this day (IST). After it the customer gets the pay page.
-                  {planExpiry && expiryTouched ? (
-                    <>
-                      {' '}
-                      <button type="button" className="text-primary underline" onClick={resetExpiry}>
-                        Use plan default ({fmtDate(endOfDayIst(planExpiry))})
-                      </button>
-                    </>
-                  ) : null}
-                </>
-              )
-            }
-          >
-            <Input
-              id="expiresAt"
-              type="date"
-              readOnly={expiryLocked}
-              className={expiryLocked ? 'bg-muted text-muted-foreground' : undefined}
-              {...register('expiresAt', { onChange: () => editing || setExpiryTouched(true) })}
-            />
-          </Field>
+          {recharged && !editing ? (
+            <p className="self-center text-sm text-muted-foreground">
+              The customer goes online after the first recharge.
+            </p>
+          ) : (
+            <Field
+              label="Valid until"
+              htmlFor="expiresAt"
+              error={err('expiresAt')}
+              hint={
+                expiryLocked ? (
+                  'Only a recharge extends this date.'
+                ) : (
+                  <>
+                    {planExpiry && !expiryTouched
+                      ? `Filled from the plan (${planDays} days). Edit to change it for this customer. `
+                      : null}
+                    End of this day (IST). After it the customer gets the pay page.
+                    {planExpiry && expiryTouched ? (
+                      <>
+                        {' '}
+                        <button type="button" className="text-primary underline" onClick={resetExpiry}>
+                          Use plan default ({fmtDate(endOfDayIst(planExpiry))})
+                        </button>
+                      </>
+                    ) : null}
+                  </>
+                )
+              }
+            >
+              <Input
+                id="expiresAt"
+                type="date"
+                readOnly={expiryLocked}
+                className={expiryLocked ? 'bg-muted text-muted-foreground' : undefined}
+                {...register('expiresAt', { onChange: () => editing || setExpiryTouched(true) })}
+              />
+            </Field>
+          )}
           <Field label="POP" htmlFor="popName" error={err('popName')}>
             <Input id="popName" {...register('popName')} />
           </Field>
