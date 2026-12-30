@@ -32,7 +32,9 @@ in pieces; the collector joins them to **one line per connection** and writes it
 - A connection of more than 3 minutes may still be running, because the router reports only every 30 minutes: it is
   written up to 35 minutes after its last report, and shows as *Still open* until then.
 - A connection longer than 24 hours gets a line every 24 hours.
-- Until then it is in memory and, every minute, in `nat/<router-ip>/.open`, so the panel finds it (*Still open*). A
+- The router first reports a connection 15 s after its last packet, or after 30 minutes while it runs: before that nobody
+  can find it here.
+- From then until it is written it is in memory and, every minute, in `nat/<router-ip>/.open`, so the panel finds it. A
   restart continues from there. After a crash up to one minute of records can be missing.
 - Disk full: nothing is cut or dropped, records wait in memory (`FlowWriteFailed`) and are written when there is space.
 - Only routers in `/etc/isp-logs/routers.allow` are accepted. IPv6 is not recorded.

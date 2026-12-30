@@ -404,6 +404,24 @@ export default function ComplianceLogsPage() {
               empty="No NAT entries for these filters."
               columns={[
                 {
+                  key: 'customer',
+                  header: 'Customer',
+                  className: 'whitespace-nowrap',
+                  cell: (r) =>
+                    r.username ? (
+                      <>
+                        {r.customer ? `${r.customer.name} · ${r.customer.customerNo}` : r.username}
+                        {r.customer ? (
+                          <span className="block text-xs text-muted-foreground">
+                            {r.username} · {r.customer.phone}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">Not found</span>
+                    ),
+                },
+                {
                   key: 'at',
                   header: 'Start',
                   className: 'whitespace-nowrap',
@@ -436,25 +454,6 @@ export default function ComplianceLogsPage() {
                   header: 'Router',
                   hideOnMobile: true,
                   cell: (r) => r.routerName ?? r.router,
-                },
-                {
-                  key: 'user',
-                  header: 'Username',
-                  cell: (r) => r.username ?? <span className="text-muted-foreground">Not found</span>,
-                },
-                {
-                  key: 'customer',
-                  header: 'Customer',
-                  cell: (r) =>
-                    r.customer ? (
-                      <>
-                        {r.customer.name} · {r.customer.customerNo}
-                        <br />
-                        <span className="text-xs text-muted-foreground">{r.customer.phone}</span>
-                      </>
-                    ) : (
-                      '—'
-                    ),
                 },
               ]}
             />
