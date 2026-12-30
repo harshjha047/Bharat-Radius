@@ -18,7 +18,7 @@
 
 ## What customers see
 
-- **Home:** plan, speed, status (active / expires in ≤ 3 days / expired / suspended), *Recharge ₹…* (prepaid), amount due with *Pay* per invoice, *Change plan* (prepaid: pay for another plan → the recharge switches the plan and adds its validity; postpaid: "contact your provider" until tickets, WP 4.3).
+- **Home:** plan, speed, status (active / expires in ≤ 3 days / expired / suspended), *Recharge ₹…* (prepaid), amount due with *Pay* per invoice, *Change plan* (prepaid: pay for another plan → the recharge switches the plan and adds its validity, or starts it today when the customer's reseller is below level 1, after saying how many unused days end; postpaid: "contact your provider" until tickets, WP 4.3).
 - **Usage:** 31-day download/upload, data-cap bar (FUP), last 10 connections.
 - **Bills:** invoices (PDF) and payments.
 - **Account:** details, set/change portal password.

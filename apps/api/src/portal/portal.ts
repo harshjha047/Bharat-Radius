@@ -29,6 +29,7 @@ import {
   assertNotTerminated,
   planSelections,
   sellablePlans,
+  unusedDaysEnding,
   SUBSCRIBER_STATUSES,
 } from '@isp/db-mongo';
 import { clientMeta } from '../auth/auth.controller.js';
@@ -97,6 +98,8 @@ const meView = z.object({
   expired: z.boolean(),
   suspendReason: z.string().nullable(),
   expiresAt: z.string().nullable(),
+  /** Days left that end when the customer pays for another plan; 0 when they are added to it. */
+  unusedDaysEnding: z.number(),
   plan: planView.nullable(),
   dueInvoices: z.number(),
   duePaise: z.number(),
@@ -218,6 +221,7 @@ export class PortalService {
       suspendReason: s.suspendReason ?? null,
       expired: s.billingType === 'prepaid' && (!s.expiresAt || s.expiresAt <= new Date()),
       expiresAt: s.expiresAt?.toISOString() ?? null,
+      unusedDaysEnding: s.billingType === 'prepaid' ? unusedDaysEnding(s, null) : 0,
       plan: plan ? ((await this.priced(s, [plan]))[0] ?? null) : null,
       dueInvoices: due?.n ?? 0,
       duePaise: due?.paise ?? 0,

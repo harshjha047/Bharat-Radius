@@ -13053,6 +13053,8 @@ export interface paths {
               customerTotalPaise: number;
               periodStart: string;
               newExpiresAt: string;
+              unusedDaysEnding: number;
+              currentPlanName: string | null;
               walletModel: ('prepaid' | 'revenue_share') | null;
               sharePercent: number | null;
               canOverride: boolean;
@@ -17221,6 +17223,7 @@ export interface paths {
               expired: boolean;
               suspendReason: string | null;
               expiresAt: string | null;
+              unusedDaysEnding: number;
               plan: {
                 id: string;
                 name: string;
@@ -21724,6 +21727,8 @@ export interface paths {
               customerTotalPaise: number;
               periodStart: string;
               newExpiresAt: string;
+              unusedDaysEnding: number;
+              currentPlanName: string | null;
               walletModel: ('prepaid' | 'revenue_share') | null;
               sharePercent: number | null;
               canOverride: boolean;

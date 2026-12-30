@@ -9,7 +9,8 @@ import {
   payments,
   performRecharge,
   recharges,
-  rechargePeriod,
+  periodFor,
+  unusedDaysEnding,
   branchRefundProblem,
   reverseRecharge,
   endOfIstDay,
@@ -148,6 +149,9 @@ const quoteView = z.object({
   customerTotalPaise: z.number(),
   periodStart: z.string(),
   newExpiresAt: z.string(),
+  /** Days left on the current plan that end with this recharge; 0 when they are added to the new period. */
+  unusedDaysEnding: z.number(),
+  currentPlanName: z.string().nullable(),
   /** How the wallet debit is worked out for the caller. */
   walletModel: z.enum(['prepaid', 'revenue_share']).nullable(),
   sharePercent: z.number().nullable(),
@@ -209,6 +213,25 @@ export class RechargesService {
     const R = m(sellers);
     const U = m(users);
     const self = belowLevel1(ctx);
+    const latest = new Map(
+      self && docs.length
+        ? (
+            await this.db
+              .collection<RechargeDoc>('recharges')
+              .aggregate<{ _id: ObjectId; at: Date }>([
+                {
+                  $match: {
+                    tenantId: docs[0]!.tenantId,
+                    subscriberId: { $in: ids('subscriberId') },
+                    status: 'SUCCESS',
+                  },
+                },
+                { $group: { _id: '$subscriberId', at: { $max: '$createdAt' } } },
+              ])
+              .toArray()
+          ).map((x) => [x._id.toHexString(), x.at])
+        : [],
+    );
     return docs.map((d) => {
       const s = S.get(d.subscriberId.toHexString());
       const p = P.get(d.planId.toHexString());
@@ -270,7 +293,16 @@ export class RechargesService {
         canRefund:
           d.status === 'SUCCESS' &&
           ctx.permissions.has('wallets.refund') &&
-          !(self && branchRefundProblem(d, self, r, s?.expiresAt)),
+          !(
+            self &&
+            branchRefundProblem(
+              d,
+              self,
+              r,
+              s?.expiresAt,
+              latest.get(d.subscriberId.toHexString())! > d.createdAt,
+            )
+          ),
         createdAt: d.createdAt.toISOString(),
       };
     });
@@ -303,7 +335,14 @@ export class RechargesService {
     const w = self ? await wallets(this.db).findOne({ ownerId: self, tenantId: s.tenantId }) : null;
     const cp = await customerPrice(this.db, s.resellerId, plan);
     const n = q.quantity;
-    const period = rechargePeriod(s.expiresAt, plan.validityDays, n);
+    const now = new Date();
+    const period = periodFor(s, plan, n, now);
+    const current = s.planId?.equals(plan._id)
+      ? plan
+      : s.planId &&
+        (await this.db
+          .collection<PlanDoc>('plans')
+          .findOne({ _id: s.planId, tenantId: s.tenantId }, { projection: { name: 1 } }));
     const terms = self ? await walletTerms(this.db, self, plan) : null;
     return {
       plan: { id: plan._id.toHexString(), name: plan.name, validityDays: plan.validityDays },
@@ -319,6 +358,8 @@ export class RechargesService {
       customerTotalPaise: grossPrice(cp * n, plan.gstRatePercent),
       periodStart: period.start.toISOString(),
       newExpiresAt: period.end.toISOString(),
+      unusedDaysEnding: unusedDaysEnding(s, plan._id, now),
+      currentPlanName: current?.name ?? null,
     };
   }
 
@@ -366,7 +407,7 @@ export class RechargesService {
         }
         const expiresAt = b.override?.expiresOn ? istDayStart(b.override.expiresOn) : undefined;
         if (self && expiresAt) {
-          const paidUntil = rechargePeriod(sub.expiresAt, plan.validityDays, b.quantity).end;
+          const paidUntil = periodFor(sub, plan, b.quantity).end;
           if (endOfIstDay(expiresAt) > paidUntil) {
             throw new AppError(
               400,

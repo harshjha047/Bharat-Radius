@@ -1,10 +1,13 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { ObjectId } from 'mongodb';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { SubscriberDoc, WalletDoc } from '@isp/db-mongo';
+import type { RechargeDoc, SubscriberDoc, WalletDoc } from '@isp/db-mongo';
 import { createIntegrationClient } from '../src/integrations/clients.js';
 import {
+  Client,
   HOST,
   roleId,
   seedTenant,
@@ -12,7 +15,6 @@ import {
   selectPlans,
   signIn,
   startHarness,
-  type Client,
   type Harness,
 } from './harness.js';
 
@@ -394,5 +396,324 @@ describe('the first recharge', () => {
     } finally {
       await set(all);
     }
+  });
+});
+
+describe('a recharge with another plan while days are left', () => {
+  let day: string;
+  let gw: Server;
+  const amounts = new Map<string, number>();
+  /** 23:59:59 IST today: the end of one day that starts now. */
+  const tonight = () => {
+    const ist = new Date(Date.now() + 5.5 * 3_600_000);
+    return new Date(
+      Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 18, 29, 59),
+    ).toISOString();
+  };
+  const daysOn = (iso: string, d: number) => new Date(Date.parse(iso) + d * DAY).toISOString();
+  type Buy = (body: { subscriberId: string } & Record<string, unknown>) => Promise<Reply>;
+  const buy =
+    (c: () => Client, extra: object = {}, headers = {}): Buy =>
+    (b) =>
+      c().req('POST', '/api/v1/recharges', { ...b, ...extra }, { ...key(), ...headers });
+  const viaApi =
+    (k: Key): Buy =>
+    async (b) => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/integrations/reseller/recharges',
+        headers: {
+          host: HOST,
+          authorization: `Bearer ${apiKey}`,
+          'x-actor-id': 'agent-1',
+          'x-actor-name': 'Test Agent',
+          'x-reseller-id': id[k],
+          ...key(),
+        },
+        payload: b,
+      });
+      return { status: res.statusCode, body: JSON.parse(res.body) };
+    };
+  const staff = buy(() => admin, { payment: 'cash' });
+  const ok = async (r: Promise<Reply>) => {
+    const x = await r;
+    expect(x.status, JSON.stringify(x.body)).toBe(200);
+    return x.body;
+  };
+  /** Three cheap months bought today: 90 days, today included. */
+  async function cheapMonths(resellerId: string | null = id.a3, extra: object = {}) {
+    const s = await made(panel(admin), {
+      ...(resellerId ? { resellerId } : {}),
+      planId: id.plan,
+      expiresAt: new Date(Date.now() - DAY).toISOString(),
+      ...extra,
+    });
+    const r = await ok(staff({ subscriberId: s, quantity: 3 }));
+    expect(r.newExpiresAt).toBe(daysOn(tonight(), 89));
+    return s;
+  }
+  const quote = (c: Client, s: string, planId: string, quantity = 1) =>
+    ok(c.req('GET', `/api/v1/recharges/quote?subscriberId=${s}&planId=${planId}&quantity=${quantity}`));
+
+  beforeAll(async () => {
+    const r = await admin.req('POST', '/api/v1/plans', {
+      name: 'Fast 1 day',
+      downloadKbps: 200_000,
+      uploadKbps: 100_000,
+      validityDays: 1,
+      pricePaise: PRICE,
+      billingTypes: ['prepaid'],
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    day = r.body.id;
+    await selectPlans(h.db, [id.a1, id.a2, id.a3]);
+    gw = createServer((req, res) => {
+      let body = '';
+      req.on('data', (b: Buffer) => (body += b));
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        // Asked for a link's state only once a test says it is paid.
+        if (req.method === 'GET') {
+          const lid = req.url!.split('/').pop()!;
+          const payments = [{ payment_id: `pay_${lid}`, status: 'captured', method: 'upi' }];
+          return res.end(JSON.stringify({ status: 'paid', amount_paid: amounts.get(lid), payments }));
+        }
+        const b = JSON.parse(body) as { amount: number; reference_id: string };
+        const lid = `plink_${b.reference_id}`;
+        amounts.set(lid, b.amount);
+        res.end(JSON.stringify({ id: lid, short_url: `https://rzp.io/${lid}` }));
+      });
+    });
+    await new Promise<void>((done) => gw.listen(0, '127.0.0.1', done));
+    process.env.RAZORPAY_API_URL = `http://127.0.0.1:${(gw.address() as AddressInfo).port}`;
+    const g = await admin.req('PATCH', '/api/v1/billing/settings', {
+      razorpay: {
+        enabled: true,
+        keyId: 'rzp_test_key',
+        keySecret: 'rzp-secret-123',
+        webhookSecret: 'hook-secret-123',
+      },
+    });
+    expect(g.status, JSON.stringify(g.body)).toBe(200);
+  });
+  afterAll(() => {
+    delete process.env.RAZORPAY_API_URL;
+    gw?.close();
+  });
+
+  const WAYS: [string, Buy][] = [
+    ['its reseller', buy(() => as.a3)],
+    ['the reseller above', buy(() => as.a2)],
+    ['level 1', buy(() => as.a1)],
+    ['ISP staff, cash', staff],
+    ['ISP staff, complimentary', buy(() => admin, { payment: 'none' })],
+    ['staff viewing as the reseller', (b) => buy(() => admin, {}, { 'x-view-as': id.a3 })(b)],
+    ['the integration API', (b) => viaApi('a3')(b)],
+  ];
+  it.each(WAYS)('3 cheap months, then 1 day of a fast plan is 1 day, not 91: by %s', async (_who, by) => {
+    const s = await cheapMonths();
+    const r = await ok(by({ subscriberId: s, planId: day }));
+    expect(r.newExpiresAt).toBe(tonight());
+    expect(Date.now() - Date.parse(r.periodStart)).toBeLessThan(60_000);
+    const after = await sub(s);
+    expect(after.planId!.toHexString()).toBe(day);
+    expect(after.expiresAt!.toISOString()).toBe(tonight());
+  });
+
+  it('an earlier end date reconnects the customer, whose session still has the old time limit', async () => {
+    const coa = async (s: string) =>
+      (
+        await h.db
+          .collection('outbox')
+          .find({ entityId: oid(s) }, { sort: { _id: -1 } })
+          .limit(1)
+          .next()
+      )?.coa;
+    const s = await cheapMonths();
+    await ok(buy(() => as.a3)({ subscriberId: s, planId: day }));
+    expect(await coa(s)).toMatchObject({ action: 'disconnect', reason: 'plan_change' });
+    // Days kept, the end date is later: only the speed changes, as before.
+    const kept = await cheapMonths(id.a1);
+    await ok(buy(() => as.a1)({ subscriberId: kept, planId: day }));
+    expect(await coa(kept)).toMatchObject({ action: 'update', reason: 'plan_change' });
+  });
+
+  it('the same plan adds its days, chosen or not, also in a bulk renewal', async () => {
+    const s = await cheapMonths();
+    expect((await ok(buy(() => as.a3)({ subscriberId: s }))).newExpiresAt).toBe(daysOn(tonight(), 119));
+    expect((await ok(buy(() => as.a3)({ subscriberId: s, planId: id.plan }))).newExpiresAt).toBe(
+      daysOn(tonight(), 149),
+    );
+    const ids = { subscriberIds: [s] };
+    const p = await ok(as.a3.req('POST', '/api/v1/recharges/bulk/preview', ids));
+    expect(p.items[0].newExpiresAt).toBe(daysOn(tonight(), 179));
+    await ok(
+      as.a3.req(
+        'POST',
+        '/api/v1/recharges/bulk',
+        { ...ids, previewHash: p.previewHash, previewTotalPaise: p.totalPaise },
+        key(),
+      ),
+    );
+    expect((await sub(s)).expiresAt!.toISOString()).toBe(daysOn(tonight(), 179));
+  });
+
+  it('customers of level 1 and of the ISP keep their days, whoever recharges', async () => {
+    for (const [owner, by] of [
+      [id.a1, buy(() => as.a1)],
+      [id.a1, staff],
+      [null, staff],
+    ] as const) {
+      const s = await cheapMonths(owner);
+      const q = await quote(admin, s, day);
+      expect(q).toMatchObject({ newExpiresAt: daysOn(tonight(), 90), unusedDaysEnding: 0 });
+      expect((await ok(by({ subscriberId: s, planId: day }))).newExpiresAt).toBe(daysOn(tonight(), 90));
+    }
+  });
+
+  it('a customer left without a plan has no days to carry into a new one', async () => {
+    const s = await cheapMonths();
+    await subs().updateOne({ _id: oid(s) }, { $unset: { planId: '' } });
+    const r = await ok(buy(() => as.a3)({ subscriberId: s, planId: day }));
+    expect(r.newExpiresAt).toBe(tonight());
+    await ok(admin.req('POST', `/api/v1/recharges/${r.id}/refund`, { reason: 'wrong plan' }));
+    const back = await sub(s);
+    expect(back.planId).toBeUndefined();
+    expect(back.expiresAt!.toISOString()).toBe(daysOn(tonight(), 89));
+  });
+
+  it('the quote and the longest allowed date say the same as the recharge', async () => {
+    const s = await cheapMonths();
+    const q = await quote(as.a3, s, day, 2);
+    expect(q).toMatchObject({
+      newExpiresAt: daysOn(tonight(), 1),
+      maxExpiresAt: daysOn(tonight(), 1),
+      unusedDaysEnding: 90,
+      currentPlanName: 'Basic 100',
+    });
+    expect(await quote(as.a3, s, id.plan)).toMatchObject({
+      newExpiresAt: daysOn(tonight(), 119),
+      unusedDaysEnding: 0,
+    });
+    const on = (d: number) => ({
+      expiresOn: new Date(Date.parse(daysOn(tonight(), d)) + 5.5 * 3_600_000).toISOString().slice(0, 10),
+      reason: 'by hand',
+    });
+    const late = await buy(() => as.a3)({ subscriberId: s, planId: day, quantity: 2, override: on(2) });
+    expect(late.status).toBe(400);
+    expect(late.body.error.message).toMatch(/at most/);
+    const fine = await ok(buy(() => as.a3)({ subscriberId: s, planId: day, quantity: 2, override: on(0) }));
+    expect(fine.newExpiresAt).toBe(tonight());
+  });
+
+  it('a refund puts back the old plan and the old date', async () => {
+    const s = await cheapMonths();
+    const before = (await wallet('a3')).balancePaise;
+    const r = await ok(buy(() => as.a3)({ subscriberId: s, planId: day }));
+    await ok(admin.req('POST', `/api/v1/recharges/${r.id}/refund`, { reason: 'wrong plan' }));
+    const back = await sub(s);
+    expect(back.planId!.toHexString()).toBe(id.plan);
+    expect(back.expiresAt!.toISOString()).toBe(daysOn(tonight(), 89));
+    expect((await wallet('a3')).balancePaise).toBe(before);
+  });
+
+  it('two changes on one day end on the same date: only the latest is rolled back', async () => {
+    const s = await cheapMonths();
+    const by = buy(() => as.a3);
+    const first = await ok(by({ subscriberId: s, planId: id.plan2 }));
+    const second = await ok(by({ subscriberId: s, planId: id.plan }));
+    const third = await ok(by({ subscriberId: s, planId: id.plan2 }));
+    expect(new Set([first, second, third].map((x) => x.newExpiresAt)).size).toBe(1);
+    // The permission passes down the chain, and is taken back from the bottom up.
+    const chain = [id.a1, id.a2, id.a3];
+    const had = new Map<string, string[]>();
+    const set = (r: string, permissions: string[]) =>
+      ok(admin.req('PATCH', `/api/v1/resellers/${r}`, { permissions }));
+    for (const r of chain) {
+      had.set(r, (await admin.req('GET', `/api/v1/resellers/${r}`)).body.permissions);
+      await set(r, [...new Set([...had.get(r)!, 'wallets.refund'])]);
+    }
+    try {
+      const list = await ok(as.a3.req('GET', `/api/v1/recharges?subscriberId=${s}`));
+      const can = Object.fromEntries(
+        list.items.map((x: { id: string; canRefund: boolean }) => [x.id, x.canRefund]),
+      );
+      expect([can[first.id], can[second.id], can[third.id]]).toEqual([false, false, true]);
+      const no = await as.a3.req('POST', `/api/v1/recharges/${first.id}/refund`, { reason: 'wrong plan' });
+      expect(no.status).toBe(409);
+    } finally {
+      for (const r of chain.toReversed()) await set(r, had.get(r)!);
+    }
+    // ISP staff can refund an older one, which leaves the plan and date of the latest.
+    await ok(admin.req('POST', `/api/v1/recharges/${first.id}/refund`, { reason: 'wrong plan' }));
+    const now = await sub(s);
+    expect(now.planId!.toHexString()).toBe(id.plan2);
+    expect(now.expiresAt!.toISOString()).toBe(third.newExpiresAt);
+  });
+
+  describe('paid online', () => {
+    const portal = async (username: string) => {
+      const c = new Client(h);
+      expect(
+        (await c.req('POST', '/api/v1/portal/auth/login', { login: username, password: 'pp-days-test-9' }))
+          .status,
+      ).toBe(200);
+      return c;
+    };
+    const paid = (p: Reply['body']) => {
+      const raw = JSON.stringify({
+        event: 'payment_link.paid',
+        payload: {
+          payment_link: { entity: { id: `plink_${p.id}`, reference_id: p.id } },
+          payment: { entity: { id: `pay_${p.id}`, amount: p.amountPaise, method: 'upi' } },
+        },
+      });
+      return h.app.inject({
+        method: 'POST',
+        url: `/api/v1/webhooks/razorpay/${tenant.toHexString()}`,
+        headers: {
+          'content-type': 'application/json',
+          'x-razorpay-signature': createHmac('sha256', 'hook-secret-123').update(raw).digest('hex'),
+        },
+        payload: raw,
+      });
+    };
+    const online = (s: string) =>
+      h.db
+        .collection<RechargeDoc>('recharges')
+        .find({ subscriberId: oid(s), channel: 'online' })
+        .toArray();
+
+    it('the portal says how many days end, and a payment for another plan starts it today', async () => {
+      const s = await cheapMonths(id.a3, { pppoePassword: 'pp-days-test-9' });
+      const c = await portal((await sub(s)).username!);
+      expect((await ok(c.req('GET', '/api/v1/portal/me'))).unusedDaysEnding).toBe(90);
+      const p = await ok(c.req('POST', '/api/v1/portal/pay', { planId: day }));
+      expect((await paid(p)).statusCode).toBe(200);
+      expect((await sub(s)).expiresAt!.toISOString()).toBe(tonight());
+      const mine = await cheapMonths(id.a1, { pppoePassword: 'pp-days-test-9' });
+      const d = await portal((await sub(mine)).username!);
+      expect((await ok(d.req('GET', '/api/v1/portal/me'))).unusedDaysEnding).toBe(0);
+    });
+
+    it('a link opened before the plan changed follows the rule when it is paid, once', async () => {
+      const s = await cheapMonths();
+      const link = await ok(
+        as.a3.req('POST', '/api/v1/payments/link', {
+          subscriberId: s,
+          gateway: 'razorpay',
+          planId: id.plan,
+        }),
+      );
+      // The link was for the plan the customer had; by the time it is paid that is another plan.
+      await ok(buy(() => as.a3)({ subscriberId: s, planId: id.plan2 }));
+      const replies = await Promise.all([paid(link), paid(link)]);
+      replies.push(await paid(link));
+      expect(replies.some((r) => r.statusCode === 200)).toBe(true);
+      expect(await online(s)).toHaveLength(1);
+      const after = await sub(s);
+      expect(after.planId!.toHexString()).toBe(id.plan);
+      expect(after.expiresAt!.toISOString()).toBe(daysOn(tonight(), 29));
+    });
   });
 });

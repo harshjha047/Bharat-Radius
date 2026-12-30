@@ -142,6 +142,30 @@ export interface RechargeResult {
   replayed: boolean;
 }
 
+/**
+ * Unused days that end when this customer is recharged with `planId`; 0 when none do and the days are added. Below
+ * level 1 (the customer's own reseller, whoever recharges) a running period does not carry over to another plan:
+ * cheap days would become fast ones. A customer left without a plan counts as being on another one.
+ */
+export function unusedDaysEnding(
+  s: Pick<SubscriberDoc, 'ancestors' | 'planId' | 'expiresAt'>,
+  planId: ObjectId | null,
+  now = new Date(),
+): number {
+  if (s.ancestors.length < 2 || !s.expiresAt || s.expiresAt <= now) return 0;
+  if (planId && s.planId?.equals(planId)) return 0;
+  return Math.ceil((s.expiresAt.getTime() - now.getTime()) / 86_400_000);
+}
+
+/** The period a recharge of this customer buys: the quote, the longest allowed date and the recharge itself. */
+export const periodFor = (
+  s: Pick<SubscriberDoc, 'ancestors' | 'planId' | 'expiresAt'>,
+  plan: Pick<PlanDoc, '_id' | 'validityDays'>,
+  quantity = 1,
+  now = new Date(),
+) =>
+  rechargePeriod(unusedDaysEnding(s, plan._id, now) ? null : s.expiresAt, plan.validityDays, quantity, now);
+
 /** A terminated subscriber buys nothing until staff activate it. */
 export function assertNotTerminated(s: Pick<SubscriberDoc, 'status'>) {
   if (s.status === 'terminated')
@@ -234,7 +258,7 @@ export async function performRecharge(
     });
     walletTxnId = txn._id;
   }
-  const period = rechargePeriod(s.expiresAt, r.plan.validityDays, qty, now);
+  const period = periodFor(s, r.plan, qty, now);
   const o = r.override;
   const newExpiresAt = o?.expiresAt ? endOfIstDay(o.expiresAt) : period.end;
   if (newExpiresAt <= now || newExpiresAt <= period.start) {
@@ -267,8 +291,9 @@ export async function performRecharge(
       ...(oldStatus ? { suspendReason: '' } : {}),
     },
     r.actor,
-    // Another kind of address (type or pool name): a new address, which needs a reconnect, not a speed CoA.
-    previous && addressKind(previous) !== addressKind(r.plan)
+    // Another kind of address (type or pool name), or an earlier end date (the session's time limit is set at login):
+    // a reconnect, not a speed CoA.
+    (previous && addressKind(previous) !== addressKind(r.plan)) || (s.expiresAt && newExpiresAt < s.expiresAt)
       ? { action: 'disconnect', reason: 'plan_change' }
       : undefined,
   ).catch((e: unknown) => {
@@ -366,13 +391,15 @@ const REFUND_WINDOW_HOURS = 24;
 
 /**
  * Why `self`, a reseller below level 1, may not refund this recharge; null when it may. `payer` is the reseller whose
- * wallet paid, `expiresAt` the customer's expiry now. ISP staff and level 1 have none of these limits.
+ * wallet paid, `expiresAt` the customer's expiry now, `replaced` when the customer was recharged again since. ISP
+ * staff and level 1 have none of these limits.
  */
 export function branchRefundProblem(
   rc: RechargeDoc,
   self: ObjectId,
   payer: Pick<ResellerDoc, '_id' | 'ancestors'> | null | undefined,
   expiresAt: Date | null | undefined,
+  replaced: boolean,
 ): string | null {
   if (rc.channel === 'online')
     return 'This recharge was paid online; only ISP staff or the level 1 reseller can refund it';
@@ -382,6 +409,7 @@ export function branchRefundProblem(
     return `A recharge can only be refunded within ${REFUND_WINDOW_HOURS} hours`;
   if (expiresAt?.getTime() !== rc.newExpiresAt.getTime())
     return 'The customer’s expiry has changed since this recharge, so it cannot be refunded';
+  if (replaced) return 'The customer was recharged again since, so this recharge cannot be refunded';
   return null;
 }
 
@@ -411,13 +439,23 @@ export async function reverseRecharge(
   const sub = await db
     .collection<SubscriberDoc>('subscribers')
     .findOne({ _id: rc.subscriberId }, { session });
+  // Two plan changes on one day can end on the same date, so the date alone does not show which is the latest.
+  const replaced = !!(await recharges(db).findOne(
+    {
+      tenantId: rc.tenantId,
+      subscriberId: rc.subscriberId,
+      status: 'SUCCESS',
+      createdAt: { $gt: rc.createdAt },
+    },
+    { session, projection: { _id: 1 } },
+  ));
   if (input.belowLevel1) {
     const payer =
       rc.siteResellerId &&
       (await db
         .collection<ResellerDoc>('resellers')
         .findOne({ _id: rc.siteResellerId }, { session, projection: { ancestors: 1 } }));
-    const problem = branchRefundProblem(rc, input.belowLevel1, payer, sub?.expiresAt);
+    const problem = branchRefundProblem(rc, input.belowLevel1, payer, sub?.expiresAt, replaced);
     if (problem) throw new MoneyError(409, 'CONFLICT', problem);
   }
 
@@ -436,15 +474,18 @@ export async function reverseRecharge(
         })
       : null;
 
-  if (sub && sub.expiresAt?.getTime() === rc.newExpiresAt.getTime()) {
+  if (sub && !replaced && sub.expiresAt?.getTime() === rc.newExpiresAt.getTime()) {
     const set: Record<string, unknown> = { expiresAt: rc.oldExpiresAt ?? new Date() };
+    const unset: Record<string, ''> = {};
     if (rc.oldPlanId) set.planId = rc.oldPlanId;
+    // Had days but no plan: they must not come back on the refunded plan.
+    else if (rc.periodStart && rc.oldExpiresAt && rc.periodStart < rc.oldExpiresAt) unset.planId = '';
     // Suspended again or terminated since: that newer decision stays.
     if (rc.oldStatus && sub.status === 'active') {
       set.status = rc.oldStatus;
       if (rc.oldSuspendReason) set.suspendReason = rc.oldSuspendReason;
     }
-    await updateSubscriber(db, session, sub, set, {}, input.actor);
+    await updateSubscriber(db, session, sub, set, unset, input.actor);
   }
 
   let creditNoteId: ObjectId | null = null;

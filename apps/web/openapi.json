@@ -30043,6 +30043,12 @@
                     "newExpiresAt": {
                       "type": "string"
                     },
+                    "unusedDaysEnding": {
+                      "type": "number"
+                    },
+                    "currentPlanName": {
+                      "type": ["string", "null"]
+                    },
                     "walletModel": {
                       "anyOf": [
                         {
@@ -30074,6 +30080,8 @@
                     "customerTotalPaise",
                     "periodStart",
                     "newExpiresAt",
+                    "unusedDaysEnding",
+                    "currentPlanName",
                     "walletModel",
                     "sharePercent",
                     "canOverride",
@@ -39292,6 +39300,9 @@
                     "expiresAt": {
                       "type": ["string", "null"]
                     },
+                    "unusedDaysEnding": {
+                      "type": "number"
+                    },
                     "plan": {
                       "anyOf": [
                         {
@@ -39411,6 +39422,7 @@
                     "expired",
                     "suspendReason",
                     "expiresAt",
+                    "unusedDaysEnding",
                     "plan",
                     "dueInvoices",
                     "duePaise",
@@ -48472,6 +48484,12 @@
                     "newExpiresAt": {
                       "type": "string"
                     },
+                    "unusedDaysEnding": {
+                      "type": "number"
+                    },
+                    "currentPlanName": {
+                      "type": ["string", "null"]
+                    },
                     "walletModel": {
                       "anyOf": [
                         {
@@ -48503,6 +48521,8 @@
                     "customerTotalPaise",
                     "periodStart",
                     "newExpiresAt",
+                    "unusedDaysEnding",
+                    "currentPlanName",
                     "walletModel",
                     "sharePercent",
                     "canOverride",
