@@ -312,6 +312,16 @@ class Restarts(Connections):
         self.c.tick(t + 3000)
         self.assertEqual(len(self.lines()), 2)
 
+    def test_records_lost_in_a_crash_are_reported(self):
+        t = self.t
+        self.send(t, template=True)
+        self.send(t + 20, nat(t, t + 1, 5000))
+        self.c.routers[R].save(t + 21, 0)
+        self.send(t + 30, nat(t, t + 1, 7000))  # after the copy, then the process dies
+        self.fresh(t + 40)
+        self.send(t + 41, nat(t, t + 1, 9000))  # the field description is not known again yet
+        self.assertEqual(self.metric('isp_flow_lost'), {f'isp_flow_lost_records_total{{source="{R}"}}': 2})
+
     def test_the_copy_has_the_connections_in_memory_for_the_panel(self):
         t = self.t
         self.send(t, template=True)

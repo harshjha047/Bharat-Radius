@@ -144,7 +144,7 @@ class Router:
         self.sequence(domain, seq, secs, sets)
         for set_id, body in sets:
             if set_id == 2:
-                self.learn(domain, body)
+                self.learn(domain, body, now)
             elif set_id >= 256:
                 t = self.templates.get((domain, set_id))
                 if t:
@@ -163,7 +163,7 @@ class Router:
         cur = self.offsets[1]
         self.offsets[1] = offset if cur is None else max(cur, offset)
 
-    def learn(self, domain, body):
+    def learn(self, domain, body, now):
         pos = 0
         while pos + 4 <= len(body):
             tid, n = struct.unpack_from('>HH', body, pos)
@@ -182,7 +182,7 @@ class Router:
         for w in kept:
             t = self.templates.get(w[:2])
             if t:
-                self.records(t, w[2], w[3], time.time())
+                self.records(t, w[2], w[3], now)
             else:
                 self.waiting.append(w)
 
@@ -336,6 +336,15 @@ class Router:
 
     def sequence(self, domain, seq, secs, sets):
         """The number in the header counts the records sent before: a jump forward is records that never arrived."""
+        expected, last_secs = self.next_seq.get(domain, (seq, secs))
+        gap = seq - expected & 0xFFFFFFFF
+        late = gap > 0xFFFFFFFF - 1000 and secs <= last_secs  # counted as lost before
+        if late:
+            pass
+        elif gap < 0x7FFFFFFF:
+            self.lost += gap
+        else:  # the router started again; after an upgrade its field descriptions may differ
+            self.templates = {}
         count = 0
         for set_id, body in sets:
             if set_id >= 256:
@@ -344,16 +353,10 @@ class Router:
                     self.next_seq.pop(domain, None)  # cannot count these; check again from the next packet
                     return
                 count += t.count(body)
-        expected, last_secs = self.next_seq.get(domain, (seq, secs))
-        gap = seq - expected & 0xFFFFFFFF
-        if gap > 0xFFFFFFFF - 1000 and secs <= last_secs:  # a late packet, counted as lost before
+        if late:
             self.lost = max(0, self.lost - count)
-            return
-        if gap < 0x7FFFFFFF:
-            self.lost += gap
-        else:  # the router started again; after an upgrade its field descriptions may differ
-            self.templates = {}
-        self.next_seq[domain] = (seq + count & 0xFFFFFFFF, secs)
+        else:
+            self.next_seq[domain] = (seq + count & 0xFFFFFFFF, secs)
 
 
 class Collector:
