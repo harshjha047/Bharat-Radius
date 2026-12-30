@@ -39,7 +39,7 @@ key `~/.ssh/github_deploy`, checkout `~/isp-platform`.
 ## 1. Provider firewall (ticket) and DNS
 
 Inbound to 151.158.118.179 → 172.18.33.179, **router source IPs preserved** (FreeRADIUS identifies routers by
-source address): UDP 1812/1813, TCP 80/443, TCP 8089; UDP 514 from router IPs at cutover.
+source address): UDP 1812/1813, TCP 80/443, TCP 8089; UDP 514 and 4739 from router IPs at cutover.
 
 Check the outbound address too: `curl -4s https://ifconfig.me`. If it is not 151.158.118.179, routers must accept
 CoA (UDP 3799, `setup.rsc`) from that address instead. br-prod: 1:1 NAT is live (6 Dec 2026), so it is

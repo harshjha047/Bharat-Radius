@@ -162,10 +162,29 @@ ok "a new line in the open file counts at once" '(( $(date +%s) - $(metric "$las
 fresh no; rm -f "$ARCHIVE_ROOT/nat/198.51.100.4/"{"$(day 0).log",.last}; maint metrics
 ok "archive from before this change: time of the newest sealed line" '[[ $(metric "$last") == "$(date -d "$(day 1)T10:00:00+05:30" +%s)" ]]'
 
+echo "== connection records (flow-collector.py) are sealed, copied, fetched and verified like NAT logs"
+fresh no; D="$ARCHIVE_ROOT/nat/198.51.100.4"; F="nat/198.51.100.4/$(day 2).flow.log.gz"
+echo "$(day 2)T10:00:00.000+05:30 198.51.100.4 ISPFLOW TCP NAT (100.64.0.5:5000->203.0.113.9:5001)->192.0.2.1:443 end $(day 2)T10:00:09.000+05:30 bytes 100" >"$D/$(day 2).flow.log"
+echo "state" >"$D/.open"
+maint run
+ok "sealed next to that day's NAT log, and the collector's own copy left alone" '[[ -e $ARCHIVE_ROOT/$F && ! -e $D/$(day 2).flow.log && $(cat "$D/.open") == state ]] && verified'
+ok "in the bucket" '[[ -e $T/bucket/$F && ! -e $T/bucket/nat/198.51.100.4/.open ]]'
+touch -d "-62 days" "$ARCHIVE_ROOT/$F"; maint run
+ok "old: only in the bucket" '[[ ! -e $ARCHIVE_ROOT/$F && -e $T/bucket/$F ]]'
+maint fetch "$(day 2)"
+ok "fetched back and verified" '[[ $rc == 0 ]] && zgrep -q ISPFLOW "$ARCHIVE_ROOT/$F"'
+
+echo "== mikrotik/traffic-flow.rsc"
+R="$HERE/../../../mikrotik/traffic-flow.rsc"
+ok "no server address in it" 'grep -q "^:local serverIp \"\"" "$R" && ! grep -qE "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$R"'
+ok "stops before it changes anything" 'e="$(grep -n ":error" "$R" | head -1 | cut -d: -f1)"; [[ -n $e && $e -lt $(grep -nE "^ */ip" "$R" | head -1 | cut -d: -f1) ]]'
+ok "it and its undo change Traffic Flow only" '! grep -hE "^[^#]*(^|[ {\[])/[a-z]" "$R" "${R%.rsc}-remove.rsc" | grep -v "/ip traffic-flow"'
+
 echo "== mikrotik/logging.rsc"
 R="$HERE/../../../mikrotik/logging.rsc"
 ok "no server address in it" 'grep -q "^:local syslogIp \"\"" "$R" && ! grep -qE "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+" "$R"'
 ok "stops before it changes anything" 'e="$(grep -n ":error" "$R" | head -1 | cut -d: -f1)"; [[ -n $e && $e -lt $(grep -nE "^/(system|ip)" "$R" | head -1 | cut -d: -f1) ]]'
+ok "NAT logging is off unless asked for" 'grep -q "^:local natLog false" "$R"'
 ok "finds the NAT rules with !disabled (disabled=no finds none on RouterOS 7.25)" '! grep -q "find .*disabled=no" "$R"'
 ok "action name has letters and digits only (RouterOS 7.25)" 'grep -qE "^:local act \"[a-z0-9]+\"" "$R"'
 

@@ -71,6 +71,12 @@ beforeAll(async () => {
   const t2 = await seedTenant(h.db, `natb${run}`);
   sub = await seedSubscriber(h, t, user);
   vlanSub = await seedSubscriber(h, t, vlanUser);
+  await h.db
+    .collection('subscribers')
+    .updateMany(
+      { _id: { $in: [sub, vlanSub] } },
+      { $set: { createdAt: new Date(at.getTime() - 86_400_000) } },
+    );
   admin = await signIn(
     h,
     await seedUser(h, { tenantId: t, email: 'a@n.in', roles: [await roleId(h.db, 'ISP Admin')], totp: true }),
@@ -273,7 +279,7 @@ describe('compliance logs page (session + NAT, preview and Excel download)', () 
     );
   });
 
-  it('NAT preview and Excel: template columns, only this ISP, filters, missing days listed', async () => {
+  it('NAT preview and Excel: DoT columns, only this ISP, filters, missing days listed', async () => {
     const from = istDay(new Date(Date.now() - 3 * 86_400_000));
     const r = await admin.req('GET', logs({ type: 'nat', from, to: today, natIp: pub }));
     expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -304,7 +310,23 @@ describe('compliance logs page (session + NAT, preview and Excel download)', () 
     const rows = sheets.flatMap((s) => s.data.slice(1));
     expect(sheets[0]!.data[0]).toEqual([...NAT_HEADER]);
     expect(rows).toEqual([
-      [expect.stringMatching(/\+05:30$/), 'TCP', '100.67.0.10:51515', '142.250.1.1:443', `${pub}:40001`],
+      [
+        expect.stringMatching(/\+05:30$/),
+        null, // an old line has no end
+        '100.67.0.10',
+        51515,
+        pub,
+        40001,
+        '142.250.1.1',
+        443,
+        'POP-N',
+        user,
+        `C${user}`,
+        'Seeded Subscriber',
+        9812345678,
+        'x, Delhi, Delhi, 110001',
+        null,
+      ],
     ]);
   });
 
@@ -356,5 +378,220 @@ describe('compliance logs page (session + NAT, preview and Excel download)', () 
         )
       ).status,
     ).toBe(403);
+  });
+});
+
+describe('connection records from Traffic Flow (IPFIX)', () => {
+  const R = `198.19.${oct}.8`;
+  const PUB = `203.0.${oct}.80`;
+  const OWN = `203.0.${oct}.81`;
+  const t0 = new Date(Math.floor(Date.now() / 1000) * 1000 - 5 * 3600_000);
+  const sec = (n: number) => new Date(t0.getTime() + n * 1000);
+  const ist = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().replace('Z', '+05:30');
+  const flow = (from: number, to: number, a: string, b: string, c: string, tail = '') =>
+    `${ist(sec(from))} ${R} ISPFLOW TCP NAT (${a}->${b})->${c} end ${ist(sec(to))} bytes 1500${tail}`;
+  const clock = (d: Date) => ist(d).slice(11, 19);
+  const search = (o: Record<string, string | number>, path?: string) => {
+    const { from = 0, to = 0, ...rest } = o as Record<string, number>;
+    return admin.req(
+      'GET',
+      logs(
+        {
+          type: 'nat',
+          from: istDay(sec(from)),
+          fromTime: clock(sec(from)),
+          to: istDay(sec(to)),
+          toTime: clock(sec(to)),
+          nasIp: R,
+          ...rest,
+        },
+        path,
+      ),
+    );
+  };
+  const names = (r: { body: Record<string, any> }) =>
+    r.body.nat.map((x: { customer: { username: string } | null }) => x.customer?.username ?? null);
+  const ids: Record<string, ObjectId> = {};
+
+  beforeAll(async () => {
+    const root = h.config.NAT_ARCHIVE_DIR!;
+    mkdirSync(join(root, R));
+    writeFileSync(
+      join(root, R, `${istDay(new Date())}.flow.log`),
+      [
+        // Two customers behind one public IP, at the same time, to the same place.
+        flow(100, 160, '100.67.1.1:5000', `${PUB}:30001`, '192.0.2.1:443'),
+        flow(100, 160, '100.67.1.2:5000', `${PUB}:30002`, '192.0.2.1:443'),
+        // The first private IP belongs to another customer an hour later.
+        flow(3700, 3760, '100.67.1.1:5000', `${PUB}:30001`, '192.0.2.1:443'),
+        // Nobody was logged in with it then.
+        flow(2000, 2060, '100.67.1.1:5000', `${PUB}:30001`, '192.0.2.1:443'),
+        // Customers with their own public IP: one connection out, one in.
+        flow(100, 160, `${OWN}:6000`, `${OWN}:6000`, '192.0.2.1:443'),
+        flow(200, 260, '192.0.2.77:41000', '192.0.2.77:41000', `${OWN}:8443`),
+      ].join('\n') + '\n',
+    );
+    writeFileSync(
+      join(root, R, '.open'),
+      `# {}\n${flow(3800, 3900, '100.67.1.1:7000', `${PUB}:30007`, '192.0.2.1:443', ' running')}\n`,
+    );
+    const tenantId = (await h.db.collection('tenants').findOne({ slug: `nat${run}` }))!._id;
+    const tid = (await pgAdmin.query<{ id: number }>('SELECT id FROM tenants WHERE slug = $1', [`nat${run}`]))
+      .rows[0]!.id;
+    await pgAdmin.query(
+      "INSERT INTO nas (tenant_id, nasname, shortname, secret) VALUES ($1, $2, 'POP-F', 'secret-1234567')",
+      [tid, R],
+    );
+    const session = (u: string, address: string, from: number, to: number | null) =>
+      pgAdmin.query(
+        `INSERT INTO radacct (tenant_id, acctsessionid, acctuniqueid, username, nasipaddress, acctstarttime, acctupdatetime, acctstoptime, framedipaddress)
+         VALUES ($1, 'f', $2, $3, $4, $5, now(), $6, $7)`,
+        [tid, randomBytes(8).toString('hex'), u, R, sec(from), to === null ? null : sec(to), address],
+      );
+    for (const k of ['anu', 'bala', 'own', 'chitra'])
+      ids[k] = await seedSubscriber(h, tenantId, `${k}-${run}`);
+    await h.db
+      .collection('subscribers')
+      .updateMany({ _id: { $in: Object.values(ids) } }, { $set: { createdAt: sec(-86_400) } });
+    await h.db.collection('subscribers').updateOne(
+      { _id: ids.anu! },
+      {
+        $set: {
+          name: 'Test Anu',
+          email: 'anu@example.test',
+          customerNo: `Cold-${run}`,
+          deletedAt: sec(3000),
+        },
+        $rename: { username: 'deletedUsername' },
+      },
+    );
+    // The username of the deleted customer was given to a new one.
+    const again = await seedSubscriber(h, tenantId, `anu-${run}`);
+    await h.db
+      .collection('subscribers')
+      .updateOne({ _id: again }, { $set: { name: 'Another Anu', createdAt: sec(3100) } });
+    await session(`anu-${run}`, '100.67.1.1', 0, 1000);
+    await session(`bala-${run}`, '100.67.1.2', 0, null);
+    await session(`chitra-${run}`, '100.67.1.1', 3600, null);
+    await session(`own-${run}`, OWN, 0, null);
+    // A login that never got its end (router lost power long ago), older than anu's and with the same address.
+    await session(`bala-${run}`, '100.67.1.1', -7200, null);
+  });
+
+  it('public IP, port and exact time: the customer logged in at that moment', async () => {
+    const one = await search({ natIp: PUB, natPort: 30001, from: 130, to: 130 } as never);
+    expect(one.status, JSON.stringify(one.body)).toBe(200);
+    expect(one.body.nat).toEqual([
+      {
+        at: ist(sec(100)),
+        end: ist(sec(160)),
+        open: false,
+        bytes: 1500,
+        router: R,
+        routerName: 'POP-F',
+        protocol: 'TCP',
+        src: '100.67.1.1:5000',
+        nat: `${PUB}:30001`,
+        dst: '192.0.2.1:443',
+        username: `anu-${run}`,
+        customer: {
+          username: `anu-${run}`,
+          id: ids.anu!.toHexString(),
+          customerNo: `Cold-${run}`,
+          name: 'Test Anu',
+          phone: '+919812345678',
+          address: 'x, Delhi, Delhi, 110001',
+          email: 'anu@example.test',
+        },
+      },
+    ]);
+    expect(names(await search({ natIp: PUB, natPort: 30002, from: 130, to: 130 } as never))).toEqual([
+      `bala-${run}`,
+    ]);
+    expect(names(await search({ natIp: PUB, natPort: 30001, from: 3720, to: 3720 } as never))).toEqual([
+      `chitra-${run}`,
+    ]);
+    // A second too early, a second too late.
+    expect(names(await search({ natIp: PUB, natPort: 30001, from: 90, to: 99 } as never))).toEqual([]);
+    expect(names(await search({ natIp: PUB, natPort: 30001, from: 161, to: 170 } as never))).toEqual([]);
+  });
+
+  it('nobody logged in with that address then: the connection without a customer, never a guess', async () => {
+    const r = await search({ natIp: PUB, natPort: 30001, from: 2030, to: 2030 } as never);
+    expect(r.body.nat).toHaveLength(1);
+    expect(r.body.nat[0]).toMatchObject({ username: null, customer: null });
+  });
+
+  it('a customer with their own public IP is the source, also when the connection came from outside', async () => {
+    const out = await search({ natIp: OWN, natPort: 6000, from: 130, to: 130 } as never);
+    expect(names(out)).toEqual([`own-${run}`]);
+    const into = await search({ natIp: OWN, natPort: 8443, from: 230, to: 230 } as never);
+    expect(into.body.nat[0]).toMatchObject({
+      src: `${OWN}:8443`,
+      nat: `${OWN}:8443`,
+      dst: '192.0.2.77:41000',
+    });
+    expect(names(into)).toEqual([`own-${run}`]);
+    // Without a filter too.
+    const all = await search({ from: 230, to: 230 });
+    expect(all.body.nat[0]).toMatchObject({ src: `${OWN}:8443`, username: `own-${run}` });
+  });
+
+  it('a connection that is still open is found, without an end time', async () => {
+    const r = await search({ natIp: PUB, natPort: 30007, from: 4000, to: 4000 } as never);
+    expect(r.body.nat[0]).toMatchObject({ open: true, end: null, username: `chitra-${run}` });
+  });
+
+  it('"Who had an IP" on the Sessions page finds the new records as well', async () => {
+    const r = await admin.req('GET', q({ ip: PUB, port: 30001, at: sec(150).toISOString(), windowMins: 1 }));
+    expect(r.body.hits).toHaveLength(1);
+    expect(r.body.hits[0]).toMatchObject({ username: `anu-${run}`, subscriber: { name: 'Test Anu' } });
+  });
+
+  it('Excel in the order DoT asks for, then router and customer', async () => {
+    const x = await search({ natIp: PUB, from: 0, to: 4000 } as never, '/api/v1/compliance/logs/export');
+    expect(x.status).toBe(200);
+    const rows = (await readXlsxFile(x.raw)).flatMap((s, i) => (i ? s.data.slice(1) : s.data));
+    expect(rows[0]).toEqual([
+      'Start Time',
+      'End Time',
+      'Source IP',
+      'Source Port',
+      'Translated IP',
+      'Translated Port',
+      'Destination IP',
+      'Destination Port',
+      'Router',
+      'Username',
+      'Customer Number',
+      'Name',
+      'Phone',
+      'Address',
+      'Email',
+    ]);
+    const row = (port: number, start: number) => rows.find((c) => c[5] === port && c[0] === ist(sec(start)));
+    expect(row(30001, 100)).toEqual([
+      ist(sec(100)),
+      ist(sec(160)),
+      '100.67.1.1',
+      5000,
+      PUB,
+      30001,
+      '192.0.2.1',
+      443,
+      'POP-F',
+      `anu-${run}`,
+      `Cold-${run}`,
+      'Test Anu',
+      9812345678,
+      'x, Delhi, Delhi, 110001',
+      'anu@example.test',
+    ]);
+    expect(row(30001, 2000)!.slice(8)).toEqual(['POP-F', 'Not found', null, null, null, null, null]);
+    expect(rows).toHaveLength(6);
+  });
+
+  it('refuses an end before the start', async () => {
+    expect((await search({ from: 130, to: 120 })).status).toBe(400);
   });
 });

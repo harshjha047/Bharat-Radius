@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import { Controller, Get, Inject, Injectable, Query } from '@nestjs/common';
 import type pg from 'pg';
 import { z } from 'zod';
-import type { MongoHandle, SubscriberDoc } from '@isp/db-mongo';
+import type { MongoHandle } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
 import { assertStaff, requireTenant } from '../billing/common.js';
@@ -10,18 +10,21 @@ import { CONFIG, type Config } from '../config.js';
 import { AppError } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
-import { NatArchive, type NatEvent } from './nat-archive.js';
+import { NatArchive } from './nat-archive.js';
+import { natCustomers } from './nat-customers.js';
 
 const natQuery = z.object({
   ip: z.string().refine((s) => isIP(s) === 4, 'must be an IPv4 address'),
   port: z.coerce.number().int().min(1).max(65535).optional(),
   at: z.coerce.date(),
-  /** Search ± this many minutes around `at` (NAT logs record when a connection started). */
+  /** Search ± this many minutes around `at` (old NAT logs record only when a connection started). */
   windowMins: z.coerce.number().int().min(1).max(120).default(5),
 });
 
 const hitView = z.object({
   at: z.string(),
+  /** Null: still open, or an old NAT line (start only). */
+  end: z.string().nullable(),
   router: z.string(),
   routerName: z.string().nullable(),
   proto: z.string(),
@@ -32,7 +35,7 @@ const hitView = z.object({
   destIp: z.string(),
   destPort: z.number().nullable(),
   inInterface: z.string(),
-  /** PPPoE username: from the interface name, else from the RADIUS session that had the private IP then. */
+  /** PPPoE username: from the interface name, else from the login session that had the private IP then. */
   username: z.string().nullable(),
   subscriber: z.object({ id: z.string(), name: z.string(), customerNo: z.string() }).nullable(),
 });
@@ -93,68 +96,37 @@ export class ComplianceService {
       }
       throw e;
     }
-    const users = await this.usernames(tenantId.toHexString(), found.hits);
-    const subs = await this.mongo.db
-      .collection<SubscriberDoc>('subscribers')
-      .find(
-        { tenantId, username: { $in: [...new Set(users.filter((u): u is string => !!u))] } },
-        { projection: { username: 1, name: 1, customerNo: 1 } },
-      )
-      .toArray();
-    const byUser = new Map(subs.map((s) => [s.username!, s]));
+    const hits = await natCustomers(
+      this.mongo,
+      this.pool,
+      tenantId,
+      found.hits,
+      (e) => e.publicIp === q.ip && (q.port === undefined || e.publicPort === q.port),
+    );
     return {
       configured: true,
       filesScanned: found.filesScanned,
       bytesScanned: found.bytesScanned,
       truncated: found.truncated,
-      hits: found.hits.map((h, i) => {
-        const s = users[i] ? byUser.get(users[i]) : undefined;
-        return {
-          at: h.at.toISOString(),
-          router: h.router,
-          routerName: routerName.get(h.router) ?? null,
-          proto: h.proto,
-          privateIp: h.privateIp,
-          privatePort: h.privatePort,
-          publicIp: h.publicIp,
-          publicPort: h.publicPort,
-          destIp: h.destIp,
-          destPort: h.destPort,
-          inInterface: h.inInterface,
-          username: users[i] ?? null,
-          subscriber: s ? { id: s._id.toHexString(), name: s.name, customerNo: s.customerNo } : null,
-        };
-      }),
+      hits: hits.map(({ e: h, username, customer }) => ({
+        at: h.at.toISOString(),
+        end: h.end?.toISOString() ?? null,
+        router: h.router,
+        routerName: routerName.get(h.router) ?? null,
+        proto: h.proto,
+        privateIp: h.privateIp,
+        privatePort: h.privatePort,
+        publicIp: h.publicIp,
+        publicPort: h.publicPort,
+        destIp: h.destIp,
+        destPort: h.destPort,
+        inInterface: h.inInterface,
+        username,
+        subscriber: customer
+          ? { id: customer._id.toHexString(), name: customer.name, customerNo: customer.customerNo }
+          : null,
+      })),
     };
-  }
-
-  /** PPPoE user from the log line; otherwise the RADIUS session on that router that had the private IP then. */
-  private async usernames(tenantKey: string, hits: NatEvent[]): Promise<(string | null)[]> {
-    const need = hits
-      .map((h, i) => ({ h, i }))
-      .filter(({ h }) => !h.pppoeUser)
-      .slice(0, 50);
-    const out = hits.map((h) => h.pppoeUser);
-    if (!need.length || !this.pool) return out;
-    const r = await this.pool.query<{ i: number; username: string }>(
-      `SELECT q.i, a.username
-         FROM unnest($2::int[], $3::inet[], $4::inet[], $5::timestamptz[]) AS q(i, ip, nas, at)
-         JOIN tenants t ON t.external_id = $1
-         JOIN LATERAL (
-           SELECT username FROM radacct a
-            WHERE a.tenant_id = t.id AND a.framedipaddress = q.ip AND a.nasipaddress = q.nas
-              AND a.acctstarttime <= q.at AND (a.acctstoptime IS NULL OR a.acctstoptime >= q.at)
-            ORDER BY a.acctstarttime DESC LIMIT 1) a ON true`,
-      [
-        tenantKey,
-        need.map(({ i }) => i),
-        need.map(({ h }) => h.privateIp),
-        need.map(({ h }) => h.router),
-        need.map(({ h }) => h.at.toISOString()),
-      ],
-    );
-    for (const row of r.rows) out[row.i] = row.username;
-    return out;
   }
 }
 

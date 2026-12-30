@@ -65183,6 +65183,9 @@
                           "at": {
                             "type": "string"
                           },
+                          "end": {
+                            "type": ["string", "null"]
+                          },
                           "router": {
                             "type": "string"
                           },
@@ -65242,6 +65245,7 @@
                         },
                         "required": [
                           "at",
+                          "end",
                           "router",
                           "routerName",
                           "proto",
@@ -65343,6 +65347,24 @@
             "schema": {
               "type": "string",
               "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+            }
+          },
+          {
+            "name": "fromTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+            }
+          },
+          {
+            "name": "toTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
             }
           },
           {
@@ -65545,8 +65567,20 @@
                           "at": {
                             "type": "string"
                           },
+                          "end": {
+                            "type": ["string", "null"]
+                          },
+                          "open": {
+                            "type": "boolean"
+                          },
+                          "bytes": {
+                            "type": ["number", "null"]
+                          },
                           "router": {
                             "type": "string"
+                          },
+                          "routerName": {
+                            "type": ["string", "null"]
                           },
                           "protocol": {
                             "type": "string"
@@ -65562,9 +65596,65 @@
                           },
                           "username": {
                             "type": ["string", "null"]
+                          },
+                          "customer": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "username": {
+                                    "type": "string"
+                                  },
+                                  "customerNo": {
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "phone": {
+                                    "type": "string"
+                                  },
+                                  "address": {
+                                    "type": "string"
+                                  },
+                                  "email": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "username",
+                                  "customerNo",
+                                  "name",
+                                  "phone",
+                                  "address",
+                                  "email"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
-                        "required": ["at", "router", "protocol", "src", "dst", "nat", "username"],
+                        "required": [
+                          "at",
+                          "end",
+                          "open",
+                          "bytes",
+                          "router",
+                          "routerName",
+                          "protocol",
+                          "src",
+                          "dst",
+                          "nat",
+                          "username",
+                          "customer"
+                        ],
                         "additionalProperties": false
                       }
                     },
@@ -65752,6 +65842,24 @@
             "schema": {
               "type": "string",
               "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+            }
+          },
+          {
+            "name": "fromTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
+            }
+          },
+          {
+            "name": "toTime",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"
             }
           },
           {

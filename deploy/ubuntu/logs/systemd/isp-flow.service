@@ -1,0 +1,22 @@
+[Unit]
+Description=isp-platform connection records: IPFIX from known routers into the log archive
+Requires=isp-flow.socket
+After=isp-flow.socket time-sync.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/isp-logs/flow-collector.py
+User=syslog
+Group=isp-archive
+Restart=always
+RestartSec=2
+TimeoutStopSec=120
+# Short of memory, the server stops this before the database.
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/log/isp-archive/nat -/var/lib/prometheus/node-exporter/isp_flow.prom
+
+[Install]
+WantedBy=multi-user.target

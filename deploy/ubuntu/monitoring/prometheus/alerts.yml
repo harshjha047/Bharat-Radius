@@ -356,6 +356,38 @@ groups:
           summary: 'No NAT log from router {{ $labels.source }} for over 24 hours'
           runbook: docs/runbooks/compliance-logs.md
 
+      # Connection records (flow-collector.py); isp_flow_* exist once a known router has sent Traffic Flow.
+      - alert: FlowRecordsSilent
+        expr: time() - isp_flow_last_record_timestamp_seconds > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: 'No connection records from router {{ $labels.source }} for over 15 minutes'
+          runbook: docs/runbooks/compliance-logs.md
+
+      - alert: FlowRecordsLost
+        expr: increase(isp_flow_lost_records_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: 'Connection records from router {{ $labels.source }} were lost: gaps in their numbers'
+          runbook: docs/runbooks/compliance-logs.md
+
+      - alert: RouterClockOff
+        expr: abs(isp_flow_clock_offset_seconds) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'Clock of router {{ $labels.source }} is {{ $value | humanize }} s off: connection times are wrong (check its NTP client)'
+          runbook: docs/runbooks/compliance-logs.md
+
+      - alert: FlowWriteFailed
+        expr: isp_flow_write_failed == 1
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'Connection records cannot be written (disk full?): they are only in memory until this is fixed'
+          runbook: docs/runbooks/compliance-logs.md
+
       - alert: ClockNotSynced
         expr: node_timex_sync_status == 0
         for: 15m

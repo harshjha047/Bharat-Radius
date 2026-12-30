@@ -20,7 +20,8 @@ import { AppError } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { MONGO, RADIUS_DB } from '../infra/infra.module.js';
 import { XLSX_MIME } from '../subscribers/excel.js';
-import { NatArchive, type NatEvent } from './nat-archive.js';
+import { eitherWay, NatArchive, type NatEvent } from './nat-archive.js';
+import { natCustomers, type NatHit } from './nat-customers.js';
 
 /**
  * Compliance logs page (DoT / law-enforcement requests): RADIUS session logs and router NAT logs for a date range,
@@ -33,8 +34,8 @@ const DAY_MS = 86_400_000;
 /** Longest session we look back for when a session started before the range (bounds the partition scan). */
 const LONGEST_SESSION_DAYS = 45;
 export const MAX_DAYS = { session: 31, nat: 7 } as const;
-/** Rows per download (Excel holds ~1M per sheet; the file is built in memory). */
-export const MAX_ROWS = { session: 200_000, nat: 300_000 } as const;
+/** Rows per download. The file is built in memory: 100,000 NAT rows take ~530 MB of the API's 768 MB. */
+export const MAX_ROWS = { session: 200_000, nat: 100_000 } as const;
 const PREVIEW_ROWS = 100;
 
 export const SESSION_HEADER = [
@@ -54,15 +55,27 @@ export const SESSION_HEADER = [
   'Area',
   'City',
 ] as const;
+/** DoT's order for NAT records, then who it was. */
 export const NAT_HEADER = [
-  'Date & Time',
-  'Protocol',
-  'Src-IP & Src-Port',
-  'Dst-IP & Dst-Port',
-  'NAT-IP & NAT-Port',
+  'Start Time',
+  'End Time',
+  'Source IP',
+  'Source Port',
+  'Translated IP',
+  'Translated Port',
+  'Destination IP',
+  'Destination Port',
+  'Router',
+  'Username',
+  'Customer Number',
+  'Name',
+  'Phone',
+  'Address',
+  'Email',
 ] as const;
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/, 'YYYY-MM-DD');
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'HH:MM:SS');
 const ipv4 = z
   .string()
   .trim()
@@ -75,6 +88,9 @@ export const logsQuery = z.object({
   /** IST days, inclusive. */
   from: day,
   to: day,
+  /** IST time on the first and last day, both inclusive; without: the whole day. */
+  fromTime: time.optional(),
+  toTime: time.optional(),
   /** Session filters. */
   username: z.string().trim().min(1).max(64).optional(),
   ip: ipv4.optional(),
@@ -115,12 +131,29 @@ const sessionRow = z.object({
 });
 const natRow = z.object({
   at: z.string(),
+  /** Null: still `open`, or an old NAT line (start only). */
+  end: z.string().nullable(),
+  open: z.boolean(),
+  bytes: z.number().nullable(),
   router: z.string(),
+  routerName: z.string().nullable(),
   protocol: z.string(),
   src: z.string(),
   dst: z.string(),
   nat: z.string(),
+  /** From the login session when the connection started; null = not found. */
   username: z.string().nullable(),
+  customer: z
+    .object({
+      id: z.string(),
+      username: z.string(),
+      customerNo: z.string(),
+      name: z.string(),
+      phone: z.string(),
+      address: z.string(),
+      email: z.string().nullable(),
+    })
+    .nullable(),
 });
 export const logsPreview = z.object({
   type: z.enum(['session', 'nat']),
@@ -153,6 +186,8 @@ const istIso = (d: Date) => new Date(d.getTime() + IST_MS).toISOString().replace
 const istWall = (d: Date) => new Date(d.getTime() + IST_MS);
 const sheetName = (key: string) => `${key.slice(8, 10)}-${key.slice(5, 7)}-${key.slice(0, 4)}`;
 const addr = (ip: string, port: number | null) => (port === null ? ip : `${ip}:${port}`);
+const fullAddress = (a: SubscriberDoc['address']) =>
+  [a.line1, a.line2, a.city, a.district, a.state, a.pincode].filter(Boolean).join(', ');
 const normMac = (m: string) =>
   m
     .replace(/[^0-9a-f]/gi, '')
@@ -198,13 +233,16 @@ export class ComplianceLogs {
   }
 
   private range(q: LogsQuery) {
-    const from = istStart(q.from);
+    const fromDay = istStart(q.from);
     const toDay = istStart(q.to);
-    if (Number.isNaN(from.getTime()) || Number.isNaN(toDay.getTime())) {
+    if (Number.isNaN(fromDay.getTime()) || Number.isNaN(toDay.getTime())) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Invalid date');
     }
-    if (toDay < from) throw new AppError(400, 'VALIDATION_FAILED', '"To" is before "From"');
-    const days = Math.round((toDay.getTime() - from.getTime()) / DAY_MS) + 1;
+    const at = (d: string, t: string) => new Date(`${d}T${t.length === 5 ? `${t}:00` : t}+05:30`).getTime();
+    const from = new Date(q.fromTime ? at(q.from, q.fromTime) : fromDay);
+    const end = q.toTime ? at(q.to, q.toTime) + 999 : toDay.getTime() + DAY_MS - 1;
+    if (end < from.getTime()) throw new AppError(400, 'VALIDATION_FAILED', '"To" is before "From"');
+    const days = Math.round((toDay.getTime() - fromDay.getTime()) / DAY_MS) + 1;
     if (days > MAX_DAYS[q.type]) {
       throw new AppError(
         400,
@@ -212,8 +250,8 @@ export class ComplianceLogs {
         `Up to ${MAX_DAYS[q.type]} days per ${q.type === 'nat' ? 'NAT' : 'session'} log download`,
       );
     }
-    const to = new Date(Math.min(toDay.getTime() + DAY_MS - 1, Date.now()));
-    const keys = Array.from({ length: days }, (_, i) => istDayKey(new Date(from.getTime() + i * DAY_MS)));
+    const to = new Date(Math.min(end, Date.now()));
+    const keys = Array.from({ length: days }, (_, i) => istDayKey(new Date(fromDay.getTime() + i * DAY_MS)));
     return { from, to, keys };
   }
 
@@ -267,17 +305,32 @@ export class ComplianceLogs {
       };
     }
     const n = await this.natScan(tenantId, q, r, MAX_ROWS.nat + 1);
-    const first = n.events.slice(0, PREVIEW_ROWS);
+    const first = await this.whoWas(tenantId, q, n.events.slice(0, PREVIEW_ROWS));
     return {
       ...base,
-      nat: first.map((e) => ({
+      nat: first.map(({ e, username, customer: c }) => ({
         at: istIso(e.at),
+        end: e.end ? istIso(e.end) : null,
+        open: e.open,
+        bytes: e.bytes,
         router: e.router,
+        routerName: n.names.get(e.router) ?? null,
         protocol: e.proto,
         src: addr(e.privateIp, e.privatePort),
         dst: addr(e.destIp, e.destPort),
         nat: addr(e.publicIp, e.publicPort),
-        username: e.pppoeUser,
+        username,
+        customer: c
+          ? {
+              id: c._id.toHexString(),
+              username: username!,
+              customerNo: c.customerNo,
+              name: c.name,
+              phone: c.phone,
+              address: fullAddress(c.address),
+              email: c.email ?? null,
+            }
+          : null,
       })),
       total: Math.min(n.events.length, MAX_ROWS.nat),
       overLimit: n.truncated,
@@ -328,15 +381,27 @@ export class ComplianceLogs {
     } else {
       const n = await this.natScan(tenantId, q, r, MAX_ROWS.nat + 1);
       if (n.truncated) throw tooMany();
-      for (const e of n.events) {
+      for (const { e, username, customer: c } of await this.whoWas(tenantId, q, n.events)) {
+        // Started before the range (still up in it): on the first day's sheet.
+        const k = istDayKey(e.at);
         byDay
-          .get(istDayKey(e.at))
+          .get(k < r.keys[0]! ? r.keys[0]! : k)
           ?.push([
             istIso(e.at),
-            e.proto,
-            addr(e.privateIp, e.privatePort),
-            addr(e.destIp, e.destPort),
-            addr(e.publicIp, e.publicPort),
+            e.end ? istIso(e.end) : e.open ? 'Still open' : null,
+            e.privateIp,
+            e.privatePort,
+            e.publicIp,
+            e.publicPort,
+            e.destIp,
+            e.destPort,
+            n.names.get(e.router) ?? e.router,
+            username ?? 'Not found',
+            c?.customerNo,
+            c?.name,
+            phoneOut(c?.phone ?? null),
+            c && fullAddress(c.address),
+            c?.email,
           ]);
         count++;
       }
@@ -348,7 +413,7 @@ export class ComplianceLogs {
     const widths =
       q.type === 'session'
         ? [20, 24, 13, 19, 16, 16, 10, 10, 20, 20, 28, 20, 48, 16, 14]
-        : [30, 9, 24, 24, 24];
+        : [30, 30, 16, 8, 16, 8, 16, 8, 20, 20, 16, 24, 13, 48, 28];
     const sheets = [...r.keys].reverse().map((k) => ({
       sheet: sheetName(k),
       data: [header, ...byDay.get(k)!] as SheetData,
@@ -532,27 +597,8 @@ export class ComplianceLogs {
     };
   }
 
-  private async natScan(
-    tenantId: ObjectId,
-    q: LogsQuery,
-    r: { from: Date; to: Date; keys: string[] },
-    limit: number,
-  ): Promise<{ events: NatEvent[]; truncated: boolean; missing: string[] }> {
-    if (!this.archive.configured || !this.pool) return { events: [], truncated: false, missing: r.keys };
-    const nas = await this.pool.query<{ ip: string }>(
-      `SELECT host(n.nasname) AS ip FROM nas n JOIN tenants t ON t.id = n.tenant_id WHERE t.external_id = $1`,
-      [tenantId.toHexString()],
-    );
-    let routers = nas.rows.map((x) => x.ip);
-    if (q.nasIp) routers = routers.filter((ip) => ip === q.nasIp);
-    const needle = q.natIp
-      ? `->${q.natIp}${q.natPort ? `:${q.natPort})` : ''}`
-      : q.srcIp
-        ? `${q.srcIp}${q.srcPort ? `:${q.srcPort}->` : ''}`
-        : q.dstIp
-          ? `->${q.dstIp}`
-          : undefined;
-    const match = (e: NatEvent) =>
+  private match(q: LogsQuery) {
+    return (e: NatEvent) =>
       (!q.protocol || e.proto === q.protocol) &&
       (!q.srcIp || e.privateIp === q.srcIp) &&
       (!q.srcPort || e.privatePort === q.srcPort) &&
@@ -560,9 +606,49 @@ export class ComplianceLogs {
       (!q.dstPort || e.destPort === q.dstPort) &&
       (!q.natIp || e.publicIp === q.natIp) &&
       (!q.natPort || e.publicPort === q.natPort);
+  }
+
+  private whoWas(tenantId: ObjectId, q: LogsQuery, events: NatEvent[]): Promise<NatHit[]> {
+    // Without a RADIUS database natScan() finds nothing.
+    return this.pool
+      ? natCustomers(this.mongo, this.pool, tenantId, events, this.match(q))
+      : Promise.resolve([]);
+  }
+
+  private async natScan(
+    tenantId: ObjectId,
+    q: LogsQuery,
+    r: { from: Date; to: Date; keys: string[] },
+    limit: number,
+  ): Promise<{
+    events: NatEvent[];
+    truncated: boolean;
+    missing: string[];
+    /** Router name by IP. */
+    names: Map<string, string | null>;
+  }> {
+    if (!this.archive.configured || !this.pool) {
+      return { events: [], truncated: false, missing: r.keys, names: new Map() };
+    }
+    const nas = await this.pool.query<{ ip: string; name: string | null }>(
+      `SELECT host(n.nasname) AS ip, n.shortname AS name FROM nas n JOIN tenants t ON t.id = n.tenant_id WHERE t.external_id = $1`,
+      [tenantId.toHexString()],
+    );
+    let routers = nas.rows.map((x) => x.ip);
+    if (q.nasIp) routers = routers.filter((ip) => ip === q.nasIp);
+    // The address may be on either side of the line (connections without NAT, from outside).
+    const [ip, port] = q.natIp ? [q.natIp, q.natPort] : q.srcIp ? [q.srcIp, q.srcPort] : [q.dstIp, q.dstPort];
+    const needle = ip && port ? `${ip}:${port}` : ip;
     let found;
     try {
-      found = await this.archive.range({ from: r.from, to: r.to, routers, needle, match, limit });
+      found = await this.archive.range({
+        from: r.from,
+        to: r.to,
+        routers,
+        needle,
+        pick: eitherWay(this.match(q)),
+        limit,
+      });
     } catch (e) {
       if ((e as Error).message === 'BUSY') {
         throw new AppError(
@@ -575,7 +661,12 @@ export class ComplianceLogs {
     }
     // Archive files are named by the server's date; a day counts as present if its file (or a neighbour's) exists.
     const missing = found.truncated ? [] : r.keys.filter((k) => !found.daysOnDisk.has(k));
-    return { events: found.events, truncated: found.truncated, missing };
+    return {
+      events: found.events,
+      truncated: found.truncated,
+      missing,
+      names: new Map(nas.rows.map((x) => [x.ip, x.name])),
+    };
   }
 }
 

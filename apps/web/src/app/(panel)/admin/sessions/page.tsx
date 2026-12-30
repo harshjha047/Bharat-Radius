@@ -291,10 +291,12 @@ function Lookup() {
               caption="Connections that went out as this public IP"
               loading={n.isLoading}
               rows={n.data?.hits}
-              rowKey={(r) => `${r.at}-${r.router}-${r.privateIp}-${r.privatePort}-${r.publicPort}`}
+              rowKey={(r) =>
+                `${r.at}-${r.router}-${r.privateIp}-${r.privatePort}-${r.publicPort}-${r.destIp}-${r.destPort}`
+              }
               empty="No NAT log line for this IP in that window."
               columns={[
-                { key: 'at', header: 'Time', cell: (r) => fmtDateTime(r.at) },
+                { key: 'at', header: 'Started', cell: (r) => fmtDateTime(r.at) },
                 {
                   key: 'who',
                   header: 'Customer',
@@ -304,7 +306,11 @@ function Lookup() {
                         {r.subscriber.name} · {r.subscriber.customerNo}
                       </Link>
                     ) : (
-                      (r.username ?? <span className="text-muted-foreground">Unknown ({r.inInterface})</span>)
+                      (r.username ?? (
+                        <span className="text-muted-foreground">
+                          Not found{r.inInterface ? ` (${r.inInterface})` : ''}
+                        </span>
+                      ))
                     ),
                 },
                 {

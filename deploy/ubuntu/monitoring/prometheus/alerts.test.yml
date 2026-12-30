@@ -340,6 +340,58 @@ tests:
               summary: 'Walled garden (:8089) is not redirecting to the pay page: expired customers cannot pay online'
               runbook: docs/runbooks/pay-page.md
 
+  - interval: 1m
+    input_series:
+      - series: 'isp_flow_last_record_timestamp_seconds{source="198.51.100.4"}'
+        values: '0x60'
+      # still sending
+      - series: 'isp_flow_last_record_timestamp_seconds{source="198.51.100.5"}'
+        values: '0+60x60'
+      - series: 'isp_flow_lost_records_total{source="198.51.100.4"}'
+        values: '7x30 19x30'
+      - series: 'isp_flow_clock_offset_seconds{source="198.51.100.4"}'
+        values: '-0.9x20 -3x40'
+      - series: 'isp_flow_write_failed'
+        values: '0x20 1x40'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: FlowRecordsSilent
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: FlowRecordsSilent
+        exp_alerts:
+          - exp_labels: { severity: warning, source: 198.51.100.4 }
+            exp_annotations:
+              summary: 'No connection records from router 198.51.100.4 for over 15 minutes'
+              runbook: docs/runbooks/compliance-logs.md
+      - eval_time: 29m
+        alertname: FlowRecordsLost
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: FlowRecordsLost
+        exp_alerts:
+          - exp_labels: { severity: warning, source: 198.51.100.4 }
+            exp_annotations:
+              summary: 'Connection records from router 198.51.100.4 were lost: gaps in their numbers'
+              runbook: docs/runbooks/compliance-logs.md
+      - eval_time: 25m
+        alertname: RouterClockOff
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: RouterClockOff
+        exp_alerts:
+          - exp_labels: { severity: warning, source: 198.51.100.4 }
+            exp_annotations:
+              summary: 'Clock of router 198.51.100.4 is 3 s off: connection times are wrong (check its NTP client)'
+              runbook: docs/runbooks/compliance-logs.md
+      - eval_time: 25m
+        alertname: FlowWriteFailed
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 'Connection records cannot be written (disk full?): they are only in memory until this is fixed'
+              runbook: docs/runbooks/compliance-logs.md
+
   - interval: 5m
     input_series:
       - series: 'isp_logarchive_offload_pending_files'

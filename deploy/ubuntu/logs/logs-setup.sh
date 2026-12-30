@@ -5,7 +5,8 @@
 #  - rsyslog: UDP 514 listener for routers + archive rules (/etc/rsyslog.d/30-isp-archive.conf), syntax-checked first
 #  - journald forwards to rsyslog (so FreeRADIUS and Docker container logs reach the archive)
 #  - isp-logs-maint.timer: daily seal + 3-year prune + metrics
-# Routers still need UDP 514 opened at this server's provider firewall (br-prod: V-Connect; acs-prod: NetForChoice)
+#  - isp-flow.socket + isp-flow.service: connection records (IPFIX, UDP 4739) from the routers into the same archive
+# Routers still need UDP 514 (logs) and 4739 (connection records) opened at this server's provider firewall (br-prod: V-Connect; acs-prod: NetForChoice)
 # and in ufw (logs-allow.sh) before their logs arrive.
 set -Eeuo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,7 +51,8 @@ systemctl enable -q rsyslog
 
 install -d -m 0755 /opt/isp-logs
 # Nightly off-site copy of every finished day (same bucket as backups); empty LOG_REMOTE = everything stays here.
-install -d -m 0700 /etc/isp-logs
+# The collector (user syslog) reads routers.allow in here; offload.env stays root's.
+install -d -m 0755 /etc/isp-logs
 [[ -f /etc/isp-logs/offload.env ]] || cat >/etc/isp-logs/offload.env <<'CONF'
 # rclone remote that gets every finished log day the next night, e.g. offsite:my-bucket/isp-logs (empty = keep all here)
 LOG_REMOTE=
@@ -60,12 +62,23 @@ KEEP_LOCAL_DAYS=60
 LOG_ENCRYPT=no
 CONF
 chmod 0600 /etc/isp-logs/offload.env
-install -m 0755 "$DIR/logs-maint.sh" "$DIR/logs-allow.sh" /opt/isp-logs/
+install -m 0755 "$DIR/logs-maint.sh" "$DIR/logs-allow.sh" "$DIR/flow-collector.py" /opt/isp-logs/
 install -m 0644 "$DIR"/systemd/isp-logs-*.service "$DIR"/systemd/isp-logs-*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl restart logrotate.timer
 systemctl enable -q --now isp-logs-maint.timer isp-logs-metrics.timer
 /opt/isp-logs/logs-maint.sh metrics
+
+# Connection records. The collector runs as syslog, like rsyslogd, and may write only this one metrics file.
+install -m 0644 "$DIR"/systemd/isp-flow.* /etc/systemd/system/
+install -d /var/lib/prometheus/node-exporter
+install -o "$WRITER" -m 0644 /dev/null /var/lib/prometheus/node-exporter/isp_flow.prom
+systemctl daemon-reload
+systemctl enable -q --now isp-flow.socket
+systemctl enable -q isp-flow.service
+systemctl restart isp-flow.service
+sleep 1
+systemctl is-active -q isp-flow.service || { journalctl -u isp-flow -n 20 --no-pager; echo "isp-flow did not start" >&2; exit 1; }
 
 logger -t logs-setup-test "log archive installed"
 sleep 2

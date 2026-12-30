@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Which routers may send syslog/NAT logs (UDP 514). Same idea as radius nas-allow.sh: the list lives in
-# /etc/isp-logs/routers.allow ("<ip> <name>" per line) and ufw is rebuilt from it.
+# Which routers may send syslog (UDP 514) and connection records (UDP 4739). Same idea as radius nas-allow.sh: the list
+# lives in /etc/isp-logs/routers.allow ("<ip> <name>" per line), ufw is rebuilt from it and flow-collector.py reads it.
 #   sudo /opt/isp-logs/logs-allow.sh list | add <ip> <name> | remove <ip|name> | apply
 set -Eeuo pipefail
 LIST="${LIST:-/etc/isp-logs/routers.allow}"
@@ -21,9 +21,9 @@ apply() {
     ufw --force delete "$n" >/dev/null
   done
   while read -r ip name; do
-    ufw allow from "$ip" to any port 514 proto udp comment "$TAG ${name:-$ip}" >/dev/null
+    ufw allow from "$ip" to any port 514,4739 proto udp comment "$TAG ${name:-$ip}" >/dev/null
   done < <(entries)
-  echo "ufw: $(entries | wc -l) router(s) may send logs to UDP 514"
+  echo "ufw: $(entries | wc -l) router(s) may send logs to UDP 514 and 4739"
 }
 
 case "$CMD" in

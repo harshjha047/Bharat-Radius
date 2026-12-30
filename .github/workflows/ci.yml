@@ -149,6 +149,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq rclone age >/dev/null
           sudo bash deploy/ubuntu/logs/test-logs.sh
+      - name: Connection records (IPFIX recorded from RouterOS 6.49 and 7, restarts, loss, full disk)
+        run: sudo python3 deploy/ubuntu/logs/flow-test/test_flow.py
 
   radius:
     runs-on: ubuntu-24.04
