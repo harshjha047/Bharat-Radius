@@ -1,0 +1,10 @@
+[Unit]
+Description=isp-platform connection records: UDP port for the routers' Traffic Flow (IPFIX)
+
+[Socket]
+# Held open by systemd: packets that arrive while the collector restarts wait here.
+ListenDatagram=0.0.0.0:4739
+ReceiveBuffer=64M
+
+[Install]
+WantedBy=sockets.target

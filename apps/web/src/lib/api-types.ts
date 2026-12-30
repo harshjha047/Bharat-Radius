@@ -28936,6 +28936,7 @@ export interface paths {
               configured: boolean;
               hits: {
                 at: string;
+                end: string | null;
                 router: string;
                 routerName: string | null;
                 proto: string;
@@ -28999,6 +29000,8 @@ export interface paths {
           type: 'session' | 'nat';
           from: string;
           to: string;
+          fromTime?: string;
+          toTime?: string;
           username?: string;
           ip?: string;
           mac?: string;
@@ -29046,12 +29049,25 @@ export interface paths {
               }[];
               nat: {
                 at: string;
+                end: string | null;
+                open: boolean;
+                bytes: number | null;
                 router: string;
+                routerName: string | null;
                 protocol: string;
                 src: string;
                 dst: string;
                 nat: string;
                 username: string | null;
+                customer: {
+                  id: string;
+                  username: string;
+                  customerNo: string;
+                  name: string;
+                  phone: string;
+                  address: string;
+                  email: string | null;
+                } | null;
               }[];
               total: number;
               overLimit: boolean;
@@ -29160,6 +29176,8 @@ export interface paths {
           type: 'session' | 'nat';
           from: string;
           to: string;
+          fromTime?: string;
+          toTime?: string;
           username?: string;
           ip?: string;
           mac?: string;

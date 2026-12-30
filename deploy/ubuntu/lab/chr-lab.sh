@@ -288,6 +288,7 @@ logs_on() {
   fi
   local script body
   script="$(sed -e "s|^:local syslogIp \".*\"|:local syslogIp \"$HOST_IP\"|" \
+                -e "s|^:local natLog .*|:local natLog true|" \
                 -e "s|^:local srcAddress \".*\"|:local srcAddress \"$CHR_IP\"|" "$REPO/mikrotik/logging.rsc")"
   body="$(python3 -c 'import json,sys; print(json.dumps({"script": sys.stdin.read(), "as-string": "true"}))' <<<"$script")"
   chr_api POST execute "$body" | sed 's/\\n/\n/g'

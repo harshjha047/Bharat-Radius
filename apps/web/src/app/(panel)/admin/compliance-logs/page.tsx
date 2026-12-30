@@ -24,11 +24,15 @@ const daysBefore = (d: string, n: number) =>
 /** "2026-08-30T00:14:00.018+05:30" → "30-08-2026 00:14:00" */
 const show = (iso: string | null) =>
   iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)} ${iso.slice(11, 19)}` : 'Online';
+/** With milliseconds: connections are many per second. */
+const showMs = (iso: string) => `${show(iso)}${iso.slice(19, 23)}`;
 const dmy = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
 
 interface Filters {
   from: string;
   to: string;
+  fromTime: string;
+  toTime: string;
   nasIp: string;
   username: string;
   ip: string;
@@ -42,6 +46,8 @@ interface Filters {
   protocol: string;
 }
 const EMPTY = {
+  fromTime: '',
+  toTime: '',
   nasIp: '',
   username: '',
   ip: '',
@@ -55,7 +61,18 @@ const EMPTY = {
   protocol: '',
 };
 const SESSION_KEYS = ['nasIp', 'username', 'ip', 'mac'] as const;
-const NAT_KEYS = ['nasIp', 'srcIp', 'srcPort', 'dstIp', 'dstPort', 'natIp', 'natPort', 'protocol'] as const;
+const NAT_KEYS = [
+  'fromTime',
+  'toTime',
+  'nasIp',
+  'srcIp',
+  'srcPort',
+  'dstIp',
+  'dstPort',
+  'natIp',
+  'natPort',
+  'protocol',
+] as const;
 
 function queryOf(kind: Kind, f: Filters, reseller: ResellerRef | null): Record<string, string> {
   const q: Record<string, string> = { type: kind, from: f.from, to: f.to };
@@ -106,7 +123,7 @@ export default function ComplianceLogsPage() {
   const rangeError =
     !f.from || !f.to
       ? 'Pick both dates'
-      : span < 1
+      : span < 1 || (kind === 'nat' && span === 1 && f.fromTime && f.toTime && f.toTime < f.fromTime)
         ? '"To" is before "From"'
         : span > MAX_DAYS[kind]
           ? `Up to ${MAX_DAYS[kind]} days at a time for ${kind === 'nat' ? 'NAT' : 'session'} logs`
@@ -201,6 +218,12 @@ export default function ComplianceLogsPage() {
             </>
           ) : (
             <>
+              <Field label="From time (IST)" htmlFor="cl-fromtime" hint="On the first day. Empty = 00:00:00">
+                <Input id="cl-fromtime" type="time" step={1} value={f.fromTime} onChange={set('fromTime')} />
+              </Field>
+              <Field label="To time (IST)" htmlFor="cl-totime" hint="On the last day. Empty = 23:59:59">
+                <Input id="cl-totime" type="time" step={1} value={f.toTime} onChange={set('toTime')} />
+              </Field>
               <Field label="Protocol" htmlFor="cl-proto">
                 <Select id="cl-proto" value={f.protocol} onChange={set('protocol')}>
                   <option value="">Any</option>
@@ -317,7 +340,7 @@ export default function ComplianceLogsPage() {
                 <p className="rounded-xl border border-[#f5d9a8] bg-warning-bg px-3 py-2 text-warning-text">
                   No NAT log on the server for {data.natMissingDays.map(dmy).join(', ')}. Days older than 60
                   days are kept off-site: ask your server admin to bring them back (logs-maint.sh fetch), then
-                  search again. Routers without NAT logging send none.
+                  search again. Routers that send no connection records have none.
                 </p>
               ) : null}
             </div>
@@ -380,24 +403,59 @@ export default function ComplianceLogsPage() {
               rowKey={(r) => `${r.at}-${r.src}-${r.dst}-${r.nat}`}
               empty="No NAT entries for these filters."
               columns={[
-                { key: 'at', header: 'Date & Time', className: 'whitespace-nowrap', cell: (r) => show(r.at) },
-                { key: 'proto', header: 'Protocol', cell: (r) => r.protocol },
+                {
+                  key: 'at',
+                  header: 'Start',
+                  className: 'whitespace-nowrap',
+                  cell: (r) => showMs(r.at),
+                },
+                {
+                  key: 'end',
+                  header: 'End',
+                  className: 'whitespace-nowrap',
+                  cell: (r) => (r.end ? showMs(r.end) : r.open ? 'Still open' : '—'),
+                },
                 {
                   key: 'src',
-                  header: 'Src-IP & Src-Port',
+                  header: 'Source',
                   cell: (r) => <span className="font-mono text-xs">{r.src}</span>,
                 },
                 {
-                  key: 'dst',
-                  header: 'Dst-IP & Dst-Port',
-                  cell: (r) => <span className="font-mono text-xs">{r.dst}</span>,
-                },
-                {
                   key: 'nat',
-                  header: 'NAT-IP & NAT-Port',
+                  header: 'Translated (public)',
                   cell: (r) => <span className="font-mono text-xs">{r.nat}</span>,
                 },
-                { key: 'user', header: 'User', hideOnMobile: true, cell: (r) => r.username ?? '—' },
+                {
+                  key: 'dst',
+                  header: 'Destination',
+                  cell: (r) => <span className="font-mono text-xs">{r.dst}</span>,
+                },
+                { key: 'proto', header: 'Protocol', cell: (r) => r.protocol },
+                {
+                  key: 'router',
+                  header: 'Router',
+                  hideOnMobile: true,
+                  cell: (r) => r.routerName ?? r.router,
+                },
+                {
+                  key: 'user',
+                  header: 'Username',
+                  cell: (r) => r.username ?? <span className="text-muted-foreground">Not found</span>,
+                },
+                {
+                  key: 'customer',
+                  header: 'Customer',
+                  cell: (r) =>
+                    r.customer ? (
+                      <>
+                        {r.customer.name} · {r.customer.customerNo}
+                        <br />
+                        <span className="text-xs text-muted-foreground">{r.customer.phone}</span>
+                      </>
+                    ) : (
+                      '—'
+                    ),
+                },
               ]}
             />
           )}

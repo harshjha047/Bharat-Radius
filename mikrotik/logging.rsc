@@ -11,8 +11,9 @@
 :local syslogPort 514
 # Source IP for syslog packets; must be the IP added with logs-allow.sh ("" = routing decides)
 :local srcAddress ""
-# true = log NAT translations (needed when customers share public IPs); false = PPP/system logs only
-:local natLog true
+# false = PPP/system logs only. NAT connections are recorded better by traffic-flow.rsc (end time, less router CPU);
+# true = log NAT translations here as well, one line per new connection
+:local natLog false
 :local act "isparchive"
 
 :if ([:len $syslogIp] = 0) do={
