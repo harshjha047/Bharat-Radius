@@ -28,7 +28,7 @@ import {
   type Wallet,
   planFitsOwner,
 } from '@/lib/queries';
-import { fmtDate, fmtDateTime, fmtRupees } from '@/lib/utils';
+import { fmtDate, fmtDateTime, fmtRupees, newPlanToday, plural } from '@/lib/utils';
 
 /** A fresh Idempotency-Key per dialog opening: a double click or retry of the same dialog moves money once. */
 export function useIdemKey() {
@@ -504,6 +504,11 @@ export function RechargeDialog({
               ]}
             />
           ) : null}
+          {q?.unusedDaysEnding ? (
+            <p className="text-sm text-warning-text" role="status">
+              {newPlanToday(q.unusedDaysEnding, q.currentPlanName)}
+            </p>
+          ) : null}
           {q?.canOverride ? (
             <div className="grid grid-cols-2 gap-3">
               <Field
@@ -580,6 +585,9 @@ export function RechargeDialog({
               loading={m.isPending}
               disabled={
                 !planId ||
+                // Not before the dates and the unused days of the chosen plan are on screen.
+                quote.isPending ||
+                quote.isPlaceholderData ||
                 !!short ||
                 (staff && !can(payment === 'cash' ? 'billing.cash' : 'wallets.adjust')) ||
                 priceBad ||
@@ -616,9 +624,21 @@ export function PaymentLinkDialog({
   onOpenChange: (o: boolean) => void;
 }) {
   const { plans } = usePlans();
+  const can = useCan();
   const staff = useMe().data?.user.type !== 'reseller';
   const [gateway, setGateway] = useState<'razorpay' | 'cashfree'>('razorpay');
   const [planId, setPlanId] = useState(subscriber.planId ?? '');
+  const quote = useQuery({
+    queryKey: ['recharge-quote', subscriber.id, planId, 1],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/recharges/quote', {
+          params: { query: { subscriberId: subscriber.id, planId, quantity: 1 } },
+        }),
+      ),
+    enabled: open && !invoice && !!planId && can('recharges.create'),
+    staleTime: 10_000,
+  });
   const m = useMutation({
     meta: { silent: true },
     mutationFn: () =>
@@ -694,12 +714,19 @@ export function PaymentLinkDialog({
                 </Select>
               </Field>
             )}
+            {quote.data?.unusedDaysEnding ? (
+              <p className="text-sm text-warning-text" role="status">
+                The new plan starts the day the customer pays. The unused days
+                {quote.data.currentPlanName ? ` of ${quote.data.currentPlanName}` : ''} will end (
+                {plural(quote.data.unusedDaysEnding, 'day')} today).
+              </p>
+            ) : null}
             {m.error ? <p className="text-sm text-destructive">{errorText(m.error)}</p> : null}
             <div className={dialogActions}>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" loading={m.isPending} disabled={!invoice && !planId}>
+              <Button type="submit" loading={m.isPending} disabled={!invoice && (!planId || quote.isLoading)}>
                 Create link
               </Button>
             </div>

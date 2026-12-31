@@ -18,7 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog, ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, unwrap } from '@/lib/api';
-import { cn, daysUntil, fmtBytes, fmtDate, fmtKbps, fmtRupees } from '@/lib/utils';
+import { cn, daysUntil, fmtBytes, fmtDate, fmtKbps, fmtRupees, newPlanToday } from '@/lib/utils';
 
 const speed = (p: PortalPlan) => `${fmtKbps(p.downloadKbps)} / ${fmtKbps(p.uploadKbps)}`;
 
@@ -301,7 +301,9 @@ function Plans({ me }: { me: PortalMe }) {
         description={
           pick
             ? `You pay ${fmtRupees(pick.pricePaise)}. As soon as the payment completes your connection moves to ` +
-              `${speed(pick)} and ${pick.validityDays} days are added to your validity.`
+              (me.unusedDaysEnding
+                ? `${speed(pick)} for ${pick.validityDays} days. ${newPlanToday(me.unusedDaysEnding, me.plan?.name)}`
+                : `${speed(pick)} and ${pick.validityDays} days are added to your validity.`)
             : ''
         }
         confirmLabel="Pay and switch"

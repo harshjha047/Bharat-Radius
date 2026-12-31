@@ -28,6 +28,9 @@ export function daysUntil(iso: string | null | undefined): number | null {
   return iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000) : null;
 }
 export const plural = (n: number, word: string) => `${fmtNum(n)} ${word}${n === 1 ? '' : 's'}`;
+/** Said before a recharge with another plan that ends the days left on the current one. */
+export const newPlanToday = (unusedDays: number, plan: string | null | undefined) =>
+  `The new plan starts today. ${plural(unusedDays, 'unused day')}${plan ? ` of ${plan}` : ''} will end.`;
 
 /**
  * Time left on a validity, for lists: hours on the last day, else whole days (expiry is end of an IST day, so
