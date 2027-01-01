@@ -651,6 +651,59 @@ describe('a recharge with another plan while days are left', () => {
     expect(now.expiresAt!.toISOString()).toBe(third.newExpiresAt);
   });
 
+  describe('refunds in another order than the recharges', () => {
+    const undo = (r: Record<string, any>) =>
+      ok(admin.req('POST', `/api/v1/recharges/${r.id}/refund`, { reason: 'wrong plan' }));
+    const at = async (s: string) => {
+      const d = await sub(s);
+      return [d.planId?.toHexString(), d.expiresAt!.toISOString()];
+    };
+    const by = buy(() => as.a3);
+
+    it('the older one first, then the newer: neither its days nor its plan come back', async () => {
+      const s = await cheapMonths();
+      const before = (await wallet('a3')).balancePaise;
+      const first = await ok(by({ subscriberId: s, planId: id.plan2 }));
+      const second = await ok(by({ subscriberId: s, planId: day }));
+      await undo(first);
+      expect(await at(s)).toEqual([day, tonight()]);
+      await undo(second);
+      expect(await at(s)).toEqual([id.plan, daysOn(tonight(), 89)]);
+      expect((await wallet('a3')).balancePaise).toBe(before);
+    });
+
+    it('the same for days that were added (customers of the ISP)', async () => {
+      const s = await cheapMonths(null);
+      const first = await ok(staff({ subscriberId: s }));
+      const second = await ok(staff({ subscriberId: s, planId: day }));
+      await undo(first);
+      await undo(second);
+      expect(await at(s)).toEqual([id.plan, daysOn(tonight(), 89)]);
+    });
+
+    it('the middle one of three first, then the newest: the first stays as it was', async () => {
+      const s = await cheapMonths();
+      const first = await ok(by({ subscriberId: s }));
+      const second = await ok(by({ subscriberId: s, planId: id.plan2 }));
+      const third = await ok(by({ subscriberId: s, planId: day }));
+      await undo(second);
+      await undo(third);
+      expect(await at(s)).toEqual([id.plan, daysOn(tonight(), 119)]);
+      await undo(first);
+      expect(await at(s)).toEqual([id.plan, daysOn(tonight(), 89)]);
+    });
+
+    it('one that was already rolled back in between does not hide the older one', async () => {
+      const s = await cheapMonths();
+      const first = await ok(by({ subscriberId: s }));
+      await undo(await ok(by({ subscriberId: s, planId: id.plan2 })));
+      const last = await ok(by({ subscriberId: s, planId: day }));
+      await undo(first);
+      await undo(last);
+      expect(await at(s)).toEqual([id.plan, daysOn(tonight(), 89)]);
+    });
+  });
+
   describe('paid online', () => {
     const portal = async (username: string) => {
       const c = new Client(h);

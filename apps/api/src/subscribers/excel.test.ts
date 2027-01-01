@@ -13,7 +13,7 @@ const plans = [
     _id: P,
     name: 'Home 50',
     status: 'active',
-    billingTypes: ['prepaid'],
+    billingTypes: ['prepaid', 'postpaid'],
     downloadKbps: 50_000,
     uploadKbps: 20_000,
   },
@@ -87,8 +87,8 @@ describe('Excel import validation', () => {
       row({ ...base, username: 'x', phone: 123 }),
       row({ ...base, username: 'good1' }),
       row({ ...base, username: 'taken' }),
-      row({ ...base, username: 'oldplan', plan: 'Old' }),
-      row({ ...base, username: 'noplan', plan: 'Nope' }),
+      row({ ...base, username: 'oldplan', plan: 'Old', expires_on: '2099-01-31' }),
+      row({ ...base, username: 'noplan', plan: 'Nope', expires_on: '2099-01-31' }),
       row({ ...base, username: 'ipdup', static_ip: '100.64.0.9' }),
       row({ ...base, username: 'baddate', expires_on: '31/02/2026' }),
       row({ ...base, username: 'dayfirst', expires_on: '12.10.2026' }),
@@ -225,11 +225,89 @@ describe('Excel import validation', () => {
     ]);
   });
 
+  it('"Expired" is an active customer whose end date has passed; anything else is an error', async () => {
+    const yesterday = new Date(Date.now() + 5.5 * 3_600_000 - 86_400_000).toISOString().slice(0, 10);
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const r = await excel.validate(
+      ctx,
+      await writeXlsxFile([
+        head(),
+        row({ ...base, username: 'userx1', status: 'Expired', plan: 'Home 50', expires_on: yesterday }),
+        row({ ...base, username: 'userx2', status: ' EXPIRED ', plan: 'Home 50', expires_on: today }),
+        row({ ...base, username: 'userx3', status: 'expired', expires_on: '28-02-2099' }),
+        row({ ...base, username: 'userx4', status: 'expired' }),
+        row({ ...base, username: 'userx5', status: 'expired', expires_on: '31/02/2026' }),
+      ]).toBuffer(),
+    );
+    expect(r.valid.map((v) => [v.row, v.migrated.status, !!v.input.planId])).toEqual([[2, 'active', true]]);
+    const past = 'Expired needs an end date in the past (expires_on)';
+    expect(r.issues.map((i) => [i.row, i.column, i.message])).toEqual([
+      [3, 'status', past],
+      [4, 'status', past],
+      [5, 'status', past],
+      [6, 'expires_on', 'Use DD-MM-YYYY (or YYYY-MM-DD)'],
+    ]);
+  });
+
+  it('"No Package" is a new customer without a plan; with a plan it is an error', async () => {
+    const r = await excel.validate(
+      ctx,
+      await writeXlsxFile([
+        head(),
+        row({ ...base, username: 'usernp1', status: 'No Package' }),
+        row({
+          ...base,
+          username: 'usernp2',
+          status: 'no  package',
+          plan: 'Home 50',
+          expires_on: '2099-01-31',
+        }),
+        row({ ...base, username: 'usernp3', status: 'no package', plan: 'Nope', expires_on: '2099-01-31' }),
+      ]).toBuffer(),
+    );
+    expect(r.valid.map((v) => [v.row, v.migrated.status])).toEqual([[2, 'new']]);
+    expect(r.issues.filter((i) => i.column === 'status').map((i) => [i.row, i.message])).toEqual([
+      [3, 'No Package needs an empty plan'],
+      [4, 'No Package needs an empty plan'],
+    ]);
+  });
+
+  it('a prepaid row with a plan needs an end date; postpaid and no plan do not', async () => {
+    const r = await excel.validate(
+      ctx,
+      await writeXlsxFile([
+        head(),
+        row({ ...base, username: 'usere1', plan: 'Home 50' }),
+        row({ ...base, username: 'usere2', plan: 'Home 50', billing_type: 'Prepaid', status: 'suspended' }),
+        row({ ...base, username: 'usere3', plan: 'Home 50', billing_type: 'postpaid' }),
+        row({ ...base, username: 'usere4' }),
+        row({ ...base, username: 'usere5', plan: 'Home 50', expires_on: '31/02/2026' }),
+      ]).toBuffer(),
+    );
+    const why = 'Enter the end date. Without it the plan never ends.';
+    expect(r.issues.map((i) => [i.row, i.column, i.message])).toEqual([
+      [2, 'expires_on', why],
+      [3, 'expires_on', why],
+      [6, 'expires_on', 'Use DD-MM-YYYY (or YYYY-MM-DD)'],
+    ]);
+    expect(r.valid.map((v) => v.row)).toEqual([4, 5]);
+  });
+
+  it('the template explains it, and its own example row is accepted', async () => {
+    const file = await excel.template(ctx);
+    const help = new Map((await readXlsxFile(file))[2]!.data.map((r) => [r[0], String(r[2])]));
+    expect(help.get('status')).toMatch(/Expired.*No Package/);
+    expect(help.get('expires_on')).toMatch(/needed for a prepaid customer with a plan/);
+    const r = await excel.validate(ctx, file);
+    expect(r.issues).toEqual([]);
+    expect(r.valid).toHaveLength(1);
+  });
+
   it('accepts new (no plan, no expiry) and inactive rows with their stored status', async () => {
     const data: SheetData = [
       head(),
       row({ ...base, username: 'usern1', status: 'New - activation pending' }),
-      row({ ...base, username: 'usern2', status: 'new', plan: 'Home 50' }),
+      row({ ...base, username: 'usern2', status: 'new', plan: 'Home 50', expires_on: '2099-01-31' }),
       row({ ...base, username: 'useri1', status: 'INACTIVE', plan: 'Home 50', expires_on: '2026-12-31' }),
       row({ ...base, username: 'bad', status: 'pending' }),
     ];
