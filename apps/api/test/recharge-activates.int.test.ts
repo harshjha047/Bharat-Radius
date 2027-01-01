@@ -332,6 +332,18 @@ describe('a refund', () => {
     expect((await sub(s)).status).toBe('terminated');
   });
 
+  it('refunding both, the older one first, puts the suspension back too', async () => {
+    const s = await customer('suspended', 5);
+    const old = (await sub(s)).expiresAt;
+    const first = await recharged(l2, s);
+    const second = await recharged(l2, s);
+    await refund(first);
+    expect(await stateOf(s)).toEqual(ACTIVE);
+    await refund(second);
+    expect(await stateOf(s)).toEqual(SUSPENDED);
+    expect((await sub(s)).expiresAt).toEqual(old);
+  });
+
   it('leaves the status alone when this recharge no longer sets the expiry', async () => {
     const s = await customer('suspended');
     const first = await recharged(l2, s);

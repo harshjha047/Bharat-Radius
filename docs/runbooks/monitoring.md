@@ -21,6 +21,10 @@ sudo bash deploy/ubuntu/app/app-up.sh                         # adds the /grafan
 sudo TELEGRAM_CHAT_ID=<id> bash deploy/ubuntu/monitoring/mon-up.sh --test-alert
 ```
 
+Run `mon-up.sh` again after every `git pull` that changes the alerts. It restarts Prometheus and exits with an error when
+the number of loaded alerts is not the number in `prometheus/alerts.yml`. When Docker Hub cannot be reached it goes on with
+a warning if every image is already on the server, else it stops before changing any container.
+
 Telegram token: `/etc/isp-app/telegram_token` (root, 0400), created once as in the Step 1 checklist. Grafana password:
 `sudo cat /etc/isp-app/mon/grafana_admin_pw`.
 

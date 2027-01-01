@@ -82,7 +82,7 @@ describe('Excel import / export', () => {
 
   it('dry run reports problems per row and writes nothing', async () => {
     const file = await xlsx([
-      row({ ...base, username: 'new1', plan: 'Home 50' }),
+      row({ ...base, username: 'new1', plan: 'Home 50', expires_on: '2099-01-31' }),
       row({ ...base, username: 'existing' }),
     ]);
     const r = await upload(admin, file, '?dryRun=true');
@@ -94,7 +94,13 @@ describe('Excel import / export', () => {
 
   it('a file with any problem is rejected whole (skipInvalid is ignored); a clean file is queued with encrypted passwords', async () => {
     const good = [
-      row({ ...base, username: 'new1', plan: 'Home 50', pppoe_password: 'plain-secret-1' }),
+      row({
+        ...base,
+        username: 'new1',
+        plan: 'Home 50',
+        expires_on: '2099-01-31',
+        pppoe_password: 'plain-secret-1',
+      }),
       row({ ...base, username: 'new2' }),
     ];
     const file = await xlsx([...good, row({ ...base, username: 'existing' })]);
@@ -161,7 +167,8 @@ describe('Excel import / export', () => {
       {
         row: 2,
         column: 'status',
-        message: 'Use active, inactive, new, "new - activation pending", suspended, disabled or terminated',
+        message:
+          'Use active, inactive, new, "new - activation pending", suspended, disabled, terminated, expired or "no package"',
       },
       { row: 3, column: 'created_on', message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' },
       { row: 4, column: 'created_on', message: 'Cannot be in the future' },
@@ -338,7 +345,10 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
 
     const t = await r1.req('GET', '/api/v1/subscribers/import/template');
     expect(t.status).toBe(200);
-    const r = await upload(r1, await xlsx([row({ ...base, username: 'r1.a', plan: 'Home 50' })]));
+    const r = await upload(
+      r1,
+      await xlsx([row({ ...base, username: 'r1.a', plan: 'Home 50', expires_on: '2099-01-31' })]),
+    );
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.status).toBe('queued');
     const batch = await h.db
@@ -368,7 +378,13 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
       .updateOne({ _id: new ObjectId(paused) }, { $set: { status: 'suspended' } });
     const [c1, c2, cOther, cPaused] = await Promise.all([l1, l2, other, paused].map(code));
     const file = await xlsx([
-      row({ ...base, username: 'r1.sub', plan: 'Home 50', reseller_code: c2!.toLowerCase() }),
+      row({
+        ...base,
+        username: 'r1.sub',
+        plan: 'Home 50',
+        expires_on: '2099-01-31',
+        reseller_code: c2!.toLowerCase(),
+      }),
       row({ ...base, username: 'r1.self', reseller_code: c1! }),
       row({ ...base, username: 'r1.empty' }),
       row({ ...base, username: 'r1.other', reseller_code: cOther! }),
@@ -388,7 +404,13 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
     const r = await upload(
       r1,
       await xlsx([
-        row({ ...base, username: 'r1.sub', plan: 'Home 50', reseller_code: c2!.toLowerCase() }),
+        row({
+          ...base,
+          username: 'r1.sub',
+          plan: 'Home 50',
+          expires_on: '2099-01-31',
+          reseller_code: c2!.toLowerCase(),
+        }),
         row({ ...base, username: 'r1.self', reseller_code: c1! }),
         row({ ...base, username: 'r1.empty' }),
       ]),
@@ -422,8 +444,14 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
       const dry = await upload(
         r1,
         await xlsx([
-          row({ ...base, username: 'r1.unassigned', plan: 'Home 50' }),
-          row({ ...base, username: 'r1.sub.unassigned', plan: 'Home 50', reseller_code: c2 }),
+          row({ ...base, username: 'r1.unassigned', plan: 'Home 50', expires_on: '2099-01-31' }),
+          row({
+            ...base,
+            username: 'r1.sub.unassigned',
+            plan: 'Home 50',
+            expires_on: '2099-01-31',
+            reseller_code: c2,
+          }),
         ]),
         '?dryRun=true',
       );
@@ -433,7 +461,7 @@ describe('reseller bulk import (switched on by the ISP, top level only)', () => 
       ]);
       const isp = await upload(
         admin,
-        await xlsx([row({ ...base, username: 'isp.home', plan: 'Home 50' })]),
+        await xlsx([row({ ...base, username: 'isp.home', plan: 'Home 50', expires_on: '2099-01-31' })]),
         '?dryRun=true',
       );
       expect(isp.body.errors).toEqual([]);

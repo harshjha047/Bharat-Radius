@@ -414,9 +414,36 @@ export function branchRefundProblem(
 }
 
 /**
+ * The recharge whose old state a refund of `rc` puts back: `rc` itself, or the oldest of the refunded ones right below
+ * it. An older recharge refunded while a newer one is in force rolls nothing back, so its days and plan are still in
+ * the newer one's old state. `status` is the newest status any of them lifted.
+ */
+async function rollbackTo(db: Db, session: ClientSession, rc: RechargeDoc) {
+  let to = rc;
+  let status = rc.oldStatus ? rc : null;
+  for (;;) {
+    const below = await recharges(db).findOne(
+      {
+        tenantId: rc.tenantId,
+        subscriberId: rc.subscriberId,
+        createdAt: { $lt: to.createdAt },
+        // Refunded before `to` was made: rolled back then, and no part of its old state.
+        $or: [{ status: 'SUCCESS' }, { 'reversal.at': { $gt: to.createdAt } }],
+      },
+      { session, sort: { createdAt: -1 } },
+    );
+    // Still in force, or the date was changed in between (by hand, a cancelled plan): that state stays.
+    if (below?.status !== 'REVERSED' || below.newExpiresAt.getTime() !== to.oldExpiresAt?.getTime())
+      return { to, status };
+    to = below;
+    if (!status && below.oldStatus) status = below;
+  }
+}
+
+/**
  * Refund / reversal (accounts team §17): a new REFUND credit to the wallet that paid, recharge marked REVERSED,
  * credit note against its invoice; expiry, plan and the status it lifted rolled back while this recharge is still
- * the latest. Nothing is edited or deleted.
+ * the latest, past any older ones refunded before it. Nothing is edited or deleted.
  */
 export async function reverseRecharge(
   db: Db,
@@ -475,15 +502,17 @@ export async function reverseRecharge(
       : null;
 
   if (sub && !replaced && sub.expiresAt?.getTime() === rc.newExpiresAt.getTime()) {
-    const set: Record<string, unknown> = { expiresAt: rc.oldExpiresAt ?? new Date() };
+    const { to, status } = await rollbackTo(db, session, rc);
+    const set: Record<string, unknown> = { expiresAt: to.oldExpiresAt ?? new Date() };
     const unset: Record<string, ''> = {};
-    if (rc.oldPlanId) set.planId = rc.oldPlanId;
-    // Had days but no plan: they must not come back on the refunded plan.
-    else if (rc.periodStart && rc.oldExpiresAt && rc.periodStart < rc.oldExpiresAt) unset.planId = '';
+    if (to.oldPlanId) set.planId = to.oldPlanId;
+    // Had days but no plan, or an older recharge gave the plan: neither comes back on a refunded plan.
+    else if (to !== rc || (to.periodStart && to.oldExpiresAt && to.periodStart < to.oldExpiresAt))
+      unset.planId = '';
     // Suspended again or terminated since: that newer decision stays.
-    if (rc.oldStatus && sub.status === 'active') {
-      set.status = rc.oldStatus;
-      if (rc.oldSuspendReason) set.suspendReason = rc.oldSuspendReason;
+    if (status && sub.status === 'active') {
+      set.status = status.oldStatus;
+      if (status.oldSuspendReason) set.suspendReason = status.oldSuspendReason;
     }
     await updateSubscriber(db, session, sub, set, unset, input.actor);
   }

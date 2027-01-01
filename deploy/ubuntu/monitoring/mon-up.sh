@@ -47,7 +47,12 @@ sed -e "s/host: acs-prod/host: $(hostname -s)/" -e "s/154\.49\.142\.251/$PROBE_I
 cat "$MON/prometheus.yml.new" >"$MON/prometheus.yml"; rm -f "$MON/prometheus.yml.new"
 
 log "validating configs"
-"${COMPOSE[@]}" pull -q
+if ! "${COMPOSE[@]}" pull -q; then
+  for i in $("${COMPOSE[@]}" config --images); do
+    docker image inspect "$i" >/dev/null 2>&1 || die "image $i could not be downloaded and is not on this server"
+  done
+  log "WARNING: images could not be downloaded (Docker Hub not reachable?); going on with the ones on this server"
+fi
 docker run --rm --entrypoint promtool -v "$MON/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
   -v "$DIR/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro" prom/prometheus:v2.55.1 \
   check config /etc/prometheus/prometheus.yml >/dev/null
@@ -56,9 +61,16 @@ docker run --rm --entrypoint amtool -v "$MON:/etc/alertmanager:ro" prom/alertman
 
 log "starting"
 "${COMPOSE[@]}" up -d --wait --remove-orphans
-# Single-file bind mounts keep the old inode when a secret file is replaced: restart to pick up a new token.
-docker restart isp-alertmanager >/dev/null
-docker exec isp-prometheus wget -qO- --post-data= http://127.0.0.1:9090/-/reload >/dev/null 2>&1 || true
+# Single-file bind mounts keep the old inode when a file is replaced (git pull, a new token): restart to read the new one.
+docker restart isp-alertmanager isp-prometheus >/dev/null
+want="$(grep -cE '^ *- alert:' "$DIR/prometheus/alerts.yml")"
+for _ in {1..30}; do
+  have="$(docker exec isp-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/rules?type=alert' 2>/dev/null | grep -o '"type":"alerting"' | wc -l || true)"
+  [[ $have != "$want" ]] || break
+  sleep 2
+done
+[[ $have == "$want" ]] || die "Prometheus loaded $have alerts, alerts.yml has $want: see docker logs isp-prometheus"
+log "Prometheus loaded all $want alerts"
 
 sleep 20
 targets="$(docker exec isp-prometheus wget -qO- 'http://127.0.0.1:9090/api/v1/targets?state=active')"

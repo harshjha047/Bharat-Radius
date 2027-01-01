@@ -108,13 +108,13 @@ export const COLUMNS: readonly Column[] = [
   {
     key: 'expires_on',
     example: '',
-    help: 'DD-MM-YYYY (day first) or YYYY-MM-DD; service ends at 23:59:59 IST that day',
+    help: 'DD-MM-YYYY (day first) or YYYY-MM-DD; service ends at 23:59:59 IST that day; needed for a prepaid customer with a plan',
     path: 'expiresAt',
   },
   {
     key: 'status',
     example: 'active',
-    help: 'active (default), inactive (can log in), new or "new - activation pending" (blocked until a plan is assigned), suspended, disabled or terminated (no login, no recharge until activated)',
+    help: 'active (default), inactive (can log in), new or "new - activation pending" (blocked until a plan is assigned), suspended, disabled or terminated (no login, no recharge until activated). Also Expired (saved as active; expires_on must be in the past) and No Package (saved as new; plan must be empty)',
     path: 'status',
   },
   {
@@ -202,10 +202,15 @@ type ValidRow = {
   pending?: true;
 };
 const STATUSES = new Set<string>(LIVE_SUBSCRIBER_STATUSES);
-/** Status cell → stored status (case-insensitive); "new - activation pending" is `new`. Unknown → null. */
+const statusText = (cell: string) => cell.toLowerCase().replace(/\s+/g, ' ').trim() || 'active';
+/**
+ * Status cell → stored status (case-insensitive); "new - activation pending" and "no package" are `new`, "expired" is
+ * `active` (validate() checks the date and the plan that go with them). Unknown → null.
+ */
 export function importStatus(cell: string): Migrated['status'] | null {
-  const v = cell.toLowerCase().replace(/\s+/g, ' ').trim() || 'active';
-  if (/^new ?- ?activation pending$/.test(v)) return 'new';
+  const v = statusText(cell);
+  if (/^new ?- ?activation pending$/.test(v) || v === 'no package') return 'new';
+  if (v === 'expired') return 'active';
   return STATUSES.has(v) ? (v as Migrated['status']) : null;
 }
 /** YYYY-MM-DD → that day, 00:00 IST. */
@@ -371,7 +376,11 @@ export class SubscriberExcel {
       value: c.required ? `${c.key}*` : c.key,
       fontWeight: 'bold' as const,
     }));
-    const example = COLUMNS.map((c) => (c.key === 'plan' ? (plans[0]?.name ?? '') : c.example) || null);
+    const filled: Record<string, string | undefined> = {
+      plan: plans[0]?.name,
+      expires_on: istDay(new Date(Date.now() + 30 * 86_400_000)),
+    };
+    const example = COLUMNS.map((c) => (filled[c.key] ?? c.example) || null);
     const sheets = [
       {
         sheet: 'Subscribers',
@@ -542,14 +551,30 @@ export class SubscriberExcel {
       if (expiresRaw && !expires) {
         rowIssues.push({ row, column: 'expires_on', message: 'Use DD-MM-YYYY (or YYYY-MM-DD)' });
       }
+      if (billingType === 'prepaid' && planName && !expiresRaw)
+        rowIssues.push({
+          row,
+          column: 'expires_on',
+          message: 'Enter the end date. Without it the plan never ends.',
+        });
       const status = importStatus(get('status')) ?? 'active';
       if (!importStatus(get('status')))
         rowIssues.push({
           row,
           column: 'status',
-          message: 'Use active, inactive, new, "new - activation pending", suspended, disabled or terminated',
+          message:
+            'Use active, inactive, new, "new - activation pending", suspended, disabled, terminated, expired or "no package"',
         });
       const today = istDay(new Date());
+      const said = statusText(get('status'));
+      if (said === 'expired' && (expires ? expires >= today : !expiresRaw))
+        rowIssues.push({
+          row,
+          column: 'status',
+          message: 'Expired needs an end date in the past (expires_on)',
+        });
+      if (said === 'no package' && planName)
+        rowIssues.push({ row, column: 'status', message: 'No Package needs an empty plan' });
       const dayOf = (key: 'created_on' | 'activated_on') => {
         const v = get(key);
         if (!v) return undefined;

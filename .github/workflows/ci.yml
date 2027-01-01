@@ -123,11 +123,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: shellcheck -S warning radius/scripts/*.sh radius/tests/*.sh deploy/ubuntu/*.sh deploy/ubuntu/lab/*.sh deploy/ubuntu/backup/*.sh deploy/ubuntu/logs/*.sh deploy/ubuntu/disk/*.sh deploy/ubuntu/standby/*.sh
+      - run: shellcheck -S warning radius/scripts/*.sh radius/tests/*.sh deploy/ubuntu/*.sh deploy/ubuntu/lab/*.sh deploy/ubuntu/backup/*.sh deploy/ubuntu/logs/*.sh deploy/ubuntu/disk/*.sh deploy/ubuntu/standby/*.sh deploy/ubuntu/monitoring/*.sh
       - name: Disk guard levels
         run: bash deploy/ubuntu/disk/test-guard.sh
       - name: Standby scripts (tunnel subnet, radius-ufw, retire-stale) against stand-ins
         run: sudo bash deploy/ubuntu/standby/test-standby.sh
+      - name: Monitoring update (alerts loaded, Docker Hub down) against stand-ins
+        run: sudo bash deploy/ubuntu/monitoring/test-mon-up.sh
       - name: Caddy configs parse (edge, panel site, walled garden)
         run: |
           d=deploy/ubuntu

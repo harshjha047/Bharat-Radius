@@ -375,7 +375,7 @@ describe('moving onto a Public fixed plan', () => {
     const row = { name: 'Import User', address_line1: 'x', city: 'Noida', state: 'UP', pincode: '201301' };
     const file = await writeXlsxFile([
       COLUMNS.map((c) => c.key),
-      r({ ...row, phone: '9000000301', username: 'fx-imp-1', plan: 'Fixed' }),
+      r({ ...row, phone: '9000000301', username: 'fx-imp-1', plan: 'Fixed', expires_on: '2099-01-31' }),
     ] as SheetData).toBuffer();
     const res = await admin.req('POST', '/api/v1/subscribers/import?dryRun=true', file, {
       'content-type': XLSX_MIME,
