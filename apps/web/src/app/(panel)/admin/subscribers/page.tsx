@@ -13,7 +13,7 @@ import { Select } from '@/components/ui/input';
 import { ErrorState, PageHeader } from '@/components/ui/misc';
 import { useDebounced } from '@/hooks/use-debounced';
 import { api, unwrap } from '@/lib/api';
-import { useCan } from '@/lib/auth';
+import { useCan, useMe } from '@/lib/auth';
 import { CONNECTION_LABEL, CONNECTION_TYPES, isConnectionType, type ConnectionType } from '@/lib/connection';
 import { usePlans, type Subscriber } from '@/lib/queries';
 import { cn, daysUntil, expiringIn, fmtDate } from '@/lib/utils';
@@ -71,6 +71,7 @@ function SubscribersList() {
   const router = useRouter();
   const params = useSearchParams();
   const can = useCan();
+  const ownReseller = useMe().data?.user.resellerId;
   const { plans, byId } = usePlans();
   const [q, setQ] = useState(params.get('q') ?? '');
   const [status, setStatus] = useState<Status | ''>((params.get('status') as Status | null) ?? '');
@@ -149,13 +150,20 @@ function SubscribersList() {
       <PageHeader
         title="Subscribers"
         actions={
-          can('subscribers.write') ? (
-            <Button asChild>
-              <Link href="/admin/subscribers/new">
-                <Plus /> New subscriber
-              </Link>
-            </Button>
-          ) : null
+          <>
+            {ownReseller ? (
+              <Button asChild variant="outline">
+                <Link href={`/admin/resellers/${ownReseller}?tab=move`}>Check list</Link>
+              </Button>
+            ) : null}
+            {can('subscribers.write') ? (
+              <Button asChild>
+                <Link href="/admin/subscribers/new">
+                  <Plus /> New subscriber
+                </Link>
+              </Button>
+            ) : null}
+          </>
         }
       />
       <div

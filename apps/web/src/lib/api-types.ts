@@ -7915,13 +7915,14 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info) */
+    /** Import subscribers from Excel (dryRun=true checks only; pendingPasswords=true ignores the passwords of the file and learns them; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info) */
     post: {
       parameters: {
         query?: {
           dryRun?: 'true' | 'false';
           skipInvalid?: 'true' | 'false';
           pendingPasswords?: 'true' | 'false';
+          passwordsTested?: 'true' | 'false';
         };
         header?: never;
         path?: never;
@@ -7956,6 +7957,16 @@ export interface paths {
                 row: number;
                 message: string;
               }[];
+              learningClosed: {
+                id: string;
+                code: string;
+                name: string;
+              }[];
+              weakPasswords: {
+                rows: number;
+                shared: number;
+                username: number;
+              } | null;
               createdAt: string | null;
               finishedAt: string | null;
             };
@@ -8029,6 +8040,16 @@ export interface paths {
                 row: number;
                 message: string;
               }[];
+              learningClosed: {
+                id: string;
+                code: string;
+                name: string;
+              }[];
+              weakPasswords: {
+                rows: number;
+                shared: number;
+                username: number;
+              } | null;
               createdAt: string | null;
               finishedAt: string | null;
             }[];
@@ -8106,6 +8127,16 @@ export interface paths {
                 row: number;
                 message: string;
               }[];
+              learningClosed: {
+                id: string;
+                code: string;
+                name: string;
+              }[];
+              weakPasswords: {
+                rows: number;
+                shared: number;
+                username: number;
+              } | null;
               createdAt: string | null;
               finishedAt: string | null;
             };
@@ -18169,6 +18200,192 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/resellers/{id}/ready-to-move': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ready to move: customers that can log in here, those still waiting (with the reason), and usernames the reseller’s routers asked for that do not exist here */
+    get: {
+      parameters: {
+        query?: {
+          list?: 'ready' | 'waiting' | 'unknown';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              counts: {
+                ready: number;
+                waiting: number;
+                unknown: number;
+              };
+              items: {
+                id: string | null;
+                username: string;
+                name: string | null;
+                note: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/resellers/{id}/ready-to-move/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One “ready to move” list as Excel */
+    get: {
+      parameters: {
+        query?: {
+          list?: 'ready' | 'waiting' | 'unknown';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/resellers/{id}/check-list': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Check list after an import: phones used by more than 5 customers, and addresses that are empty or only the town */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              count: number;
+              items: {
+                id: string;
+                username: string;
+                name: string;
+                phone: string;
+                address: string;
+                problems: string[];
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/resellers/{id}/password-learning': {
     parameters: {
       query?: never;
@@ -18402,6 +18619,102 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/resellers/{id}/password-learning/again': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** How many customers of a reseller never logged in here, so their passwords can be learned again */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              count: number;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** Learn passwords again for the customers of a reseller who never logged in here (open window; nobody is disconnected) */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              count: number;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -23840,6 +24153,192 @@ export interface paths {
                 mode: ('confirm' | 'trust_first') | null;
               }[];
               nextCursor: string | null;
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/resellers/{id}/ready-to-move': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ready to move: customers that can log in here, those still waiting (with the reason), and usernames the reseller’s routers asked for that do not exist here (panel GET /resellers/:id/ready-to-move) */
+    get: {
+      parameters: {
+        query?: {
+          list?: 'ready' | 'waiting' | 'unknown';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              counts: {
+                ready: number;
+                waiting: number;
+                unknown: number;
+              };
+              items: {
+                id: string | null;
+                username: string;
+                name: string | null;
+                note: string;
+              }[];
+            };
+          };
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/resellers/{id}/ready-to-move/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One “ready to move” list as Excel (panel GET /resellers/:id/ready-to-move/export) */
+    get: {
+      parameters: {
+        query?: {
+          list?: 'ready' | 'waiting' | 'unknown';
+        };
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Error */
+        default: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error?: {
+                code: string;
+                message: string;
+                details?: Record<string, never>;
+                requestId: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/reseller/resellers/{id}/check-list': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Check list after an import: phones used by more than 5 customers, and addresses that are empty or only the town (panel GET /resellers/:id/check-list) */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              count: number;
+              items: {
+                id: string;
+                username: string;
+                name: string;
+                phone: string;
+                address: string;
+                problems: string[];
+              }[];
             };
           };
         };

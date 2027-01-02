@@ -222,6 +222,9 @@ export class CoaSender {
          AND t.expired_mode = 'reject' AND s.external_id IS NOT NULL AND t.external_id IS NOT NULL
          AND s.conn_type <> 'static'
          AND (s.plan_id IS NULL OR s.expires_at <= now())
+         -- Confirm-mode learning window on this router: the reseller's old RADIUS decides who is online.
+         AND NOT EXISTS (SELECT 1 FROM learn_windows w
+                          WHERE w.reseller_ext = n.reseller_ext AND w.mode = 'confirm' AND w.until > now())
        LIMIT $1`,
       [limit],
     );

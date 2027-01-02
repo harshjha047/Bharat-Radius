@@ -39,6 +39,11 @@ server isp {
 		if (&control:Auth-Type == Reject) {
 			reject
 		}
+		# Confirm-mode learning window on this router: unknown username, expired, no plan or MAC not allowed. No reply,
+		# so the router asks the reseller's old RADIUS (listed after ours).
+		if (&control:Tmp-String-1 == "old-radius") {
+			isp_old_radius_decides
+		}
 		# Password learning (docs/design/password-learning.md): radius_check marks a pending subscriber whose
 		# request came from one of its reseller's own routers during an open window. Only PAP is ever learned.
 		if (&control:Tmp-String-1 == "learn-confirm" || &control:Tmp-String-1 == "learn-trust") {
@@ -80,13 +85,28 @@ server isp {
 
 	authenticate {
 		Auth-Type PAP {
-			pap
+			pap {
+				reject = 1
+			}
+			if (reject) {
+				isp_wrong_password
+			}
 		}
 		Auth-Type CHAP {
-			chap
+			chap {
+				reject = 1
+			}
+			if (reject) {
+				isp_wrong_password
+			}
 		}
 		Auth-Type MS-CHAP {
-			mschap
+			mschap {
+				reject = 1
+			}
+			if (reject) {
+				isp_wrong_password
+			}
 		}
 	}
 

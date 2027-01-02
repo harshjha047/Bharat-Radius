@@ -511,7 +511,7 @@ export class IntegrationJobs {
       `SELECT tenant_id, lower(username) AS username, count(*)::int AS n, max(authdate) AS last,
               array_agg(DISTINCT reason) AS reasons
          FROM radpostauth
-        WHERE tenant_id = ANY($1::int[]) AND reply <> 'Access-Accept'
+        WHERE tenant_id = ANY($1::int[]) AND reply = 'Access-Reject'
           AND authdate > $2::timestamptz - make_interval(secs => $3::int) AND authdate <= $2::timestamptz
         GROUP BY tenant_id, lower(username)
        HAVING count(*) >= $4`,

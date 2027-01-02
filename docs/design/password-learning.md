@@ -1,6 +1,7 @@
 # Password learning at login (design note)
 
-Status: **reviewed; decisions recorded below and built.** Every lab or timing claim is marked NOT RUN.
+Status: **built, and run in the lab** on RouterOS 6.49.20, 7.20.6 and 7.25.3 (results below). Bulk moves (import option, learn
+again, ready to move, check list) are built on top of it.
 
 ## Problem
 
@@ -16,8 +17,11 @@ first time that router dials one of the reseller's own routers, under strict lim
   Fields: `mode` (`confirm` | `trust_first`, per reseller), `until` (**default 14 days, at most 30 days** from when it
   is opened or extended), `openedBy/At`, `endedAt`.
 - **Import** may create subscribers with password state `pending` (no password) only for an owner reseller with
-  an open window, and only for PPPoE / Hotspot rows with an empty `pppoe_password` cell (a new import option
-  `pendingPasswords=true`; static IP rows log in by MAC and never need it).
+  an open window (`pendingPasswords=true`, on by default on the import page). The sheet's passwords are then **ignored**;
+  static IP rows log in by MAC and never need it.
+- **Learn again**: ISP Admins can put customers that were imported with a password back to `pending`, all at once per
+  reseller. Only customers we never sent an Access-Accept for; nobody is disconnected. Routers also send us the accounting
+  of sessions the old RADIUS let in, so a session is no proof of a login here.
 - Password state on the subscriber: `set` (default, absent = set) | `pending` | `learned` (`learned` behaves exactly
   like `set`; it only records where the password came from).
 
@@ -34,6 +38,20 @@ first time that router dials one of the reseller's own routers, under strict lim
    RADIUS accepted that password: **confirmed**, it becomes the password (state `learned`, mode `confirm`).
 5. No such session by 30 s, a different MAC, or more than one distinct candidate password (ambiguous): **discard**.
    The customer stays online through the old RADIUS meanwhile; the next dial produces a new candidate.
+
+#### What else is left to the old RADIUS in confirm mode
+
+On the reseller's **own** routers, while its confirm-mode window is open, we also give **no answer** instead of a refusal for:
+unknown username, wrong password (PAP, CHAP, MS-CHAP), expired, no plan, and MAC not allowed. The old RADIUS then decides, so a
+mistake in the import takes nobody offline. The expiry sweep skips those routers for the same reason.
+
+- Still refused: suspended, disabled and terminated customers, "already logged in", and every other reason.
+- The login log shows the reason followed by "left to the old RADIUS". These logins do not count as refusals in alerts.
+- "Ready to move" on the reseller page lists each of them with the reason. They do not count as ready.
+- When the window ends, or in `trust_first` mode, they are refused as before, and the expiry sweep disconnects expired customers
+  that are online. **Empty the waiting list before the window ends.**
+- The old RADIUS must be **second** on the router. Without it these customers can't log in; the panel warns about it
+  before a confirm-mode window is opened.
 
 ### trust_first (no other RADIUS on the router)
 
@@ -207,9 +225,16 @@ gets the plan's rate limit as usual. `radiusd.conf`: the three `log` settings ab
 
 ### Panel (web)
 
-- Reseller page → Account → "Password learning" card: mode, days (default 14, at most 30), **Open / Extend**,
-  **End the window now** (ISP admins only); counts; pending / learned lists (username, learned at, MAC, mode) with
-  **Reset to pending** (readable by the reseller for its own branch).
+- Reseller page → **Moving in**:
+  - "Password learning" card: mode, days (default 14, at most 30), **Open / Extend**, **End the window now** and **Learn passwords
+    again (N)** (ISP Admins only); counts; pending / learned lists (username, learned at, MAC, mode) with **Reset to pending**
+    (readable by the reseller for its own branch).
+  - "Ready to move" card: ready, still waiting (with the reason), and usernames the reseller's routers asked for in the last
+    30 days that don't exist here. Each list downloads as Excel.
+  - "Check list" card: phone numbers used by more than 5 customers, and addresses that are empty or only the town. The
+    reseller corrects its own list. It never affects a login.
+- Import page: "Learn passwords from the customer's router" (on by default); open the window from there; with the option off, a
+  warning and a tick when more than 5% of the rows share one password or use the username as password.
 - Dashboard tile "Passwords pending" while any customer waits for a password.
 - Not built yet (follow-ups): a banner days before a window ends, and a subscriber badge (the subscriber view
   already carries `passwordState`).
@@ -231,33 +256,63 @@ Alerts (Prometheus rules, for the monitoring runbook):
 - `isp_pw_learn_events_1h{state="limited"} > 50` (rate limit hit hard: possible guessing);
 - the panel shows pending counts and each window's end date; a window ending with pending customers left needs staff.
 
-## RouterOS 6 / 7 fallback timing: NOT RUN
+## Lab results (RouterOS 6.49.20, 7.20.6 and 7.25.3)
 
-Unproven, to measure in the lab:
-- how long a RouterOS 7 and a RouterOS 6 PPPoE server wait on a silent first RADIUS before asking the second (`/radius timeout`, default believed 300 ms; retries);
-- whether a PAP retry from the client repeats the same password;
-- whether `/ppp/active` shows the session (with `caller-id`) within 30 s on both versions.
+Setup: a CHR as the reseller's PPPoE server with our RADIUS first and a second FreeRADIUS as the old system; Linux PPPoE clients
+and a RouterOS client; synthetic customers only. The three versions behave the same.
 
-RouterOS 6 needs a hardware router (the lab CHR is v7 only): **NOT RUN**.
+### How long the router waits before it asks the old RADIUS
 
-## Lab test plan (CHR lab; all NOT RUN)
+The router sends each request 3 times to a silent server, one `/radius` timeout apart, then asks the next server.
 
-Setup: lab CHR (RouterOS 7) as the reseller's PPPoE server with `/radius` entries: ours first, then a second
-FreeRADIUS in the lab standing in for the old billing system (synthetic users only). A second CHR as PPPoE client.
+| `/radius` timeout | Login through the old RADIUS | Login answered by us |
+| ----------------- | ---------------------------- | -------------------- |
+| 300 ms            | 1.0 s                        | 0.1 s                |
+| 1 s               | 3.1 s                        | 0.1 s                |
+| 3 s               | 9.1 s                        | 0.1 s                |
 
-1. confirm, right password: candidate → old RADIUS accepts → session seen → learned. Remove the second RADIUS and
-   redial: our RADIUS alone accepts it.
-2. confirm, wrong password: old RADIUS rejects → no session → discard `expired`.
-3. confirm, client set to CHAP then MS-CHAP: no candidate; old RADIUS serves; nothing learned.
-4. confirm, router API disabled (`/ip service disable api`): discard `router_api` after 30 s; alert after 10 min.
-5. confirm, two clients with the same username and different passwords: `ambiguous`, nothing learned.
-6. trust_first (second RADIUS removed): first PAP dial accepted and learned with the client's MAC; a second client
-   with another password is rejected.
-7. Request from a router of another reseller or the ISP: never learns.
-8. Window end: pending user rejected with "learning window closed"; panel banner beforehand.
-9. Reset to pending: epoch bump, CoA disconnect, learns again.
-10. Logs: grep FreeRADIUS, PostgreSQL and API logs and the audit collection for the test passwords: no match.
-11. Timing: measure the fallback delay and the confirm latency on v7; repeat on a RouterOS 6 hardware router (NOT RUN).
+The wait is the same for every reason (learning, unknown, wrong password, expired, no plan, MAC). The router never marked us
+as down: after 40 unanswered logins at once and 60 more in 30 s, the next login asked us first and we answered in 0.1 s.
+
+### Many customers dialling at once (a router restart during the window)
+
+An unanswered login holds a place on the PPPoE server, and only about 12 got through per wait. Everyone came online, but
+later, and a customer who already moved waits in the same queue. 150 customers at once, none of them known here:
+
+| On the router                | Half online after | All online after |
+| ---------------------------- | ----------------- | ---------------- |
+| only the old RADIUS          | 2 s               | 3–7 s            |
+| ours first, timeout 300 ms   | 16–17 s           | 54–76 s          |
+| ours first, timeout 1 s      | 78 s              | 153–161 s        |
+
+So use **300 ms** during the window when the router reaches us in well under that time, and don't restart a big router in it.
+
+### The plan
+
+| Step | Result |
+| ---- | ------ |
+| Right password (PAP) | Online through the old RADIUS, learned about 9 s later; then works with the old RADIUS off, also with CHAP and MS-CHAPv2 |
+| Wrong password | Refused by the old RADIUS, never learned |
+| CHAP, MS-CHAP, MS-CHAPv2 | Online through the old RADIUS, nothing learned |
+| Router API off | Online, attempt dropped after 30 s; learned at the first dial after the API is back |
+| Same username, two passwords | Nothing learned (`ambiguous`) |
+| Unknown, wrong password here, expired, no plan, MAC not allowed | Online through the old RADIUS, and still online after the expiry sweep |
+| Suspended, disabled, terminated, already logged in | Refused by us; the old RADIUS is not asked |
+| Our RADIUS off | The old one answers |
+| Router of another reseller; window ended; `trust_first` | Refused as before; `trust_first` learns the first PAP login |
+| Reset to pending | Disconnected, back in about 3 s, learned again |
+| A customer online from before the move | Never dropped |
+| FreeRADIUS, PostgreSQL, API, worker and audit logs | No test password |
+
+### Before a move
+
+- **Ours first, the old RADIUS second.** With the old one first we are never asked and nothing is learned.
+- **PAP.** Customer routers that allow every method pick CHAP or MS-CHAP when the PPPoE server offers them: they stay online, but
+  nothing is learned. With the PPPoE server set to PAP only they are learned; who is online stays online, but a customer
+  router fixed to CHAP then cannot connect.
+
+Not run: a hardware router (all three are CHR), and the alert after 10 minutes of `router_api`.
+
 
 ## Tests to write with the build
 

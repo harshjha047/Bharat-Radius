@@ -45,6 +45,7 @@ import {
 import { PlansController, PlansService } from './network/plans.js';
 import { PincodesController } from './pincodes/pincodes.js';
 import { PasswordLearnSweep } from './resellers/password-learn-sweep.js';
+import { MoveController, MoveService } from './resellers/move.js';
 import {
   PasswordLearningController,
   PasswordLearningService,
@@ -131,6 +132,7 @@ class AppModule {
         PincodesController,
         ResellersController,
         PasswordLearningController,
+        MoveController,
         PasswordResetPendingController,
         WalletsController,
         TopupRequestsController,
@@ -194,6 +196,7 @@ class AppModule {
         SubscribersService,
         MacBindService,
         PasswordLearningService,
+        MoveService,
         PasswordLearnSweep,
         SessionsService,
         RadiusLogService,

@@ -222,6 +222,16 @@ describe('integration events', () => {
     expect(t).toEqual(expect.arrayContaining(['nas.down', 'incident.opened', 'nas.up', 'incident.resolved']));
   });
 
+  it('logins left to the old RADIUS (reply 0) are not refusals', async () => {
+    for (let i = 0; i < 5; i++)
+      await admin.query(
+        `INSERT INTO radpostauth (tenant_id, username, reply, reason, nasipaddress)
+         VALUES ($1, $2, '0', 'Wrong password - left to the old RADIUS', $3::inet)`,
+        [pgTenant, username, nasIp],
+      );
+    expect((await jobs.rejects()).bursts).toBe(0);
+  });
+
   it('repeated refused logins raise one auth.reject_burst per window', async () => {
     for (let i = 0; i < 5; i++)
       await admin.query(

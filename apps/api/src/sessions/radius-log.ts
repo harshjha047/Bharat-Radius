@@ -556,7 +556,7 @@ export class RadiusLogService {
             WHERE kind = 'bad_secret' AND src_ip = n.nasname AND minute > now() - interval '24 hours'
          ) e ON true
          LEFT JOIN LATERAL (
-           SELECT count(DISTINCT username) FILTER (WHERE reply <> 'Access-Accept' AND reason ILIKE '%password%') AS wp_users,
+           SELECT count(DISTINCT username) FILTER (WHERE reply = 'Access-Reject' AND reason ILIKE '%password%') AS wp_users,
                   count(*) FILTER (WHERE reply = 'Access-Accept') AS acc
              FROM radpostauth
             WHERE tenant_id = n.tenant_id AND nasipaddress = n.nasname AND authdate > now() - interval '1 hour'

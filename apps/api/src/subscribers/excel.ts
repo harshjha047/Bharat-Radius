@@ -25,7 +25,7 @@ import {
 } from '@isp/db-mongo';
 import { noteChange } from '../audit/audit.js';
 import type { AuthContext } from '../auth/context.js';
-import { AppError, forbidden, notFound } from '../errors.js';
+import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { hexId, idParams, phone } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
@@ -235,10 +235,15 @@ const importQuery = z.object({
     )
     .transform(() => false as const),
   /**
-   * Password learning: an empty pppoe_password leaves the password pending (learned at the first login from the
-   * reseller's routers) instead of generating one. Only for customers of a reseller with an open learning window.
+   * Password learning: the sheet's passwords are ignored and the customers wait for their first login from the
+   * reseller's routers. Only for customers of a reseller with an open learning window (static IP: nothing to learn).
    */
   pendingPasswords: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** "I tested these passwords": needed when the check reports weakPasswords. */
+  passwordsTested: z
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
@@ -259,6 +264,10 @@ const batchView = z.object({
    * the upload response.
    */
   info: z.array(z.object({ row: z.number(), message: z.string() })),
+  /** pendingPasswords: resellers in the file whose learning window is not open. Only in the upload response. */
+  learningClosed: z.array(z.object({ id: z.string(), code: z.string(), name: z.string() })),
+  /** More than 5% of the rows share one password or use the username as password. Only in the upload response. */
+  weakPasswords: z.object({ rows: z.number(), shared: z.number(), username: z.number() }).nullable(),
   createdAt: z.string().nullable(),
   finishedAt: z.string().nullable(),
 });
@@ -271,9 +280,28 @@ const toBatchView = (b: ImportBatchDoc, info: RowInfo[] = []): z.output<typeof b
   errors: b.errors.slice(0, RESPONSE_ERRORS),
   errorsTruncated: b.errors.length > RESPONSE_ERRORS,
   info,
+  learningClosed: [],
+  weakPasswords: null,
   createdAt: b.createdAt.toISOString(),
   finishedAt: b.finishedAt?.toISOString() ?? null,
 });
+
+/** Above this share of the rows, a shared password or password = username means the sheet's passwords are not real. */
+const WEAK_SHARE = 0.05;
+
+/** Rows that share the most used password, or have the username as password. Counts only: never a password. */
+export function weakPasswords(rows: { username: string; password: string }[], total: number) {
+  const by = new Map<string, number>();
+  for (const r of rows) by.set(r.password, (by.get(r.password) ?? 0) + 1);
+  const [top, n] = [...by].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  const shares = (r: { password: string }) => n > 1 && r.password === top;
+  const same = (r: { username: string; password: string }) =>
+    r.password.toLowerCase() === r.username.toLowerCase();
+  const weak = rows.filter((r) => shares(r) || same(r)).length;
+  return weak > total * WEAK_SHARE
+    ? { rows: weak, shared: n > 1 ? n : 0, username: rows.filter(same).length }
+    : null;
+}
 
 @Injectable()
 export class SubscriberExcel {
@@ -424,7 +452,12 @@ export class SubscriberExcel {
     ctx: AuthContext,
     file: Buffer,
     opts: { pendingPasswords?: boolean } = {},
-  ): Promise<{ read: number; valid: ValidRow[]; issues: RowIssue[]; info: RowInfo[] }> {
+  ): Promise<
+    { read: number; valid: ValidRow[]; issues: RowIssue[]; info: RowInfo[] } & Pick<
+      z.output<typeof batchView>,
+      'learningClosed' | 'weakPasswords'
+    >
+  > {
     const { tenantId, reseller } = await this.importer(ctx);
     let data: unknown[][];
     try {
@@ -502,6 +535,7 @@ export class SubscriberExcel {
     const seenIp = new Map<string, number>();
     /** Normalised phone (+91…) → the rows that carry it; 2+ rows are allowed and listed as info. */
     const phoneRows = new Map<string, number[]>();
+    const typed: { username: string; password: string }[] = [];
 
     for (const { row, cells } of rows) {
       const get = (key: string) => {
@@ -598,9 +632,13 @@ export class SubscriberExcel {
         ...(activatedOn ? { activatedAt: istStart(activatedOn) } : {}),
       };
       const simUse = get('sim_use');
+      const learn = opts.pendingPasswords && get('connection_type').toLowerCase() !== 'static';
+      const password = learn ? undefined : opt('pppoe_password');
+      if (password && get('connection_type').toLowerCase() !== 'static')
+        typed.push({ username: get('username'), password });
       const raw = {
         username: get('username'),
-        pppoePassword: opt('pppoe_password'),
+        pppoePassword: password,
         name: get('name'),
         phone: get('phone'),
         altPhone: opt('alt_phone'),
@@ -703,29 +741,29 @@ export class SubscriberExcel {
       }
     }
     // Pending passwords: only where the owning reseller's learning window is open (not static IP: MAC login).
+    const learningClosed: z.output<typeof batchView>['learningClosed'] = [];
     if (opts.pendingPasswords) {
-      const want = valid.filter((r) => !r.input.pppoePassword && r.input.connectionType !== 'static');
+      const want = valid.filter((r) => r.input.connectionType !== 'static');
       const ids = [...new Set(want.flatMap((r) => (r.owner ? [r.owner.resellerId.toHexString()] : [])))];
-      const open = new Set(
-        (
-          await this.mongo.db
-            .collection<ResellerDoc>('resellers')
-            .find(
-              { _id: { $in: ids.map((i) => new ObjectId(i)) }, tenantId },
-              { projection: { passwordLearning: 1 } },
-            )
-            .toArray()
+      const open = new Set<string>();
+      for (const r of await this.mongo.db
+        .collection<ResellerDoc>('resellers')
+        .find(
+          { _id: { $in: ids.map((i) => new ObjectId(i)) }, tenantId },
+          { projection: { passwordLearning: 1, code: 1, name: 1 }, sort: { code: 1 } },
         )
-          .filter((r) => learningOpen(r.passwordLearning))
-          .map((r) => r._id.toHexString()),
-      );
+        .toArray())
+        if (learningOpen(r.passwordLearning)) open.add(r._id.toHexString());
+        else learningClosed.push({ id: r._id.toHexString(), code: r.code, name: r.name });
       for (const r of want) {
         if (r.owner && open.has(r.owner.resellerId.toHexString())) r.pending = true;
         else
           issues.push({
             row: r.row,
-            column: 'pppoe_password',
-            message: 'Password learning is not open for this customer’s reseller: enter a password',
+            column: 'reseller_code',
+            message: r.owner
+              ? 'Password learning is not open for this reseller'
+              : 'Only a reseller’s customers can learn their password. Turn the option off for this file.',
           });
       }
     }
@@ -736,12 +774,19 @@ export class SubscriberExcel {
     info.sort((a, b) => a.row - b.row);
     const bad = new Set(issues.map((i) => i.row));
     issues.sort((a, b) => a.row - b.row);
-    return { read: rows.length, valid: valid.filter((r) => !bad.has(r.row)), issues, info };
+    return {
+      read: rows.length,
+      valid: valid.filter((r) => !bad.has(r.row)),
+      issues,
+      info,
+      learningClosed,
+      weakPasswords: weakPasswords(typed, rows.length),
+    };
   }
 
   async import(ctx: AuthContext, file: Buffer, fileName: string, q: z.output<typeof importQuery>) {
     const { tenantId, reseller } = await this.importer(ctx);
-    const { read, valid, issues, info } = await this.validate(ctx, file, {
+    const { read, valid, issues, info, learningClosed, weakPasswords } = await this.validate(ctx, file, {
       pendingPasswords: q.pendingPasswords,
     });
     const tenant = await this.mongo.db
@@ -756,6 +801,8 @@ export class SubscriberExcel {
       errors: issues.slice(0, RESPONSE_ERRORS),
       errorsTruncated: issues.length > RESPONSE_ERRORS,
       info,
+      learningClosed,
+      weakPasswords,
       createdAt: null,
       finishedAt: null,
     });
@@ -766,6 +813,10 @@ export class SubscriberExcel {
       return view(status);
     }
     if (!valid.length) throw new AppError(400, 'VALIDATION_FAILED', 'No valid rows to import');
+    if (weakPasswords && !q.passwordsTested)
+      throw conflict(
+        `${weakPasswords.rows} of ${read} rows share one password or use the username as password. Confirm that you tested these passwords.`,
+      );
 
     const now = new Date();
     const batch: ImportBatchDoc = {
@@ -786,6 +837,7 @@ export class SubscriberExcel {
         fileName,
         counts,
         ...(reseller ? { resellerId: reseller._id } : {}),
+        ...(weakPasswords ? { weakPasswords: weakPasswords.rows, passwordsTested: true } : {}),
       },
       entityId: batch._id,
     });
@@ -950,7 +1002,7 @@ export class SubscriberExcelController {
   @HttpCode(200)
   @Endpoint({
     summary:
-      'Import subscribers from Excel (dryRun=true checks only; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info)',
+      'Import subscribers from Excel (dryRun=true checks only; pendingPasswords=true ignores the passwords of the file and learns them; any problem rejects the whole file, skipInvalid is ignored; a phone shared by several rows is allowed and listed in info)',
     tags: ['import'],
     audit: 'import.create',
     permission: 'imports.run',

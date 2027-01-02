@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { Input, Select } from '@/components/ui/input';
-import { Field } from '@/components/ui/misc';
+import { ConfirmDialog, Field } from '@/components/ui/misc';
 import { api, unwrap } from '@/lib/api';
 import { useCan } from '@/lib/auth';
 import { fmtDateTime, fmtNum } from '@/lib/utils';
@@ -20,6 +20,60 @@ const MODE: Record<'confirm' | 'trust_first', string> = {
 };
 export const DEFAULT_DAYS = 14;
 export const MAX_DAYS = 30;
+
+/** Opens (or extends) a reseller's learning window; confirm mode only after the warning about the old RADIUS. */
+export function OpenLearningButton({
+  resellerId,
+  mode = 'confirm',
+  days = DEFAULT_DAYS,
+  label,
+  onOpened,
+}: {
+  resellerId: string;
+  mode?: 'confirm' | 'trust_first';
+  days?: number;
+  label: string;
+  onOpened: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const open = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.PUT('/api/v1/resellers/{id}/password-learning', {
+          params: { path: { id: resellerId } },
+          body: { mode, days },
+        }),
+      ),
+    onSuccess: () => {
+      setAsking(false);
+      toast.success('Password learning is open.');
+      onOpened();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <>
+      <Button loading={open.isPending} onClick={() => (mode === 'confirm' ? setAsking(true) : open.mutate())}>
+        {label}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Is the old RADIUS still on the router?"
+        description="The old RADIUS must be second on the router. Without it, these customers can’t log in."
+        confirmLabel="Open the window"
+        loading={open.isPending}
+        onConfirm={() => open.mutate()}
+      >
+        <p className="text-sm text-muted-foreground">
+          Until the window ends ({days} days), we do not answer a login with an unknown username, a wrong
+          password, no plan, an expired plan or a MAC that is not allowed: the old RADIUS decides. Suspended,
+          disabled and terminated customers are still refused.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+}
 
 /**
  * Password learning for one reseller (docs/design/password-learning.md): the window (ISP admins open, extend or end
@@ -48,12 +102,19 @@ export function PasswordLearningCard({ resellerId }: { resellerId: string }) {
       ),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ['password-learning', resellerId] });
-  const open = useMutation({
-    mutationFn: () =>
-      unwrap(api.PUT('/api/v1/resellers/{id}/password-learning', { ...path, body: { mode, days } })),
-    onSuccess: () => {
-      toast.success('Password learning is open.');
+  const never = useQuery({
+    queryKey: ['password-learning', resellerId, 'again'],
+    queryFn: () => unwrap(api.GET('/api/v1/resellers/{id}/password-learning/again', path)),
+    enabled: manage,
+  });
+  const [askAgain, setAskAgain] = useState(false);
+  const again = useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/resellers/{id}/password-learning/again', path)),
+    onSuccess: (r) => {
+      setAskAgain(false);
+      toast.success(`${fmtNum(r.count)} customers wait for their next login.`);
       refresh();
+      void qc.invalidateQueries({ queryKey: ['move', resellerId] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -120,14 +181,41 @@ export function PasswordLearningCard({ resellerId }: { resellerId: string }) {
                 }
               />
             </Field>
-            <Button loading={open.isPending} onClick={() => open.mutate()}>
-              {v?.open ? 'Extend' : 'Open'}
-            </Button>
+            <OpenLearningButton
+              resellerId={resellerId}
+              mode={mode}
+              days={days}
+              label={v?.open ? 'Extend' : 'Open'}
+              onOpened={refresh}
+            />
             {v?.open ? (
               <Button variant="destructive-outline" loading={end.isPending} onClick={() => end.mutate()}>
                 <Square /> End the window now
               </Button>
             ) : null}
+          </div>
+        ) : null}
+        {manage && never.data ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              disabled={!v?.open || !never.data.count}
+              onClick={() => setAskAgain(true)}
+            >
+              <RotateCcw /> Learn passwords again ({fmtNum(never.data.count)})
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Customers who have never logged in here.{v?.open ? '' : ' Open the window first.'}
+            </span>
+            <ConfirmDialog
+              open={askAgain}
+              onOpenChange={setAskAgain}
+              title="Learn passwords again?"
+              description={`The saved passwords of ${fmtNum(never.data.count)} customers who have never logged in here are deleted, and learned at their next login. Nobody is disconnected, and customers who have logged in here are not touched.`}
+              confirmLabel={`Learn ${fmtNum(never.data.count)} passwords again`}
+              loading={again.isPending}
+              onConfirm={() => again.mutate()}
+            />
           </div>
         ) : null}
         <div className="flex gap-2" role="group" aria-label="Show">
