@@ -191,8 +191,8 @@ describe('password learning window (ISP admins only; default 14 days, at most 30
     expect(dry.body.errors).toEqual([
       {
         row: 3,
-        column: 'pppoe_password',
-        message: 'Password learning is not open for this customer’s reseller: enter a password',
+        column: 'reseller_code',
+        message: 'Only a reseller’s customers can learn their password. Turn the option off for this file.',
       },
     ]);
     const ok = await admin.req(

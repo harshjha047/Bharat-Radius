@@ -1,15 +1,17 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileUp, Upload } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
-import { Select } from '@/components/ui/input';
+import { Checkbox, Select } from '@/components/ui/input';
 import { ErrorState, Field, PageHeader } from '@/components/ui/misc';
 import { PasswordImportCard } from '@/components/password-import';
+import { OpenLearningButton } from '@/components/password-learning';
 import { api, authFetch, download, toApiError, unwrap, XLSX_MIME, type ApiData } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
 import { usePlans } from '@/lib/queries';
@@ -18,8 +20,18 @@ import { fmtDateTime, fmtNum } from '@/lib/utils';
 type Batch = ApiData<'/api/v1/subscribers/imports/{id}'>;
 const MAX_BYTES = 10 * 1024 * 1024;
 
-async function upload(file: File, dryRun: boolean): Promise<Batch> {
-  const qs = new URLSearchParams({ dryRun: String(dryRun) });
+interface Choice {
+  /** Ignore the sheet's passwords: learned at the first login. */
+  learn: boolean;
+  tested: boolean;
+}
+
+async function upload(file: File, dryRun: boolean, { learn, tested }: Choice): Promise<Batch> {
+  const qs = new URLSearchParams({
+    dryRun: String(dryRun),
+    pendingPasswords: String(learn),
+    passwordsTested: String(tested),
+  });
   const res = await authFetch(
     new Request(`/api/v1/subscribers/import?${qs}`, {
       method: 'POST',
@@ -118,13 +130,23 @@ function ImportCard({ reseller }: { reseller: boolean }) {
   const [file, setFile] = useState<File | null>(null);
   const [checked, setChecked] = useState<Batch | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
+  const [learn, setLearn] = useState(true);
+  const [tested, setTested] = useState(false);
+  const can = useCan();
+  const ownReseller = useMe().data?.user.resellerId;
 
   const check = useMutation({
-    mutationFn: (f: File) => upload(f, true),
+    mutationFn: (v: { f: File; learn: boolean }) => upload(v.f, true, { learn: v.learn, tested: false }),
     onSuccess: setChecked,
   });
+  const recheck = (next: boolean) => {
+    setChecked(null);
+    setBatchId(null);
+    setTested(false);
+    if (file) check.mutate({ f: file, learn: next });
+  };
   const run = useMutation({
-    mutationFn: (f: File) => upload(f, false),
+    mutationFn: (f: File) => upload(f, false, { learn, tested }),
     onSuccess: (b) => {
       setChecked(b);
       if (b.id && b.status !== 'rejected') setBatchId(b.id);
@@ -149,17 +171,24 @@ function ImportCard({ reseller }: { reseller: boolean }) {
   const pick = (f: File | undefined) => {
     setChecked(null);
     setBatchId(null);
+    setTested(false);
     if (!f) return setFile(null);
     if (f.size > MAX_BYTES) {
       toast.error('The file is larger than 10 MB. Split it into smaller files.');
       return setFile(null);
     }
     setFile(f);
-    check.mutate(f);
+    check.mutate({ f, learn });
   };
   const invalid = checked ? checked.counts.read - checked.counts.valid : 0;
   // All or nothing: one problem anywhere blocks the whole file.
-  const canImport = !!file && checked?.status === 'validated' && checked.counts.valid > 0 && invalid === 0;
+  const weak = checked?.weakPasswords;
+  const canImport =
+    !!file &&
+    checked?.status === 'validated' &&
+    checked.counts.valid > 0 &&
+    invalid === 0 &&
+    (!weak || tested);
 
   return (
     <Card>
@@ -175,6 +204,24 @@ function ImportCard({ reseller }: { reseller: boolean }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={learn}
+            disabled={check.isPending || run.isPending}
+            onChange={(e) => {
+              setLearn(e.target.checked);
+              recheck(e.target.checked);
+            }}
+          />
+          <span>
+            <span className="font-semibold">Learn passwords from the customer’s router</span>
+            <span className="block text-muted-foreground">
+              Passwords in the file are ignored. Each customer waits here and gets the password from their
+              first login, while the old RADIUS keeps them online.
+            </span>
+          </span>
+        </label>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
@@ -202,7 +249,57 @@ function ImportCard({ reseller }: { reseller: boolean }) {
           />
         </div>
         {file ? <p className="text-sm text-muted-foreground">{file.name}</p> : null}
+        {checked?.learningClosed.length ? (
+          <div role="alert" className="space-y-3 rounded-xl bg-warning-bg p-4 text-sm text-warning-text">
+            <p className="font-semibold">
+              Password learning is not open for{' '}
+              {checked.learningClosed.map((r) => `${r.name} (${r.code})`).join(', ')}.
+              {can('password_learning.manage') ? '' : ' Ask your ISP to open it.'}
+            </p>
+            {can('password_learning.manage') ? (
+              <div className="flex flex-wrap gap-2">
+                {checked.learningClosed.map((r) => (
+                  <OpenLearningButton
+                    key={r.id}
+                    resellerId={r.id}
+                    label={`Open learning for ${r.code}`}
+                    onOpened={() => recheck(learn)}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {shown ? <BatchResult b={shown} /> : null}
+        {weak && !batchId ? (
+          <div role="alert" className="space-y-3 rounded-xl bg-danger-bg p-4 text-sm text-danger-text">
+            <p className="font-semibold">
+              {fmtNum(weak.rows)} of {fmtNum(checked.counts.read)} rows share one password or use the username
+              as the password. These are probably not the real passwords: these customers would go offline at
+              their next login.
+            </p>
+            <label className="flex items-center gap-2">
+              <Checkbox checked={tested} onChange={(e) => setTested(e.target.checked)} />I tested these
+              passwords.
+            </label>
+          </div>
+        ) : null}
+        {progress.data?.status === 'done' ? (
+          <p className="text-sm text-muted-foreground">
+            Next: correct phone numbers and addresses in the{' '}
+            {ownReseller ? (
+              <Link
+                href={`/admin/resellers/${ownReseller}?tab=move`}
+                className="font-semibold text-foreground hover:underline"
+              >
+                check list
+              </Link>
+            ) : (
+              'check list (each reseller’s page, tab “Moving in”)'
+            )}
+            .
+          </p>
+        ) : null}
         {checked?.status === 'validated' ? (
           <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
             {invalid ? (

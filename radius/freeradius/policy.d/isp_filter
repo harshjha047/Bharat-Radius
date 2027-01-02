@@ -41,3 +41,24 @@ isp_filter_username {
 		}
 	}
 }
+
+# No reply, so the router asks the next RADIUS. Without the reply message (radius_reply sets "Plan expired") the auth log
+# keeps the reason in Tmp-String-0.
+isp_old_radius_decides {
+	update reply {
+		&Reply-Message !* ANY
+	}
+	do_not_respond
+}
+
+# A wrong password is refused, except on a router with an open confirm-mode learning window: there the reseller's old
+# RADIUS decides (docs/design/password-learning.md).
+isp_wrong_password {
+	if (&control:Tmp-String-1 == "old-radius-if-wrong") {
+		update control {
+			&Tmp-String-0 := "Wrong password"
+		}
+		isp_old_radius_decides
+	}
+	reject
+}

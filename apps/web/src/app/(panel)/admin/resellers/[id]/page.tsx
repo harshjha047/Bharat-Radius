@@ -26,6 +26,7 @@ import { ResellerLogins } from '@/components/reseller-logins';
 import { ResellerForm } from '@/components/reseller-form';
 import { ResellerPermissions } from '@/components/reseller-permissions';
 import { ResellerAlerts, ResellerProfileLine, initials } from '@/components/reseller-header';
+import { CheckListCard, MoveReadyCard } from '@/components/move-lists';
 import { PasswordLearningCard } from '@/components/password-learning';
 import { ResellerOverview, type CustomerFilter } from '@/components/reseller-overview';
 import { RouterEnroll } from '@/components/router-enroll';
@@ -47,7 +48,7 @@ import type { ResellerDetail, Subscriber } from '@/lib/queries';
 import { createdMessage, fmtDate, fmtDateTime, fmtNum, fmtRupees, relTime } from '@/lib/utils';
 
 type Action = 'edit' | 'add' | 'suspend' | 'activate' | 'move' | 'delete' | 'import' | null;
-const TABS = ['overview', 'children', 'customers', 'wallet', 'rates', 'account', 'history'] as const;
+const TABS = ['overview', 'children', 'customers', 'wallet', 'rates', 'account', 'move', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ResellerPage() {
@@ -151,6 +152,7 @@ function Reseller() {
           {can('billing.read') ? <TabsTrigger value="wallet">Wallet</TabsTrigger> : null}
           <TabsTrigger value="rates">Prices</TabsTrigger>
           <TabsTrigger value="account">Account</TabsTrigger>
+          {can('subscribers.read') ? <TabsTrigger value="move">Moving in</TabsTrigger> : null}
           {can('audit.view') ? <TabsTrigger value="history">History</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="overview">
@@ -179,8 +181,14 @@ function Reseller() {
           {can('nas.write') ? <RouterEnroll resellerId={id} /> : null}
           <ResellerPermissions d={d} canManage={can('resellers.write')} />
           <ResellerBranding resellerId={id} />
-          {can('subscribers.read') ? <PasswordLearningCard resellerId={id} /> : null}
         </TabsContent>
+        {can('subscribers.read') ? (
+          <TabsContent value="move" className="space-y-5">
+            <PasswordLearningCard resellerId={id} />
+            <MoveReadyCard resellerId={id} />
+            <CheckListCard resellerId={id} />
+          </TabsContent>
+        ) : null}
         <TabsContent value="history">
           <History id={id} />
         </TabsContent>

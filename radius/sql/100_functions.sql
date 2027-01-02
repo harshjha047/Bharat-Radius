@@ -74,9 +74,13 @@ DECLARE
   v_live integer; -- open sessions of the account
   v_own integer;  -- of those, from this same device
   v_static text := radius_static_user(p_nas, p_user);
+  -- True while this router's own reseller has a confirm-mode learning window open: its old RADIUS, listed after ours,
+  -- decides the logins we would refuse for some reasons (docs/design/password-learning.md).
+  v_old boolean := EXISTS (SELECT 1 FROM nas n JOIN learn_windows w ON w.reseller_ext = n.reseller_ext
+                            WHERE n.nasname = p_nas AND w.mode = 'confirm' AND w.until > now());
 BEGIN
   SELECT sub.id AS sid, sub.username AS uname, sub.status AS sstatus, sub.mac_lock, sub.password_enc, sub.conn_type,
-         coalesce(sub.sim_use, pl.sim_use, 1) AS sim, t.id AS tid, t.status AS tstatus, t.interim_interval AS interim,
+         sub.plan_id, coalesce(sub.sim_use, pl.sim_use, 1) AS sim, t.id AS tid, t.status AS tstatus, t.interim_interval AS interim,
          t.expired_mode = 'reject' AND (sub.plan_id IS NULL OR sub.expires_at <= now()) AS expired,
          sub.pw_state, sub.reseller_ext AS sub_reseller, n.reseller_ext AS nas_reseller, w.mode AS learn_mode,
          sub.static_ip, pl.addr_type, n.public_pool, sub.fixed_nas_ext, n.external_id AS nas_ext,
@@ -90,6 +94,11 @@ BEGIN
    WHERE n.nasname = p_nas;
 
   IF NOT FOUND THEN
+    IF v_old THEN
+      id := 0; username := p_user; op := ':=';
+      attribute := 'Tmp-String-1'; value := 'old-radius';     RETURN NEXT;
+      attribute := 'Tmp-String-0'; value := 'User not found'; RETURN NEXT;
+    END IF;
     RETURN;
   END IF;
 
@@ -139,7 +148,13 @@ BEGIN
 
   id := s.sid; username := s.uname; op := ':=';
   IF v_reason IS NOT NULL THEN
-    attribute := 'Auth-Type';    value := 'Reject';  RETURN NEXT;
+    -- "No Package" customers are imported as not activated, without a plan.
+    IF v_old AND (v_reason IN ('Subscriber account expired', 'MAC address not allowed')
+                  OR (v_reason = 'Account not activated' AND s.plan_id IS NULL)) THEN
+      attribute := 'Tmp-String-1'; value := 'old-radius'; RETURN NEXT;
+    ELSE
+      attribute := 'Auth-Type';    value := 'Reject';     RETURN NEXT;
+    END IF;
     attribute := 'Tmp-String-0'; value := v_reason;  RETURN NEXT;
     RETURN;
   END IF;
@@ -164,6 +179,10 @@ BEGIN
     RETURN;
   END IF;
   attribute := 'Cleartext-Password'; value := pgp_sym_decrypt(s.password_enc, radius_pw_key()); RETURN NEXT;
+  IF v_old THEN
+    -- Only a wrong password is left to the old RADIUS; the right one is accepted here.
+    attribute := 'Tmp-String-1'; value := 'old-radius-if-wrong'; RETURN NEXT;
+  END IF;
 END $$;
 COMMIT;
 
@@ -328,7 +347,10 @@ BEGIN
                    (SELECT sub.username FROM subscribers sub
                      WHERE sub.tenant_id = v_tenant AND lower(sub.username) = lower(p_user)), p_user),
           p_reply,
-          nullif(p_reason, ''), p_nas, nullif(upper(p_calling), ''), now());
+          -- Reply 0 = no answer was sent: the login was left to the reseller's old RADIUS.
+          CASE WHEN p_reply = '0' AND p_reason <> '' THEN p_reason || ' - left to the old RADIUS'
+               ELSE nullif(p_reason, '') END,
+          p_nas, nullif(upper(p_calling), ''), now());
   RETURN 1;
 END $$;
 

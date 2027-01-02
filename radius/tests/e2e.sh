@@ -441,7 +441,7 @@ INSERT INTO subscribers (tenant_id, username, password_enc, status, pw_state, re
 VALUES (:ta, 'e2e-learn-new', NULL, 'new', 'pending', :'r1');
 SQL
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-new,User-Password=New-Me-1' >/dev/null
-check "new and pending: Account not activated wins over learning" eq "$(reason "$TA" e2e-learn-new)" "Account not activated"
+check "new and pending: Account not activated wins over learning" eq "$(reason "$TA" e2e-learn-new)" "Account not activated - left to the old RADIUS"
 check "  nothing stored for it" eq "$(nlearn e2e-learn-new candidate)" "0"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-c,User-Password=Learn-Me-1,Calling-Station-Id=AA-BB-CC-00-00-01')"
 check "confirm: PAP from the reseller's router gets no reply (old RADIUS answers)" lacks "$r" "Received Access"
@@ -456,7 +456,61 @@ python3 "$DIR/mschapv2.py" "$NAS_A" "$AUTH_PORT" "$SECRET_A" e2e-learn-ms Learn-
 check "confirm: MS-CHAPv2 is never learned" eq "$(nlearn e2e-learn-ms candidate)" "0"
 for i in 1 2 3 4; do auth "$NAS_A" "$SECRET_A" "User-Name=e2e-learn-lim,User-Password=Limit-Me-$i" >/dev/null; done
 check "rate limit: at most 3 candidates a minute per subscriber, then refused" eq "$(nlearn e2e-learn-lim candidate)/$(nlearn e2e-learn-lim limited)" "3/1"
+# While the confirm window is open, this reseller's own routers leave these logins to the old RADIUS (no reply).
+q -v key="$RADIUS_PW_KEY" -v ta="$TA" -v r1="$R1" <<'SQL' >/dev/null
+UPDATE tenants SET expired_mode = 'reject' WHERE id = :ta;
+INSERT INTO subscribers (tenant_id, username, password_enc, plan_id, status, expires_at, mac_lock, reseller_ext)
+SELECT :ta, u, radius_encrypt_password('Left-Pass-1', :'key'),
+       CASE WHEN u NOT IN ('e2e-left-noplan', 'e2e-left-new') THEN (SELECT id FROM plans WHERE tenant_id = :ta AND name = 'p50') END, st,
+       now() + e::interval, m, :'r1'
+  FROM (VALUES ('e2e-left-ok', 'active', '30 days', NULL), ('e2e-left-exp', 'active', '-1 day', NULL),
+               ('e2e-left-noplan', 'active', '30 days', NULL), ('e2e-left-mac', 'active', '30 days', 'AA:BB:CC:00:00:77'),
+               ('e2e-left-new', 'new', '30 days', NULL), ('e2e-left-newplan', 'new', '30 days', NULL),
+               ('e2e-left-suspended', 'suspended', '-1 day', NULL), ('e2e-left-disabled', 'disabled', '30 days', NULL),
+               ('e2e-left-terminated', 'terminated', '30 days', NULL)) v(u, st, e, m);
+SQL
+LEFT=' - left to the old RADIUS'
+left() { # name, username, password, reason: no reply, and the log says why
+  r="$(auth "$NAS_A" "$SECRET_A" "User-Name=$2,User-Password=$3")"
+  check "confirm window: $1 gets no reply" lacks "$r" "Received Access"
+  check "  logged with the reason" eq "$(reason "$TA" "$2")" "$4$LEFT"
+}
+left "unknown username" e2e-left-nobody Left-Pass-1 "User not found"
+left "wrong password (PAP)" e2e-left-ok Left-Wrong-1 "Wrong password"
+left "expired" e2e-left-exp Left-Pass-1 "Subscriber account expired"
+left "no plan" e2e-left-noplan Left-Pass-1 "Subscriber account expired"
+left "no plan, never activated (imported as No Package)" e2e-left-new Left-Pass-1 "Account not activated"
+left "MAC not allowed" e2e-left-mac Left-Pass-1 "MAC address not allowed"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-left-ok,CHAP-Password=Left-Wrong-1')"
+check "confirm window: wrong password (CHAP) gets no reply" lacks "$r" "Received Access"
+r="$(timeout 20 python3 "$DIR/mschapv2.py" "$NAS_A" "$AUTH_PORT" "$SECRET_A" e2e-left-ok Left-Wrong-1 2>&1)"
+check "confirm window: wrong password (MS-CHAPv2) gets no reply" has "$r" "timed out"
+check "  none of them counts as a refusal" eq "$(q -c "SELECT count(*) FROM radpostauth WHERE tenant_id = $TA AND username LIKE 'e2e-left-%' AND reply LIKE 'Access-%'")" "0"
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-left-ok,User-Password=Left-Pass-1')"
+check "confirm window: the right password is accepted by us" has "$r" "Received Access-Accept"
+for st in suspended disabled terminated; do
+  r="$(auth "$NAS_A" "$SECRET_A" "User-Name=e2e-left-$st,User-Password=Left-Pass-1")"
+  check "confirm window: $st is still refused" has "$r" "Received Access-Reject"
+  check "  with its own reason" eq "$(reason "$TA" "e2e-left-$st")" "Account $st"
+done
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-left-newplan,User-Password=Left-Pass-1')"
+check "confirm window: activation pending with a plan is still refused" has "$r" "Received Access-Reject"
+acct "$NAS_A" "$SECRET_A" 'Acct-Status-Type=Start,Acct-Session-Id=e2eleft1,User-Name=e2e-left-ok,Calling-Station-Id=AA-BB-CC-00-00-88' >/dev/null
+r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-left-ok,User-Password=Left-Pass-1,Calling-Station-Id=AA-BB-CC-00-00-89')"
+check "confirm window: already logged in is still refused" has "$r" "Received Access-Reject"
+acct "$NAS_A" "$SECRET_A" 'Acct-Status-Type=Stop,Acct-Session-Id=e2eleft1,User-Name=e2e-left-ok,Acct-Session-Time=1' >/dev/null
+r="$(auth "$NAS_B" "$SECRET_B" 'User-Name=e2e-left-nobody,User-Password=Left-Pass-1')"
+check "a router without an open window still refuses an unknown username" has "$r" "Received Access-Reject"
+refused() { # when: everything is refused as before
+  for u in e2e-left-nobody e2e-left-exp e2e-left-noplan e2e-left-new e2e-left-mac; do
+    r="$(auth "$NAS_A" "$SECRET_A" "User-Name=$u,User-Password=Left-Pass-1")"
+    check "$1: $u is refused" has "$r" "Received Access-Reject"
+  done
+  r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-left-ok,User-Password=Left-Wrong-1')"
+  check "$1: a wrong password is refused" has "$r" "Received Access-Reject"
+}
 q -c "UPDATE learn_windows SET mode = 'trust_first' WHERE reseller_ext = '$R1'" >/dev/null
+refused "trust_first"
 r="$(auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-t,User-Password=Trust-Me-1,Calling-Station-Id=AA-BB-CC-00-00-02')"
 check "trust_first: first PAP login accepted with plan speed" has "$(tr '\n' ' ' <<<"$r")" 'Access-Accept.*Mikrotik-Rate-Limit = "50M/50M"'
 has "$r" "Received Access-Accept" || echo "    (logged reason: $(reason "$TA" e2e-learn-t))"
@@ -471,10 +525,12 @@ check "  and never learned" eq "$(nlearn e2e-learn-ms learned)" "0"
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-other,User-Password=Other-Me-1' >/dev/null
 check "another reseller's pending subscriber on this router: Password not set" eq "$(reason "$TA" e2e-learn-other)" "Password not set"
 q -c "DELETE FROM learn_windows WHERE reseller_ext = '$R1'" >/dev/null
+refused "window ended"
+q -c "UPDATE tenants SET expired_mode = 'walled' WHERE id = $TA" >/dev/null
 auth "$NAS_A" "$SECRET_A" 'User-Name=e2e-learn-late,User-Password=Late-Me-1' >/dev/null
 check "after the window: pending subscriber rejected with Password not set" eq "$(reason "$TA" e2e-learn-late)" "Password not set"
-check "no test password in the FreeRADIUS log" bash -c "! grep -qE 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me|New-Me' '$LOGFILE' 2>/dev/null"
-check "no test password in the auth log table" eq "$(q -c "SELECT count(*) FROM radpostauth WHERE reason ~ 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me'")" "0"
+check "no test password in the FreeRADIUS log" bash -c "! grep -qE 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me|New-Me|Left-(Pass|Wrong)' '$LOGFILE' 2>/dev/null"
+check "no test password in the auth log table" eq "$(q -c "SELECT count(*) FROM radpostauth WHERE reason ~ 'Learn-Me|Trust-Me|Other-Pass|Limit-Me|Late-Me|Left-(Pass|Wrong)'")" "0"
 q -c "UPDATE nas SET reseller_ext = NULL WHERE tenant_id = $TA" >/dev/null
 
 if [[ "${DB_OUTAGE_TEST:-0}" == 1 ]]; then

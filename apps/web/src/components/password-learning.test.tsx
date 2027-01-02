@@ -7,13 +7,15 @@ const R = 'a'.repeat(24);
 const GET = vi.fn();
 const PUT = vi.fn();
 const DELETE = vi.fn();
+const POST = vi.fn();
 let manage = true;
+let windowOpen = false;
 vi.mock('@/lib/api', () => ({
   api: {
     GET: (p: string, o: unknown) => GET(p, o),
     PUT: (p: string, o: unknown) => PUT(p, o),
     DELETE: (p: string, o: unknown) => DELETE(p, o),
-    POST: vi.fn(),
+    POST: (p: string, o: unknown) => POST(p, o),
   },
   unwrap: async (r: Promise<unknown>) => r,
 }));
@@ -54,7 +56,15 @@ function setup() {
 
 beforeEach(() => {
   manage = true;
-  GET.mockReset().mockImplementation(async (p: string) => (p.endsWith('/subscribers') ? items : closed));
+  windowOpen = false;
+  GET.mockReset().mockImplementation(async (p: string) =>
+    p.endsWith('/subscribers')
+      ? items
+      : p.endsWith('/again')
+        ? { count: 7 }
+        : { ...closed, open: windowOpen, mode: windowOpen ? 'confirm' : null },
+  );
+  POST.mockReset().mockResolvedValue({ count: 7 });
   PUT.mockReset().mockResolvedValue({
     ...closed,
     open: true,
@@ -72,6 +82,14 @@ describe('PasswordLearningCard', () => {
     expect(screen.getByText(/2 pending/)).toBeTruthy();
     expect((screen.getByLabelText(/Days/) as HTMLInputElement).value).toBe('14');
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    // Confirm mode: nothing opens before the warning is read.
+    expect(
+      await screen.findByText(
+        /The old RADIUS must be second on the router\. Without it, these customers can’t log in\./,
+      ),
+    ).toBeTruthy();
+    expect(PUT).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the window' }));
     await waitFor(() =>
       expect(PUT).toHaveBeenCalledWith('/api/v1/resellers/{id}/password-learning', {
         params: { path: { id: R } },
@@ -85,6 +103,28 @@ describe('PasswordLearningCard', () => {
     const days = (await screen.findByLabelText(/Days/)) as HTMLInputElement;
     fireEvent.change(days, { target: { value: '45' } });
     expect(days.value).toBe('30');
+  });
+
+  it('learn again: shows the number first, and asks before it does anything', async () => {
+    windowOpen = true;
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Learn passwords again (7)' }));
+    expect(await screen.findByText(/7 customers who have never logged in here/)).toBeTruthy();
+    expect(POST).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Learn 7 passwords again' }));
+    await waitFor(() =>
+      expect(POST).toHaveBeenCalledWith('/api/v1/resellers/{id}/password-learning/again', {
+        params: { path: { id: R } },
+      }),
+    );
+  });
+
+  it('learn again needs an open window', async () => {
+    setup();
+    const b = (await screen.findByRole('button', {
+      name: 'Learn passwords again (7)',
+    })) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
   });
 
   it('without the permission (e.g. the reseller): lists only, no window controls', async () => {

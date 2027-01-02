@@ -14,6 +14,7 @@ import { AppError, conflict, forbidden, notFound } from '../errors.js';
 import { Ctx, Endpoint } from '../http/endpoint.js';
 import { idParams, page, pageOf, pageQuery } from '../http/schemas.js';
 import { MONGO } from '../infra/infra.module.js';
+import { SessionsService } from '../sessions/sessions.js';
 import { Outbox } from '../sync/outbox.js';
 import { ResellersService } from './resellers.js';
 
@@ -53,6 +54,7 @@ export class PasswordLearningService {
     @Inject(MONGO) private readonly mongo: MongoHandle,
     @Inject(Outbox) private readonly outbox: Outbox,
     @Inject(ResellersService) private readonly resellers: ResellersService,
+    @Inject(SessionsService) private readonly sessions: SessionsService,
   ) {}
 
   private subs(ctx: AuthContext) {
@@ -192,6 +194,79 @@ export class PasswordLearningService {
     });
     return { ok: true as const };
   }
+
+  /**
+   * "Learn passwords again": customers of this reseller that we never accepted here (imported with wrong passwords).
+   * Not those who already wait or learned, static IP (MAC login), or who may not log in now (nothing would be learned).
+   */
+  private async neverIn(ctx: AuthContext, id: ObjectId) {
+    this.ispOnly(ctx);
+    const r = await this.resellers.find(ctx, id);
+    const filter: Filter<SubscriberDoc> = {
+      resellerId: id,
+      status: { $in: ['active', 'inactive'] },
+      connectionType: { $ne: 'static' },
+      passwordState: { $nin: ['pending', 'learned'] },
+    };
+    const docs = await this.subs(ctx)
+      .find(filter, { projection: { username: 1 } })
+      .toArray();
+    return { r, filter, docs: await this.notAccepted(r.tenantId, docs) };
+  }
+
+  /** Our own Access-Accept is the only proof: routers also send us the sessions the old RADIUS let in. */
+  private async notAccepted<T extends Pick<SubscriberDoc, 'username'>>(tenantId: ObjectId, docs: T[]) {
+    if (!docs.length) return docs;
+    const t = await this.sessions.pgTenant(tenantId);
+    if (!t) return docs;
+    const { rows } = await this.sessions.db().query<{ u: string }>(
+      `SELECT u FROM unnest($2::text[]) u
+        WHERE EXISTS (SELECT 1 FROM radpostauth p
+                       WHERE p.tenant_id = $1 AND lower(p.username) = u AND p.reply = 'Access-Accept')`,
+      [t.id, docs.map((d) => d.username!.toLowerCase())],
+    );
+    const seen = new Set(rows.map((x) => x.u));
+    return docs.filter((d) => !seen.has(d.username!.toLowerCase()));
+  }
+
+  async againCount(ctx: AuthContext, id: ObjectId) {
+    return { count: (await this.neverIn(ctx, id)).docs.length };
+  }
+
+  async again(ctx: AuthContext, id: ObjectId) {
+    const { r, filter, docs } = await this.neverIn(ctx, id);
+    if (!learningOpen(r.passwordLearning)) throw conflict('Password learning is not open for this reseller');
+    const col = this.mongo.db.collection<SubscriberDoc>('subscribers');
+    let count = 0;
+    for (let i = 0; i < docs.length; i += 100) {
+      // Asked again right before the write: someone may have logged in since the list was made.
+      const ids = (await this.notAccepted(r.tenantId, docs.slice(i, i + 100))).map((d) => d._id);
+      count += await this.outbox.tx(async (session) => {
+        const now = await col
+          .find({ ...filter, _id: { $in: ids }, tenantId: r.tenantId }, { projection: { _id: 1 }, session })
+          .toArray();
+        await col.updateMany(
+          { _id: { $in: now.map((d) => d._id) }, tenantId: r.tenantId },
+          {
+            $set: {
+              passwordState: 'pending',
+              syncStatus: 'pending',
+              updatedAt: new Date(),
+              updatedBy: ctx.userId.toHexString(),
+            },
+            $unset: { pppoePassword: '', learned: '' },
+            $inc: { version: 1, learnEpoch: 1 },
+          },
+          { session },
+        );
+        // No disconnect: whoever is online now got in through the old RADIUS.
+        for (const d of now) await this.outbox.enqueue(session, r.tenantId, 'subscriber', d._id);
+        return now.length;
+      });
+      noteChange({ after: { customers: count }, entityId: id });
+    }
+    return { count };
+  }
 }
 
 @Controller('resellers')
@@ -250,6 +325,32 @@ export class PasswordLearningController {
   })
   list(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }, @Query() q: z.output<typeof listQuery>) {
     return this.svc.list(ctx, p.id, q);
+  }
+
+  @Get(':id/password-learning/again')
+  @Endpoint({
+    summary: 'How many customers of a reseller never logged in here, so their passwords can be learned again',
+    tags: ['resellers'],
+    permission: 'password_learning.manage',
+    params: idParams,
+    response: z.object({ count: z.number() }),
+  })
+  againCount(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }) {
+    return this.svc.againCount(ctx, p.id);
+  }
+
+  @Post(':id/password-learning/again')
+  @Endpoint({
+    summary:
+      'Learn passwords again for the customers of a reseller who never logged in here (open window; nobody is disconnected)',
+    tags: ['resellers'],
+    audit: 'reseller.password_learn_again',
+    permission: 'password_learning.manage',
+    params: idParams,
+    response: z.object({ count: z.number() }),
+  })
+  again(@Ctx() ctx: AuthContext, @Param() p: { id: ObjectId }) {
+    return this.svc.again(ctx, p.id);
   }
 }
 

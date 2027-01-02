@@ -443,6 +443,18 @@ describe('outbox → RADIUS', () => {
         new RadiusCoaClient({ timeoutMs: 500, retries: 1 }),
         pino({ level: 'silent' }),
       );
+      // Confirm-mode learning window on the router: the old RADIUS let this customer in, so the sweep leaves them online.
+      const rext = new ObjectId().toHexString();
+      await admin.query(`UPDATE nas SET reseller_ext = $1 WHERE nasname = '127.0.0.1'`, [rext]);
+      await admin.query(
+        `INSERT INTO learn_windows (reseller_ext, tenant_id, mode, until) VALUES ($1, $2, 'confirm', now() + interval '1 day')`,
+        [rext, tid],
+      );
+      const swept = () =>
+        db.collection<CoaLogDoc>('coa_log').countDocuments({ subscriberId: sid, 'trigger.type': 'expired' });
+      await sweeper.expiredSweep();
+      expect(await swept()).toBe(0);
+      await admin.query(`UPDATE learn_windows SET until = now() WHERE reseller_ext = $1`, [rext]);
       // The sweep is global: other tests' expired sessions may be swept too.
       expect(await sweeper.expiredSweep()).toBeGreaterThanOrEqual(1);
       expect(nasDev.received.filter((r) => r.code === 40).length).toBeGreaterThanOrEqual(2);

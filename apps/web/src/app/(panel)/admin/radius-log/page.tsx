@@ -307,7 +307,14 @@ function WhyDialog({ entry, onClose }: { entry: Entry | null; onClose: () => voi
                         {w.entry.username}
                       </span>,
                     ],
-                    ['Result', w.entry.accepted ? 'Access-Accept' : 'Access-Reject'],
+                    [
+                      'Result',
+                      w.entry.accepted
+                        ? 'Access-Accept'
+                        : w.entry.reason?.endsWith('left to the old RADIUS')
+                          ? 'No answer: the old RADIUS decides'
+                          : 'Access-Reject',
+                    ],
                     ['Reason logged', w.entry.reason ?? '—'],
                     ['Router', `${w.entry.nasName ?? 'Unknown'} (${w.entry.nasIp})`],
                     ['MAC', w.entry.mac ?? '—'],
